@@ -1,0 +1,143 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Pika Online - 模組化 Mode 7 版本</title>
+
+    <!-- 引入樣式表 -->
+    <link rel="stylesheet" href="style.css">
+    
+    <!-- UI 優化樣式 -->
+    <style>
+        /* 頂部狀態列 Flexbox 佈局 */
+        #status-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 2px 5px;
+            font-size: 11px; /* 使用更小的字體 */
+            background: rgba(0,0,0,0.3);
+            border-radius: 4px;
+            margin-bottom: 5px;
+            color: white; /* ✨ 將內部預設文字顏色改為白色 */
+        }
+
+        /* 玩家資訊區域 (計數器與彈出框的容器) */
+        #player-info {
+            position: relative; /* 為了彈出框的絕對定位 */
+        }
+
+        /* 玩家計數器 */
+        #player-counter {
+            cursor: pointer;
+            padding: 3px 5px;
+            border-radius: 3px;
+            transition: background 0.2s;
+        }
+        #player-counter:hover {
+            background: rgba(255,255,255,0.2);
+        }
+
+        /* 玩家列表彈出框 */
+        #player-list-popup {
+            display: none; /* 預設隱藏 */
+            position: absolute;
+            top: 100%;
+            right: 0;
+            background: rgba(0,0,0,0.85);
+            border: 1px solid #888;
+            border-radius: 4px;
+            padding: 5px;
+            min-width: 120px;
+            z-index: 10;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+        #player-list-popup.visible {
+            display: block; /* 用於 JS 切換顯示 */
+        }
+        #player-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            color: white; /* 確保彈出列表的文字也是白色 */
+        }
+        #player-list li {
+            padding: 2px 5px;
+            border-bottom: 1px solid #444;
+        }
+        #player-list li:last-child {
+            border-bottom: none;
+        }
+
+        /* 舊版聊天樣式，保持不變 */
+        .chat-message { margin-bottom: 4px; }
+        .chat-message.system { color: #ffea00; font-style: italic; }
+        .chat-message .sender { font-weight: bold; }
+    </style>
+
+    <!-- Socket.io 客戶端 SDK -->
+    <script src="/socket.io/socket.io.js"></script>
+    <!-- 戰鬥與道具系統 (作為全域變數載入) -->
+    <script>
+        const cachedBattleData = sessionStorage.getItem('player_battle_data');
+        if (cachedBattleData) {
+            const data = JSON.parse(cachedBattleData);
+            window.myBattleBP = data.bp;
+            window.mySelectedSkin = data.skin;
+        }
+    </script>
+    <script type="module">
+        import { GameController } from './battle/main.js';
+        window.BattleGameClass = GameController;
+    </script>
+    <script type="module" src="./battle/attack_effects.js"></script>
+</head>
+<body>
+
+    <!-- ✨升級版 BGM 音響硬體 -->
+    <audio id="bgm" loop>
+        <source id="bgm-source" src="" type="audio/mpeg">
+    </audio>
+
+    <!-- 全新設計的頂部狀態列 -->
+    <div id="status-bar">
+        <div id="coords">座標: <span id="pos" style="color:#ffea00">...</span> | <span id="st">初始化中...</span></div>
+        <div id="player-info">
+            <div id="player-counter">線上玩家: (0)</div>
+            <div id="player-list-popup">
+                <ul id="player-list"></ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- 遊戲畫布容器 -->
+    <div id="gameCanvas-container" style="position: relative; width: 320px; height: 320px;">
+        <canvas id="gCanvas" width="320" height="320" style="position: absolute; top:0; left:0; border: 2px solid #ccc; border-radius: 4px;"></canvas>
+        <canvas id="battleCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:100; background:rgba(0,0,0,0.9); border:2px solid #ffea00; border-radius: 4px;"></canvas>
+    </div>
+
+    <!-- 控制區域 -->
+    <div id="ctrl-zone">
+        <div id="chat-area">
+            <div class="chat-message system">系統：模組化引擎啟動成功！</div>
+        </div>
+        <div id="chat-input-wrap">
+            <input type="text" id="chat-msg" placeholder="輸入訊息..." maxlength="30">
+            <button id="chat-btn">發送</button>
+        </div>
+        <div id="joyBox"><div id="joyStick"></div></div>
+    </div>
+
+    <!-- 舊版道具與圖鑑系統 -->
+    <script src="item/item_database.js"></script>
+    <script src="item/item_icon.js"></script>
+    <script src="function/book.js"></script>
+    
+    <!-- 遊戲主入口 -->
+    <script type="module" src="modules/game.js"></script>
+
+</body>
+</html>

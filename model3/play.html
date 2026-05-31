@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>Pika RPG - 開發測試版</title>
+    <style>
+        body { background: #1a1a1a; margin: 0; overflow: hidden; font-family: sans-serif; }
+        canvas { display: block; background: #2c3e50; image-rendering: pixelated; }
+        .ui { position: absolute; top: 10px; left: 10px; color: #fff; background: rgba(0,0,0,0.5); padding: 10px; pointer-events: none; }
+    </style>
+</head>
+<body>
+    <div class="ui">方向鍵移動 | 停下進入 Idle<br>狀態: <span id="st">載入資源中...</span></div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script src="player_move.js"></script>
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const cfg = window.heroConfig;
+        
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        const imgs = {};
+        let loaded = 0;
+        const keys = Object.keys(cfg.sprites);
+
+        // 改為同目錄載入[cite: 1]
+        keys.forEach(k => {
+            const img = new Image();
+            img.src = cfg.sprites[k];
+            img.onload = () => { if(++loaded === keys.length) start(); };
+            img.onerror = () => { console.error("找不到圖檔:", img.src); };
+            imgs[k] = img;
+        });
+
+        const input = {};
+        window.onkeydown = e => input[e.code] = true;
+        window.onkeyup = e => input[e.code] = false;
+
+        function update() {
+            const s = cfg.state;
+            let moving = false;
+
+            if (input['KeyW'] || input['ArrowUp']) { s.y -= s.speed; moving = true; s.currentView = "back"; }
+            if (input['KeyS'] || input['ArrowDown']) { s.y += s.speed; moving = true; s.currentView = "front"; }
+            if (input['KeyA'] || input['ArrowLeft']) { s.x -= s.speed; moving = true; s.currentView = "side"; s.faceRight = false; }
+            if (input['KeyD'] || input['ArrowRight']) { s.x += s.speed; moving = true; s.currentView = "side"; s.faceRight = true; }
+
+            if (moving) {
+                s.lastMoveTime = Date.now();
+                s.frame = (s.frame + 0.15) % cfg.frameData.totalFrames;
+            } else {
+                if (Date.now() - s.lastMoveTime > 1000) {
+                    s.currentView = "idle";
+                    s.frame = (s.frame + 0.1) % cfg.frameData.totalFrames;
+                } else { s.frame = 0; }
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const s = cfg.state;
+            const activeImg = imgs[s.currentView];
+            if (!activeImg || !activeImg.complete) return;
+
+            const r = cfg.getFrameRect(Math.floor(s.frame));
+            const dw = r.width * s.scale, dh = r.height * s.scale;
+
+            ctx.save();
+            ctx.translate(s.x, s.y);
+            
+            // 處理鏡像反轉
+            const needFlip = (s.currentView === "side" || s.currentView === "idle") && !s.faceRight;
+            if (needFlip) ctx.scale(-1, 1);
+
+            // 繪製角色，確保足部貼地[cite: 1]
+            ctx.drawImage(activeImg, r.x, r.y, r.width, r.height, -dw/2, -dh, dw, dh);
+            ctx.restore();
+        }
+
+        function start() {
+            document.getElementById('st').innerText = "運行中";
+            function loop() { update(); draw(); requestAnimationFrame(loop); }
+            loop();
+        }
+    </script>
+</body>
+</html>

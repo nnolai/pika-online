@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>魔力開拓者 - 拍檔研發版</title>
+    <style>
+        /* 羊皮紙核心風格 */
+        :root {
+            --parchment: #e6d5b8;
+            --leather-brown: #8b5a2b;
+            --deep-wood: #442200;
+        }
+
+        body { 
+            background: #2c3e50; 
+            color: var(--deep-wood); 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            min-height: 100vh; 
+            margin: 0; 
+            font-family: "Microsoft JhengHei", sans-serif; 
+        }
+
+        .info-card { 
+            background: var(--parchment); 
+            border: 5px solid var(--leather-brown); 
+            width: 750px; 
+            padding: 30px; 
+            border-radius: 15px; 
+            box-shadow: 12px 12px 0px #000; 
+            position: relative;
+        }
+
+        .info-card::before { content: ''; position: absolute; top: -10px; left: -10px; width: 20px; height: 20px; background: #e74c3c; border-radius: 50%; border: 2px solid #fff; box-shadow: 2px 2px 5px rgba(0,0,0,0.5); }
+        .info-card::after { content: ''; position: absolute; bottom: -10px; right: -10px; width: 20px; height: 20px; background: #3498db; border-radius: 50%; border: 2px solid #fff; box-shadow: 2px 2px 5px rgba(0,0,0,0.5); }
+
+        h2 { text-align: center; color: var(--leather-brown); margin: 0 0 25px 0; text-shadow: 1px 1px #fff; letter-spacing: 3px; font-size: 28px; }
+
+        .top-section { display: flex; gap: 20px; justify-content: center; margin-bottom: 25px; }
+        
+        .box-style { 
+            background: rgba(255, 255, 255, 0.4); 
+            border: 3px inset var(--leather-brown); 
+            border-radius: 10px; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            overflow: hidden;
+        }
+        .icon-box { width: 140px; height: 140px; }
+        .canvas-box { width: 200px; height: 200px; }
+        canvas { image-rendering: pixelated; transform: scale(0.7); }
+
+        .main-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; }
+        
+        .data-panel { 
+            background: rgba(255, 255, 255, 0.5); 
+            padding: 18px; 
+            border-radius: 10px; 
+            border: 1px solid var(--leather-brown); 
+            box-shadow: inset 0 0 10px rgba(139,90,43,0.2);
+            display: flex;
+            flex-direction: column;
+        }
+        .panel-title { font-weight: bold; margin-bottom: 15px; color: var(--leather-brown); text-align: center; border-bottom: 2px solid var(--leather-brown); }
+
+        .row { display: flex; align-items: center; justify-content: space-between; margin: 12px 0; font-size: 18px; }
+        .val-text { font-weight: bold; color: #d35400; }
+
+        /* 元素條 */
+        .energy-bar { display: flex; gap: 2px; background: rgba(0,0,0,0.1); padding: 2px; border-radius: 2px; flex-grow: 1; margin: 0 10px; height: 14px; }
+        .unit { width: 10%; height: 100%; background: #ddd; }
+        .bg-earth { background: #2ecc71; } .bg-water { background: #3498db; } .bg-fire { background: #e74c3c; } .bg-wind { background: #f1c40f; }
+
+        .last-login-box {
+            margin-top: auto;
+            padding-top: 10px;
+            border-top: 1px dashed var(--leather-brown);
+            font-size: 13px;
+            color: #5d4037;
+            text-align: center;
+        }
+
+        .btn-world { 
+            width: 100%; margin-top: 30px; padding: 18px; 
+            background: #d35400; border: none; border-radius: 10px; 
+            color: white; font-size: 22px; font-weight: bold; cursor: pointer;
+            box-shadow: 0 5px 0 #a04000; transition: 0.1s;
+        }
+        .btn-world:active { transform: translateY(3px); box-shadow: 0 2px 0 #a04000; }
+    </style>
+</head>
+<body>
+
+<div class="info-card" id="mainUI" style="display: none;">
+    <h2 id="titleDisplay">勇者檔案讀取中...</h2>
+    
+    <div class="top-section">
+        <div class="box-style icon-box"><img id="pIcon" src="" style="width:100%"></div>
+        <div class="box-style canvas-box"><canvas id="pCanvas" width="182" height="273"></canvas></div>
+    </div>
+
+    <div class="main-grid">
+        <div class="data-panel">
+            <div class="panel-title">能力配點 (BP)</div>
+            <div id="bp-display"></div>
+            <div id="login-display" class="last-login-box"></div>
+        </div>
+        <div class="data-panel">
+            <div class="panel-title">屬性與狀態</div>
+            <div id="status-display"></div>
+        </div>
+    </div>
+
+    <button class="btn btn-world" onclick="enterGame()">啟 程 冒 險</button>
+</div>
+
+<script>
+    let current_character_data = null; 
+
+    const skins = [
+        { icon: "model/icon.jpg", sprite: "model/player_idle.png" },
+        { icon: "model2/icon.jpg", sprite: "model2/player_idle.png" },
+        { icon: "model3/icon.jpg", sprite: "model3/player_idle.png" },
+        { icon: "model4/icon.jpg", sprite: "model4/player_idle.png" }
+    ];
+
+    function calculateMaxStats(bp) {
+        const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, m = bp.mag || 0;
+        return {
+            maxHp: Math.floor(20 + v * 8 + s * 2 + t * 2 - m * 0.3),
+            maxMp: Math.floor(20 + m * 10 + v + s + t)
+        };
+    }
+
+    window.onload = async () => {
+        const userDataString = localStorage.getItem('game_user_data');
+        if (!userDataString) { 
+            window.location.href = 'login.html'; 
+            return; 
+        }
+
+        const userData = JSON.parse(userDataString);
+        const user = userData.username;
+        if (!user) {
+            window.location.href = 'login.html';
+            return;
+        }
+
+        try {
+            const dbRes = await fetch('http://localhost:3001/check-character', { 
+                method: 'POST', 
+                headers: { 'Content-Type': 'application/json' }, 
+                body: JSON.stringify({ username: user }) 
+            });
+            const dbData = await dbRes.json();
+
+            if (dbData.hasCharacter) {
+                current_character_data = dbData.character; 
+                renderUI(current_character_data);
+                document.getElementById('mainUI').style.display = 'block';
+                initAnim(current_character_data.skin_id || 0);
+            } else {
+                window.location.href = 'creation.html';
+            }
+        } catch (e) { 
+            console.error("同步失敗:", e); 
+        }
+    };
+
+    function renderUI(c) {
+        const stats = calculateMaxStats(c.bp);
+        document.getElementById('titleDisplay').innerText = `Lv.${c.level} 勇者 ${c.char_name}`;
+        document.getElementById('pIcon').src = skins[c.skin_id || 0].icon;
+
+        // 1. BP 顯示
+        const bpNames = { vit: "體力", str: "力量", tgh: "強度", agi: "速度", mag: "魔法" };
+        let bpHTML = Object.keys(bpNames).map(k => `
+            <div class="row"><span>${bpNames[k]}</span><span class="val-text">${c.bp[k] || 0}</span></div>
+        `).join('');
+        bpHTML += `<div class="row" style="margin-top:10px; border-top:1px dashed #8b5a2b; padding-top:10px;">
+                    <span style="font-weight:bold;">剩餘點數</span><span class="val-text" style="color:#d35400;">${c.bp_points || 0}</span></div>`;
+        document.getElementById('bp-display').innerHTML = bpHTML;
+
+        // 2. Last Login 顯示 (放在 BP 下方)
+        const lastTime = c.last_login ? new Date(c.last_login).toLocaleString() : "首次登入";
+        document.getElementById('login-display').innerHTML = `最後登入時間：<br><b>${lastTime}</b>`;
+
+        // 3. 狀態與元素顯示
+        let statusHTML = `
+            <div class="row"><span>生命值 HP</span><span class="val-text">${c.hp || 100} / ${stats.maxHp}</span></div>
+            <div class="row" style="margin-bottom:15px;"><span>魔力值 MP</span><span class="val-text">${c.mp || 50} / ${stats.maxMp}</span></div>
+            <hr style="border:0; border-top:1px dashed #8b5a2b">
+        `;
+        const eleNames = { earth: "地", water: "水", fire: "火", wind: "風" };
+        const eleCols = { earth: "bg-earth", water: "bg-water", fire: "bg-fire", wind: "bg-wind" };
+        statusHTML += Object.keys(eleNames).map(k => {
+            const v = c.ele[k] || 0;
+            return `<div class="row" style="font-size:14px;"><span>${eleNames[k]}</span>
+                <div class="energy-bar">${Array(10).fill(0).map((_, i) => `<div class="unit ${i < v ? eleCols[k] : ''}"></div>`).join('')}</div>
+                <span class="val-text">${v}</span></div>`;
+        }).join('');
+        document.getElementById('status-display').innerHTML = statusHTML;
+    }
+
+    function initAnim(skinId) {
+        const canvas = document.getElementById('pCanvas');
+        const ctx = canvas.getContext('2d');
+        const sprite = new Image();
+        sprite.src = skins[skinId].sprite;
+        let frame = 0, lastTime = 0;
+        const f = { startX: 24, startY: 11, fW: 182, fH: 273, gap: 47, total: 8 };
+
+        function animate(t) {
+            if (t - lastTime > 130) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(sprite, f.startX + (frame * (f.fW + f.gap)), f.startY, f.fW, f.fH, 0, 0, f.fW, f.fH);
+                frame = (frame + 1) % f.total;
+                lastTime = t;
+            }
+            requestAnimationFrame(animate);
+        }
+        sprite.onload = () => requestAnimationFrame(animate);
+    }
+
+    function enterGame() {
+        if (current_character_data) {
+            // 1. 存儲完整數據到 localStorage
+            localStorage.setItem('game_user_data', JSON.stringify(current_character_data));
+            
+            // 2. 存儲戰鬥專用快取
+            const battleCache = {
+                bp: current_character_data.bp,
+                skin: current_character_data.skin_id || 0
+            };
+            sessionStorage.setItem('player_battle_data', JSON.stringify(battleCache));
+            
+            window.location.href = 'game_play.html'; 
+        }
+    }
+</script>
+</body>
+</html>

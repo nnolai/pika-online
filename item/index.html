@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>魔力寶貝道具 - 最終對位測試</title>
+    <style>
+        body { background: #121212; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        .card { background: #1e1e1e; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.7); border: 1px solid #333; max-width: 900px; }
+        h2 { color: #00ffcc; margin-top: 0; text-align: center; text-transform: uppercase; letter-spacing: 2px; }
+        
+        .preview-area { display: flex; gap: 30px; justify-content: center; align-items: flex-start; margin-bottom: 30px; flex-wrap: wrap; }
+        
+        canvas#bigCanvas {
+            border: 3px solid #00ffcc;
+            background-color: #000;
+            image-rendering: pixelated;
+            box-shadow: 0 0 15px rgba(0, 255, 204, 0.3);
+        }
+
+        .controls { background: #252525; padding: 15px; border-radius: 8px; display: flex; flex-direction: column; gap: 10px; width: 250px; }
+        input { background: #333; border: 1px solid #444; color: #00ffcc; padding: 10px; border-radius: 5px; font-size: 18px; text-align: center; }
+        
+        .batch-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+            gap: 12px;
+            width: 100%;
+            background: #252525;
+            padding: 15px;
+            border-radius: 8px;
+        }
+        .icon-unit { background: #111; border: 1px solid #444; padding: 5px; text-align: center; transition: transform 0.2s; }
+        .icon-unit:hover { transform: scale(1.1); border-color: #00ffcc; }
+        .icon-unit div { font-size: 10px; color: #888; margin-bottom: 4px; }
+        canvas.small-icon { background: #000; display: block; margin: 0 auto; }
+
+        .status-bar { margin-top: 15px; font-size: 13px; font-family: monospace; color: #00ffcc; background: rgba(0,255,204,0.1); padding: 8px; border-radius: 4px; width: 100%; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h2>道具 Icon 最終校正版</h2>
+
+        <div class="preview-area">
+            <div style="text-align: center;">
+                <canvas id="bigCanvas" width="164" height="160"></canvas>
+                <div style="margin-top: 8px; font-size: 12px; color: #ff5555;">(紅框代表 41x40 裁切範圍)</div>
+            </div>
+
+            <div class="controls">
+                <label>測試 Item ID:</label>
+                <input type="number" id="itemIdInput" value="26" min="0" max="447">
+                <div style="font-size: 12px; color: #aaa;">
+                    提示：試試輸入 <b>0</b>、<b>6</b> 和 <b>26</b> 檢查是否全部居中。
+                </div>
+            </div>
+        </div>
+
+        <div class="status-bar" id="debugInfo">正在載入 item_list01.webp ...</div>
+
+        <h3 style="color: #888; font-size: 16px; margin-bottom: 10px;">批量測試 (關鍵 ID 預覽)</h3>
+        <div class="batch-grid" id="batchContainer"></div>
+    </div>
+
+    <script>
+        const bigCanvas = document.getElementById('bigCanvas');
+        const bigCtx = bigCanvas.getContext('2d');
+        const debugInfo = document.getElementById('debugInfo');
+        const batchContainer = document.getElementById('batchContainer');
+        const input = document.getElementById('itemIdInput');
+
+        // 使用 ID 0 到 ID 26 計算出的最終神數據
+        const SPRITE_CONFIG = {
+            cols: 28,
+            rows: 16,
+            itemWidth: 41,    // 道具寬度
+            itemHeight: 40,   // 道具高度
+            startX: 5,        // ID 0 起點 X
+            startY: 2,        // ID 0 起點 Y
+            stepX: 50.27,     // 極精確步長 (1312-5)/26
+            stepY: 48         // 縱向步長
+        };
+
+        const img = new Image();
+        img.src = 'item_list01.webp';
+
+        function getItemSpriteInfo(itemID) {
+            const localIndex = itemID % (SPRITE_CONFIG.cols * SPRITE_CONFIG.rows);
+            const row = Math.floor(localIndex / SPRITE_CONFIG.cols);
+            const col = localIndex % SPRITE_CONFIG.cols;
+            
+            return {
+                sx: SPRITE_CONFIG.startX + (col * SPRITE_CONFIG.stepX),
+                sy: SPRITE_CONFIG.startY + (row * SPRITE_CONFIG.stepY),
+                sw: SPRITE_CONFIG.itemWidth,
+                sh: SPRITE_CONFIG.itemHeight
+            };
+        }
+
+        function render() {
+            if (!img.complete) return;
+            const id = parseInt(input.value) || 0;
+            const info = getItemSpriteInfo(id);
+
+            // 清除並繪製放大版 (4x)
+            bigCtx.clearRect(0, 0, bigCanvas.width, bigCanvas.height);
+            bigCtx.imageSmoothingEnabled = false;
+            
+            const zoom = 4;
+            bigCtx.drawImage(
+                img,
+                info.sx, info.sy, info.sw, info.sh,
+                0, 0, info.sw * zoom, info.sh * zoom
+            );
+
+            // 畫輔助紅框
+            bigCtx.strokeStyle = "rgba(255, 0, 0, 0.8)";
+            bigCtx.lineWidth = 2;
+            bigCtx.strokeRect(0, 0, info.sw * zoom, info.sh * zoom);
+
+            debugInfo.innerText = `[ID ${id}] 裁切座標 - X: ${info.sx.toFixed(2)}, Y: ${info.sy.toFixed(2)} | 步長: ${SPRITE_CONFIG.stepX}`;
+        }
+
+        function createBatch() {
+            const testIDs = [0, 1, 2, 3, 4, 5, 6, 26, 27, 28, 56]; // 測試關鍵點：行首、行尾、換行
+            batchContainer.innerHTML = '';
+            
+            testIDs.forEach(id => {
+                const unit = document.createElement('div');
+                unit.className = 'icon-unit';
+                unit.innerHTML = `<div>ID ${id}</div>`;
+                
+                const cvs = document.createElement('canvas');
+                cvs.width = 41;
+                cvs.height = 40;
+                cvs.className = 'small-icon';
+                unit.appendChild(cvs);
+                batchContainer.appendChild(unit);
+
+                const info = getItemSpriteInfo(id);
+                const sCtx = cvs.getContext('2d');
+                sCtx.imageSmoothingEnabled = false;
+                sCtx.drawImage(img, info.sx, info.sy, info.sw, info.sh, 0, 0, 41, 40);
+            });
+        }
+
+        img.onload = () => {
+            render();
+            createBatch();
+        };
+
+        input.oninput = render;
+    </script>
+</body>
+</html>

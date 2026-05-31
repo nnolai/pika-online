@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>召喚之間 - 勇者誕生</title>
+    <style>
+        body {
+            background: #2c3e50; color: #442200;
+            display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0;
+            font-family: "Microsoft JhengHei", sans-serif;
+        }
+        .create-card {
+            background: #e6d5b8; border: 4px solid #8b5a2b;
+            width: 680px; padding: 25px; border-radius: 12px;
+            box-shadow: 10px 10px 0px #000;
+        }
+        h2 { text-align: center; color: #8b5a2b; margin-top: 0; text-shadow: 1px 1px #fff; letter-spacing: 5px; }
+
+        /* 角色預覽區 */
+        .preview-section {
+            display: flex; gap: 20px; justify-content: center; align-items: center;
+            background: rgba(255, 255, 255, 0.4); border: 2px inset #8b5a2b;
+            border-radius: 8px; padding: 20px; margin-bottom: 20px;
+        }
+        .icon-box {
+            width: 140px; height: 140px; background: #fff; border: 3px solid #8b5a2b;
+            display: flex; justify-content: center; align-items: center; overflow: hidden;
+        }
+        .icon-box img { width: 100%; height: 100%; object-fit: cover; }
+        
+        .anim-box {
+            width: 160px; height: 160px; background: rgba(0,0,0,0.05); border: 3px solid #8b5a2b;
+            display: flex; justify-content: center; align-items: center; overflow: hidden;
+        }
+        canvas { image-rendering: pixelated; transform: scale(0.6); }
+
+        .btn-nav { 
+            background: #8b5a2b; color: white; border: none; width: 40px; height: 40px; 
+            border-radius: 50%; cursor: pointer; font-size: 20px; font-weight: bold;
+        }
+
+        /* 數據分配區 */
+        .main-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .sub-panel { background: rgba(255, 255, 255, 0.5); padding: 12px; border-radius: 8px; border: 1px solid #8b5a2b; min-height: 250px; display: flex; flex-direction: column; }
+        .panel-title { font-weight: bold; margin-bottom: 10px; color: #8b5a2b; text-align: center; border-bottom: 1px solid #8b5a2b; padding-bottom: 5px; }
+
+        .row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; }
+        .btn-calc { width: 26px; height: 26px; background: #8b5a2b; color: white; border: none; cursor: pointer; border-radius: 3px; }
+        .btn-calc:disabled { background: #ccc; cursor: not-allowed; }
+
+        .energy-bar { display: flex; gap: 2px; background: rgba(0,0,0,0.1); padding: 2px; border-radius: 2px; flex-grow: 1; margin: 0 10px; height: 18px; }
+        .unit { width: 10%; height: 100%; background: #ddd; }
+        .bg-earth { background: #2ecc71; } .bg-water { background: #3498db; }
+        .bg-fire  { background: #e74c3c; } .bg-wind  { background: #f1c40f; }
+
+        /* 狀態顯示 */
+        .status-msg { margin-top: auto; font-size: 13px; text-align: center; font-weight: bold; padding: 5px; border-radius: 4px; }
+        .pending { color: #d35400; background: rgba(211, 84, 0, 0.1); }
+        .ready { color: #27ae60; background: rgba(39, 174, 96, 0.1); }
+
+        .warning-msg { padding-top: 5px; color: #d9534f; font-size: 11px; text-align: center; font-weight: bold; }
+        
+        .btn-submit { 
+            width: 100%; background: #95a5a6; color: white; border: none; padding: 15px; 
+            font-size: 22px; border-radius: 8px; cursor: not-allowed; margin-top: 20px; 
+            font-weight: bold; transition: 0.3s;
+        }
+        .btn-submit.active { background: #27ae60; cursor: pointer; box-shadow: 0 4px 0 #1e8449; }
+        .btn-submit:active { transform: translateY(2px); box-shadow: none; }
+    </style>
+</head>
+<body>
+
+<div class="create-card">
+    <h2>勇 者 誕 生</h2>
+
+    <div class="preview-section">
+        <button class="btn-nav" onclick="changeSkin(-1)">◀</button>
+        <div class="icon-box"><img id="char-icon" src="model/icon.jpg"></div>
+        <div class="anim-box"><canvas id="previewCanvas" width="182" height="273"></canvas></div>
+        <button class="btn-nav" onclick="changeSkin(1)">▶</button>
+    </div>
+    
+    <input type="text" id="charName" placeholder="輸入冒險者姓名..." maxlength="8" style="width:100%; padding:12px; border:2px solid #8b5a2b; border-radius:5px; margin-bottom:15px; box-sizing: border-box; font-size: 16px;">
+
+    <div class="main-grid">
+        <!-- BP 分配面板 -->
+        <div class="sub-panel">
+            <div class="panel-title">能力分配 (剩: <span id="bp-pts">40</span>)</div>
+            <div id="bp-container"></div>
+            <div id="bp-status" class="status-msg pending">尚未完成分配</div>
+        </div>
+
+        <!-- 元素面板 -->
+        <div class="sub-panel">
+            <div class="panel-title">元素屬性 (剩: <span id="ele-pts">10</span>)</div>
+            <div id="ele-panel"></div>
+            <div id="ele-status" class="status-msg pending">尚未完成分配</div>
+            <div class="warning-msg">⚠️ 屬性克制：地>水>火>風>地</div>
+        </div>
+    </div>
+
+    <button id="submitBtn" class="btn-submit" onclick="submitChar()" disabled>請 完成 所 有 分 配</button>
+</div>
+
+<script>
+    window.onload = async () => {
+   const user = localStorage.getItem('game_user');
+    if (!user) {
+        window.location.replace('login.html'); // 用 replace 代替 href，防止返轉頭
+        return;
+    }
+
+    try {
+        const res = await fetch('https://localhost:3001/check-character', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: user })
+        });
+        const data = await res.json();
+
+        if (data.hasCharacter) {
+            // ✅ 拍檔修正：如果已經有角色，直接跳走，唔畀留喺創角頁
+            window.location.replace('index_2.html'); 
+        }
+    } catch (e) {
+        console.error("檢查角色失敗:", e);
+    }
+};
+
+
+    // --- 1. Skin 與 動畫邏輯 ---
+    const skins = [
+        { icon: "model/icon.jpg", sprite: "model/player_idle.png" },
+        { icon: "model2/icon.jpg", sprite: "model2/player_idle.png" },
+        { icon: "model3/icon.jpg", sprite: "model3/player_idle.png" },
+        { icon: "model4/icon.jpg", sprite: "model4/player_idle.png" }
+    ];
+    let curIdx = 0;
+
+    const PlayerConfig = {
+        frameData: { startX: 24, startY: 11, fW: 182, fH: 273, gap: 47, totalFrames: 8 },
+        state: { frame: 0 }
+    };
+
+    const canvas = document.getElementById('previewCanvas');
+    const ctx = canvas.getContext('2d');
+    const spriteImg = new Image();
+    spriteImg.src = skins[curIdx].sprite;
+
+    let lastTime = 0;
+    function animate(timestamp) {
+        if (!lastTime) lastTime = timestamp;
+        if (timestamp - lastTime > 125) { 
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const f = PlayerConfig.frameData;
+            const sx = f.startX + (PlayerConfig.state.frame * (f.fW + f.gap));
+            ctx.drawImage(spriteImg, sx, f.startY, f.fW, f.fH, 0, 0, f.fW, f.fH);
+            PlayerConfig.state.frame = (PlayerConfig.state.frame + 1) % f.totalFrames;
+            lastTime = timestamp;
+        }
+        requestAnimationFrame(animate);
+    }
+    spriteImg.onload = () => requestAnimationFrame(animate);
+
+    function changeSkin(dir) {
+        curIdx = (curIdx + dir + skins.length) % skins.length;
+        document.getElementById('char-icon').src = skins[curIdx].icon;
+        spriteImg.src = skins[curIdx].sprite;
+        PlayerConfig.state.frame = 0;
+    }
+
+    // --- 2. 數據邏輯 (BP 與 元素) ---
+    let bpRem = 40, eleRem = 10;
+    const bp = { vit: 0, str: 0, tgh: 0, agi: 0, mag: 0 };
+    const ele = { earth: 0, water: 0, fire: 0, wind: 0 };
+
+    function render() {
+        // BP 渲染
+        const bpNames = {vit:"體力", str:"力量", tgh:"強度", agi:"速度", mag:"魔法"};
+      document.getElementById('bp-container').innerHTML = Object.keys(bp).map(k => `
+    <div class="row">
+        <span>${bpNames[k]}</span>
+        <div style="display: flex; align-items: center; gap: 5px;">
+            <button class="btn-calc" onclick="adjBP('${k}',-1)">-</button>
+            
+            <!-- ✅ 改用 onchange，打完字撳 Enter 或者點出面先至會生效 -->
+            <input type="number" 
+                   value="${bp[k]}" 
+                   min="0" 
+                   onchange="inputBP('${k}', this.value)"
+                   style="width:45px; text-align:center; font-weight:bold; border:1px solid #8b5a2b; border-radius:4px;">
+            
+            <button class="btn-calc" onclick="adjBP('${k}',1)" ${bpRem<=0?'disabled':''}>+</button>
+        </div>
+    </div>`).join('');
+        
+        // 元素渲染
+        const eleNames = {earth:"地", water:"水", fire:"火", wind:"風"};
+        const eleCols = {earth:"bg-earth", water:"bg-water", fire:"bg-fire", wind:"bg-wind"};
+        document.getElementById('ele-panel').innerHTML = Object.keys(ele).map(k => `
+            <div class="row"><span>${eleNames[k]}</span>
+                <div class="energy-bar">${Array(10).fill(0).map((_,i)=>`<div class="unit ${i<ele[k]?eleCols[k]:''}"></div>`).join('')}</div>
+                <div>
+                    <button class="btn-calc" onclick="adjEle('${k}',-1)">-</button>
+                    <button class="btn-calc" onclick="adjEle('${k}',1)" ${canEle(k)?'':'disabled'}>+</button>
+                </div>
+            </div>`).join('');
+        
+        document.getElementById('bp-pts').innerText = bpRem;
+        document.getElementById('ele-pts').innerText = eleRem;
+
+        // 更新提交按鈕狀態
+        const submitBtn = document.getElementById('submitBtn');
+        const isReady = (bpRem === 0 && eleRem === 0);
+        
+        document.getElementById('bp-status').className = `status-msg ${bpRem===0?'ready':'pending'}`;
+        document.getElementById('bp-status').innerText = bpRem===0?'✅ 分配完成':`尚未完成 (剩 ${bpRem})`;
+        
+        document.getElementById('ele-status').className = `status-msg ${eleRem===0?'ready':'pending'}`;
+        document.getElementById('ele-status').innerText = eleRem===0?'✅ 分配完成':`尚未完成 (剩 ${eleRem})`;
+
+        submitBtn.disabled = !isReady;
+        submitBtn.className = isReady ? 'btn-submit active' : 'btn-submit';
+        submitBtn.innerText = isReady ? '啟 程 冒 險' : '請 完成 所 有 分 配';
+    }
+
+    function adjBP(k,v){ 
+        if(v>0 && bpRem>0){ bp[k]++; bpRem--; } 
+        else if(v<0 && bp[k]>0){ bp[k]--; bpRem++; } 
+        render(); 
+    }
+    function inputBP(k, v) {
+    let newVal = parseInt(v) || 0;
+    if (newVal < 0) newVal = 0;
+
+    // 1. 先計返除咗自己之外，其他屬性用咗幾多點
+    let otherUsed = 0;
+    Object.keys(bp).forEach(key => {
+        if (key !== k) otherUsed += bp[key];
+    });
+
+    // 2. 剩餘可以填嘅上限 (總共 40 點)
+    let maxAllowed = 40 - otherUsed;
+
+    if (newVal > maxAllowed) {
+        alert(`超過上限喇！呢個屬性最多只能填 ${maxAllowed}`);
+        newVal = maxAllowed;
+    }
+
+    // 3. 更新數據
+    bp[k] = newVal;
+    bpRem = 40 - (otherUsed + newVal);
+    
+    // 4. 最後先執行 render() 更新「剩餘點數」顯示同加號掣狀態
+    render(); 
+}
+
+
+    function canEle(k){
+        if(eleRem <= 0) return false;
+        // 經典克制邏輯：不能同時點對立屬性
+        if(k==='earth' && ele.fire>0) return false; if(k==='fire' && ele.earth>0) return false;
+        if(k==='water' && ele.wind>0) return false; if(k==='wind' && ele.water>0) return false;
+        const active = Object.keys(ele).filter(x => ele[x]>0);
+        return active.length < 2 || active.includes(k);
+    }
+
+    function adjEle(k,v){ 
+        if(v>0 && canEle(k)){ ele[k]++; eleRem--; } 
+        else if(v<0 && ele[k]>0){ ele[k]--; eleRem++; } 
+        render(); 
+    }
+
+    // --- 3. 提交數據到 Server ---
+    async function submitChar() {
+        const name = document.getElementById('charName').value.trim();
+        if(!name) return alert("請輸入冒險者姓名！");
+
+        const username = localStorage.getItem('game_user') || "Guest"; // 從登入頁獲取
+
+        const payload = {
+            username: username,
+            charData: {
+                name: name,
+                skin_id: curIdx,
+                bp: bp,
+                ele: ele
+            }
+        };
+
+        try {
+            const response = await fetch('https://localhost:3001/create-character', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const result = await response.json();
+            if(result.success) {
+                alert(`契約達成！勇者 ${name}，開啟你的傳說吧！`);
+                window.location.href = 'index_2.html';
+            } else {
+                alert("伺服器錯誤: " + result.message);
+            }
+        } catch (e) {
+            alert("連線失敗，請確保 Server 已啟動！");
+        }
+    }
+
+    render();
+</script>
+</body>
+</html>

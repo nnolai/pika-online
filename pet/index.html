@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>Mora Grand Adventure - 終極寵物控制台</title>
+    <style>
+        /* 復古黑暗風格背景 */
+        body {
+            background-color: #0b0b0d;
+            color: #e0e0e0;
+            font-family: 'Segoe UI', sans-serif;
+            margin: 0;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* 預載器 */
+        #preloader {
+            text-align: center;
+            width: 350px;
+        }
+
+        .game-title {
+            font-size: 24px;
+            color: #00d2ff;
+            font-weight: bold;
+            letter-spacing: 3px;
+            margin-bottom: 5px;
+            text-shadow: 0 0 10px rgba(0, 210, 255, 0.5);
+        }
+
+        .game-subtitle {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 30px;
+            letter-spacing: 1px;
+        }
+
+        .progress-border {
+            border: 2px solid #444;
+            padding: 3px;
+            background-color: #151518;
+        }
+
+        .progress-bar {
+            height: 16px;
+            width: 0%;
+            background: linear-gradient(90deg, #005f73 0%, #00d2ff 100%);
+            box-shadow: 0 0 8px rgba(0, 210, 255, 0.8);
+            transition: width 0.1s linear;
+        }
+
+        .status-text {
+            margin-top: 12px;
+            font-size: 13px;
+            color: #aaa;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        /* 遊戲測試控制面板 */
+        #game-view {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            background-color: #1a1a1f;
+            padding: 25px;
+            border-radius: 8px;
+            border: 1px solid #333;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.7);
+        }
+        
+        /* 固定外框大細，防止放大縮小時頂條邊行位 */
+        .canvas-container {
+            width: 576px;
+            height: 576px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #000;
+            border: 3px solid #444;
+            margin-bottom: 20px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        #gameCanvas {
+            display: block;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            background-image: 
+                linear-gradient(45deg, #151515 25%, transparent 25%), 
+                linear-gradient(-45deg, #151515 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #151515 75%), 
+                linear-gradient(-45deg, transparent 75%, #151515 75%);
+            background-size: 20px 20px;
+        }
+
+        .panel-controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            background: #25252b;
+            padding: 15px 25px;
+            border-radius: 6px;
+            border: 1px solid #444;
+            width: 530px;
+        }
+
+        .control-block {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .label-text {
+            color: #aaa;
+            font-size: 12px;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+
+        .nav-group {
+            display: flex;
+            gap: 8px;
+        }
+
+        select, button {
+            background-color: #333;
+            color: #00d2ff;
+            border: 1px solid #555;
+            padding: 8px 12px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            outline: none;
+        }
+
+        select:hover, button:hover {
+            background-color: #444;
+            border-color: #00d2ff;
+        }
+
+        select { flex-grow: 1; }
+
+        .radio-group {
+            display: flex;
+            gap: 10px;
+            color: #fff;
+            font-weight: bold;
+        }
+
+        .radio-label {
+            cursor: pointer;
+            flex: 1;
+            text-align: center;
+            background: #1a1a1f;
+            padding: 8px;
+            border: 1px solid #444;
+            font-size: 13px;
+        }
+
+        .radio-label.active {
+            border-color: #ff9900;
+            color: #ff9900;
+            background: #25252b;
+        }
+
+        /* Slider 樣式 */
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        input[type="range"] {
+            flex-grow: 1;
+            cursor: pointer;
+        }
+
+        .info-tag {
+            color: #666;
+            font-size: 12px;
+            margin-top: 10px;
+            text-align: center;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="preloader">
+        <div class="game-title">MORA ADVENTURE</div>
+        <div class="game-subtitle">Pika Online Project v2026</div>
+        <div class="progress-border">
+            <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <div class="status-text">
+            <span id="loadStage">正在下載魔力神獸...</span>
+            <span id="loadPercent">0%</span>
+        </div>
+    </div>
+
+    <div id="game-view">
+        <div class="canvas-container">
+            <canvas id="gameCanvas" width="576" height="576"></canvas>
+        </div>
+        
+        <div class="panel-controls">
+            <div class="control-block">
+                <div class="label-text">選擇寵物 (可按鍵盤 ◀ / ▶ 鍵)：</div>
+                <div class="nav-group">
+                    <button id="btnPrev">◀ 上一隻</button>
+                    <select id="petSelect"></select>
+                    <button id="btnNext">下一隻 ▶</button>
+                </div>
+            </div>
+
+            <div class="control-block">
+                <div class="label-text">動作狀態 (可按 Space 鍵切換)：</div>
+                <div class="radio-group">
+                    <div class="radio-label active" id="btnIdle">Idle (4 FPS)</div>
+                    <div class="radio-label" id="btnRun">Run (8 FPS)</div>
+                </div>
+            </div>
+
+            <div class="control-block" style="grid-column: span 2; margin-top: 5px;">
+                <div class="label-text">放大倍數調節：</div>
+                <div class="slider-container">
+                    <input type="range" id="scaleRange" min="0.5" max="6.0" step="0.5" value="3.0">
+                    <span id="scaleVal" style="color: #00d2ff; font-weight: bold; width: 45px; text-align: right;">3.0x</span>
+                </div>
+            </div>
+        </div>
+        <div class="info-tag">快捷鍵提示：左右方向鍵切換寵物 | 空白鍵切換動作</div>
+    </div>
+
+<script>
+    const manifest = [
+        { id: 'pet_idle', src: 'pet_idle.webp' },
+        { id: 'pet_run',  src: 'pet_run.webp' }
+    ];
+
+    const progressBar = document.getElementById('progressBar');
+    const loadPercent = document.getElementById('loadPercent');
+    const loadStage = document.getElementById('loadStage');
+    const preloader = document.getElementById('preloader');
+    const gameView = document.getElementById('game-view');
+    
+    const petSelect = document.getElementById('petSelect');
+    const btnPrev = document.getElementById('btnPrev');
+    const btnNext = document.getElementById('btnNext');
+    
+    const btnIdle = document.getElementById('btnIdle');
+    const btnRun = document.getElementById('btnRun');
+    const scaleRange = document.getElementById('scaleRange');
+    const scaleVal = document.getElementById('scaleVal');
+
+    let imagesLoaded = {};
+    let totalAssets = manifest.length;
+    let loadedCount = 0;
+    const totalPets = 55;
+
+    // 動態生成選單
+    for (let i = 1; i <= totalPets; i++) {
+        let opt = document.createElement('option');
+        opt.value = i - 1;
+        opt.innerText = `寵物 No.${i < 10 ? '0' + i : i}`;
+        petSelect.appendChild(opt);
+    }
+
+    function startPreloading() {
+        if(totalAssets === 0) { completeLoading(); return; }
+        manifest.forEach(asset => {
+            const img = new Image();
+            img.onload = () => {
+                loadedCount++;
+                imagesLoaded[asset.id] = img;
+                const percent = Math.floor((loadedCount / totalAssets) * 100);
+                progressBar.style.width = percent + '%';
+                loadPercent.innerText = percent + '%';
+                loadStage.innerText = `正在載入：${asset.id}... (${loadedCount}/${totalAssets})`;
+                if (loadedCount === totalAssets) setTimeout(completeLoading, 600);
+            };
+            img.onerror = () => {
+                loadedCount++;
+                if (loadedCount === totalAssets) setTimeout(completeLoading, 300);
+            };
+            img.src = asset.src; 
+        });
+    }
+
+    function completeLoading() {
+        preloader.style.transition = "opacity 0.3s";
+        preloader.style.opacity = "0";
+        setTimeout(() => {
+            preloader.style.display = "none";
+            gameView.style.display = "flex";
+            initGame(); 
+        }, 300);
+    }
+
+    // --- 核心播放邏輯 ---
+    let canvas, ctx;
+    let currentPetId = 0;
+    let currentMode = 'pet_idle';
+    let currentFrame = 0;
+    let lastTime = 0;
+    let fps = 4;
+    let scale = 3.0; // 預設 3 倍
+
+    function initGame() {
+        canvas = document.getElementById('gameCanvas');
+        ctx = canvas.getContext('2d');
+
+        // 下拉選單更換
+        petSelect.addEventListener('change', (e) => {
+            currentPetId = parseInt(e.target.value);
+            currentFrame = 0;
+        });
+
+        // 「上一隻」功能
+        btnPrev.onclick = () => {
+            currentPetId = (currentPetId - 1 + totalPets) % totalPets;
+            petSelect.value = currentPetId;
+            currentFrame = 0;
+        };
+
+        // 「下一隻」功能
+        btnNext.onclick = () => {
+            currentPetId = (currentPetId + 1) % totalPets;
+            petSelect.value = currentPetId;
+            currentFrame = 0;
+        };
+
+        // 狀態切換
+        btnIdle.onclick = () => setMode('pet_idle', 4);
+        btnRun.onclick = () => setMode('pet_run', 8);
+
+        function setMode(mode, targetFps) {
+            currentMode = mode;
+            fps = targetFps;
+            currentFrame = 0;
+            if(mode === 'pet_idle') {
+                btnIdle.classList.add('active');
+                btnRun.classList.remove('active');
+            } else {
+                btnRun.classList.add('active');
+                btnIdle.classList.remove('active');
+            }
+        }
+
+        // 放大倍數調節 Slider
+        scaleRange.addEventListener('input', (e) => {
+            scale = parseFloat(e.target.value);
+            scaleVal.innerText = scale.toFixed(1) + 'x';
+        });
+
+        // 增加鍵盤快捷鍵，全面解放雙手
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft') {
+                btnPrev.click();
+                e.preventDefault();
+            } else if (e.key === 'ArrowRight') {
+                btnNext.click();
+                e.preventDefault();
+            } else if (e.key === ' ') { // Space bar
+                if (currentMode === 'pet_idle') {
+                    btnRun.click();
+                } else {
+                    btnIdle.click();
+                }
+                e.preventDefault();
+            }
+        });
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    function gameLoop(timestamp) {
+        const deltaTime = timestamp - lastTime;
+        const interval = 1000 / fps;
+
+        if (deltaTime > interval) {
+            lastTime = timestamp - (deltaTime % interval);
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.imageSmoothingEnabled = false; // 確保像素硬邊不模糊
+
+            const masterSheet = imagesLoaded[currentMode];
+            
+            if (masterSheet && masterSheet.complete) {
+                // 居中繪製坐標計算 (等縮放時寵物永遠企喺畫布正中央)
+                const drawSize = 96 * scale;
+                const startX = (canvas.width - drawSize) / 2;
+                const startY = (canvas.height - drawSize) / 2;
+
+                // 畫輔助線（跟隨縮放與居中）
+                ctx.strokeStyle = "rgba(255, 0, 0, 0.25)";
+                ctx.lineWidth = 1;
+                
+                // 垂直中線
+                ctx.beginPath();
+                ctx.moveTo(canvas.width / 2, 0);
+                ctx.lineTo(canvas.width / 2, canvas.height);
+                ctx.stroke();
+
+                // 水平地平線 (基準在每格 96px 裡的第 86px)
+                const groundY = startY + (86 * scale);
+                ctx.beginPath();
+                ctx.moveTo(0, groundY);
+                ctx.lineTo(canvas.width, groundY);
+                ctx.stroke();
+
+                // 繪製裁切
+                ctx.drawImage(
+                    masterSheet,
+                    currentFrame * 96, currentPetId * 96, 96, 96,
+                    startX, startY, drawSize, drawSize
+                );
+                
+                currentFrame = (currentFrame + 1) % 8;
+            }
+        }
+        requestAnimationFrame(gameLoop);
+    }
+
+    window.onload = startPreloading;
+</script>
+
+</body>
+</html>

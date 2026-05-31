@@ -1,0 +1,156 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>魔力寶貝道具 Icon 精確對位測試</title>
+    <style>
+        body { background: #1a1a1a; color: white; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        .container { background: #2d2d2d; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+        canvas {
+            border: 2px solid #555;
+            background-color: #000;
+            image-rendering: pixelated; /* 重要：保持像素清晰 */
+            margin-top: 10px;
+        }
+        .controls { margin-bottom: 15px; display: flex; gap: 10px; align-items: center; }
+        input { background: #444; border: 1px solid #666; color: white; padding: 8px; border-radius: 4px; width: 80px; }
+        .info { margin-top: 10px; font-size: 14px; color: #aaa; }
+        span { color: #00ffcc; font-weight: bold; }
+        .grid-preview {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 10px;
+            margin-top: 20px;
+        }
+        .icon-box {
+            background: #3d3d3d;
+            border: 1px solid #555;
+            padding: 5px;
+            text-align: center;
+        }
+        canvas.small-icon { background: #000; border: 1px solid #222; }
+    </style>
+</head>
+<body>
+
+    <h2>道具 Icon 精確對位測試 (修正版)</h2>
+
+    <div class="container">
+        <div class="controls">
+            <label>輸入 Item ID (例如 0-447):</label>
+            <input type="number" id="itemIdInput" value="0" min="0" max="1343">
+            <button onclick="drawSingle()">單個放大預覽</button>
+        </div>
+
+        <canvas id="bigCanvas" width="200" height="200"></canvas>
+        
+        <div class="info" id="debugInfo">
+            正在載入圖片...
+        </div>
+
+        <hr style="border: 0; border-top: 1px solid #444; margin: 20px 0;">
+        <h3>批量測試 (ID 0 - 6)</h3>
+        <div class="grid-preview" id="batchContainer"></div>
+    </div>
+
+    <script>
+        const bigCanvas = document.getElementById('bigCanvas');
+        const bigCtx = bigCanvas.getContext('2d');
+        const debugInfo = document.getElementById('debugInfo');
+        const batchContainer = document.getElementById('batchContainer');
+
+        // 使用你點擊校正後的精確參數
+        const SPRITE_CONFIG = {
+            cols: 28,
+            rows: 16,
+            itemWidth: 41,   // 實際道具闊度
+            itemHeight: 40,  // 實際道具高度
+            startX: 5,       // 起點 X
+            startY: 2,       // 起點 Y
+            stepX: 47.4,     // 橫向間距
+            stepY: 48        // 縱向間距
+        };
+
+        const spriteSheets = [new Image()];
+        spriteSheets[0].src = 'item_list01.webp'; // 確保檔案名正確
+
+        function getItemSpriteInfo(itemID) {
+            const itemsPerSheet = SPRITE_CONFIG.cols * SPRITE_CONFIG.rows;
+            const sheetIndex = Math.floor(itemID / itemsPerSheet);
+            const localIndex = itemID % itemsPerSheet;
+            
+            const row = Math.floor(localIndex / SPRITE_CONFIG.cols);
+            const col = localIndex % SPRITE_CONFIG.cols;
+            
+            return {
+                sheet: spriteSheets[sheetIndex],
+                sx: SPRITE_CONFIG.startX + (col * SPRITE_CONFIG.stepX),
+                sy: SPRITE_CONFIG.startY + (row * SPRITE_CONFIG.stepY),
+                sw: SPRITE_CONFIG.itemWidth,
+                sh: SPRITE_CONFIG.itemHeight
+            };
+        }
+
+        function drawSingle() {
+            const id = parseInt(document.getElementById('itemIdInput').value);
+            const info = getItemSpriteInfo(id);
+
+            bigCtx.clearRect(0, 0, bigCanvas.width, bigCanvas.height);
+            
+            if (info.sheet.complete) {
+                // 放大 4 倍顯示
+                const zoom = 4;
+                const dw = info.sw * zoom;
+                const dh = info.sh * zoom;
+                const dx = (bigCanvas.width - dw) / 2;
+                const dy = (bigCanvas.height - dh) / 2;
+
+                bigCtx.imageSmoothingEnabled = false;
+                bigCtx.drawImage(
+                    info.sheet,
+                    info.sx, info.sy, info.sw, info.sh,
+                    dx, dy, dw, dh
+                );
+
+                // 畫對齊參考線
+                bigCtx.strokeStyle = "rgba(255, 0, 0, 0.5)";
+                bigCtx.strokeRect(dx, dy, dw, dh);
+                
+                debugInfo.innerHTML = `ID: <span>${id}</span> | 來源座標: X: <span>${info.sx.toFixed(1)}</span>, Y: <span>${info.sy.toFixed(1)}</span>`;
+            }
+        }
+
+        function drawBatch() {
+            batchContainer.innerHTML = '';
+            for (let i = 0; i <= 6; i++) {
+                const box = document.createElement('div');
+                box.className = 'icon-box';
+                box.innerHTML = `<div style="font-size:12px">ID ${i}</div>`;
+                
+                const cvs = document.createElement('canvas');
+                cvs.width = 41;
+                cvs.height = 40;
+                cvs.className = 'small-icon';
+                box.appendChild(cvs);
+                batchContainer.appendChild(box);
+
+                const info = getItemSpriteInfo(i);
+                const ctx = cvs.getContext('2d');
+                if (info.sheet.complete) {
+                    ctx.drawImage(info.sheet, info.sx, info.sy, info.sw, info.sh, 0, 0, 41, 40);
+                }
+            }
+        }
+
+        spriteSheets[0].onload = () => {
+            debugInfo.innerText = "圖片載入成功！";
+            drawSingle();
+            drawBatch();
+        };
+
+        document.getElementById('itemIdInput').oninput = drawSingle;
+    </script>
+</body>
+</html>

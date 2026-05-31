@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Pets</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f0f0f0;
+            color: #333;
+            padding: 20px;
+        }
+        h1 {
+            text-align: center;
+            color: #5a5a5a;
+        }
+        #pet-list-container {
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: #fff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .pet-card {
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            padding: 15px;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+        }
+        .pet-info {
+            flex-grow: 1;
+        }
+        .pet-info h3 {
+            margin: 0 0 10px 0;
+        }
+        .pet-stats p, .pet-deck p {
+            margin: 4px 0;
+            font-size: 0.9em;
+        }
+        .pet-deck {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px dashed #ccc;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>我的寵物列表</h1>
+
+    <div id="pet-list-container">
+        <p id="loading-message">正在載入寵物資料...</p>
+        <!-- Pets will be dynamically inserted here -->
+    </div>
+
+    <script src="pets.js"></script>
+
+</body>
+</html>

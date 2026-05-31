@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>8幀動畫 像素級校正器 (穩定版)</title>
+    <style>
+        body { background: #1a1a1a; color: white; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        .main-layout { display: flex; gap: 20px; background: #333; padding: 25px; border-radius: 12px; box-shadow: 0 8px 25px rgba(0,0,0,0.5); max-width: 900px; width: 100%; }
+        
+        /* 畫布區 */
+        .preview-pane { flex: 1; background: #222; padding: 15px; border-radius: 8px; text-align: center; }
+        canvas { background: #444; border: 2px solid #ff00ff; image-rendering: pixelated; margin-bottom: 10px; max-width: 100%; }
+        .upload-btn { background: #00ffcc; color: #000; padding: 8px 15px; border-radius: 5px; cursor: pointer; font-weight: bold; margin-bottom: 10px; display: inline-block; }
+
+        /* 控制區 */
+        .controls { width: 320px; display: flex; flex-direction: column; gap: 12px; }
+        .control-group { background: #444; padding: 10px; border-radius: 6px; }
+        label { display: block; font-size: 12px; color: #aaa; margin-bottom: 5px; }
+        .val { color: #00ffcc; font-weight: bold; float: right; font-family: monospace; }
+        input[type="range"] { width: 100%; height: 8px; cursor: pointer; }
+
+        /* 代碼輸出 */
+        .code-box { margin-top: 20px; width: 100%; max-width: 900px; background: #000; padding: 15px; border-radius: 5px; color: #0f0; font-family: monospace; white-space: pre; border-left: 5px solid #00ffcc; }
+    </style>
+</head>
+<body>
+
+    <h2>動畫校正器 (穩定修正版)</h2>
+
+    <div class="main-layout">
+        <div class="preview-pane">
+            <label class="upload-btn">
+                點擊上傳 player_move.png
+                <input type="file" id="fileInput" accept="image/*" style="display:none;">
+            </label>
+            <div id="status" style="margin-bottom:10px; font-size:14px; color:#ff4444;">請先上傳圖片</div>
+            
+            <canvas id="canvas"></canvas>
+            <p style="color:#666; font-size:11px;">(粉色框為當前 fW x fH 裁切大小)</p>
+        </div>
+
+        <div class="controls">
+            <div class="control-group">
+                <label>startY (垂直起點): <span class="val" id="v_startY">60</span></label>
+                <input type="range" id="i_startY" min="0" max="600" value="60">
+            </div>
+            <div class="control-group">
+                <label>startX (水平起點): <span class="val" id="v_startX">30</span></label>
+                <input type="range" id="i_startX" min="0" max="400" value="30">
+            </div>
+            <div class="control-group">
+                <label>fW (裁切寬度): <span class="val" id="v_fW">160</span></label>
+                <input type="range" id="i_fW" min="50" max="400" value="160">
+            </div>
+            <div class="control-group">
+                <label>fH (裁切高度): <span class="val" id="v_fH">220</span></label>
+                <input type="range" id="i_fH" min="50" max="500" value="220">
+            </div>
+            <div class="control-group">
+                <label>gap (幀間隔): <span class="val" id="v_gap">96</span></label>
+                <input type="range" id="i_gap" min="-50" max="200" value="96">
+            </div>
+            <div class="control-group">
+                <label>播放速度 (FPS): <span class="val" id="v_fps">10</span></label>
+                <input type="range" id="i_fps" min="1" max="24" value="10">
+            </div>
+        </div>
+    </div>
+
+    <div class="code-box" id="output">// 代碼將在此產生</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const fileInput = document.getElementById('fileInput');
+        const status = document.getElementById('status');
+        const output = document.getElementById('output');
+        
+        let img = new Image();
+        let cfg = { startX: 30, startY: 60, fW: 160, fH: 220, gap: 96, fps: 10 };
+
+        // 處理圖片上傳
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        };
+
+        img.onload = () => {
+            status.innerText = "✅ 圖片載入成功！";
+            status.style.color = "#00ffcc";
+            update();
+        };
+
+        function update() {
+            Object.keys(cfg).forEach(key => {
+                const slider = document.getElementById('i_' + key);
+                cfg[key] = parseInt(slider.value);
+                document.getElementById('v_' + key).innerText = cfg[key];
+            });
+
+            canvas.width = cfg.fW;
+            canvas.height = cfg.fH;
+
+            output.innerText = `// 複製此段到 player_move.js:
+frameData: {
+    startX: ${cfg.startX},
+    startY: ${cfg.startY},
+    fW: ${cfg.fW},
+    fH: ${cfg.fH},
+    gap: ${cfg.gap},
+    totalFrames: 8
+}`;
+        }
+
+        // 監聽所有滑桿事件
+        document.querySelectorAll('input[type="range"]').forEach(input => {
+            input.oninput = update;
+        });
+
+        let frame = 0;
+        let lastTime = 0;
+        function play(time) {
+            if (img.complete && img.src) {
+                const interval = 1000 / cfg.fps;
+                if (time - lastTime > interval) {
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    const x = cfg.startX + (frame * (cfg.fW + cfg.gap));
+                    ctx.drawImage(img, x, cfg.startY, cfg.fW, cfg.fH, 0, 0, cfg.fW, cfg.fH);
+                    frame = (frame + 1) % 8;
+                    lastTime = time;
+                }
+            }
+            requestAnimationFrame(play);
+        }
+        requestAnimationFrame(play);
+    </script>
+</body>
+</html>

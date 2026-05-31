@@ -1,0 +1,124 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>道具座標定位工具</title>
+    <style>
+        body { background: #222; color: #eee; font-family: sans-serif; margin: 0; display: flex; height: 100vh; overflow: hidden; }
+        #main { flex: 1; overflow: auto; background: #000; position: relative; cursor: crosshair; }
+        canvas { image-rendering: pixelated; display: block; }
+        #sidebar { width: 320px; background: #333; padding: 15px; display: flex; flex-direction: column; border-left: 2px solid #444; }
+        .info { background: #444; padding: 10px; border-radius: 4px; margin-bottom: 10px; border-left: 4px solid #00ffcc; }
+        .log { flex: 1; background: #111; padding: 10px; font-family: monospace; font-size: 12px; overflow-y: auto; color: #0f0; border: 1px solid #555; }
+        input[type="file"] { margin-bottom: 15px; width: 100%; }
+        button { background: #00ffcc; color: #000; border: none; padding: 10px; font-weight: bold; cursor: pointer; margin-top: 5px; }
+        button:hover { background: #00d4aa; }
+        h3 { margin-top: 0; font-size: 16px; color: #00ffcc; }
+        .hint { font-size: 12px; color: #aaa; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div id="main">
+    <canvas id="canvas"></canvas>
+</div>
+
+<div id="sidebar">
+    <h3>1. 載入 WebP 圖檔</h3>
+    <input type="file" id="fileInput" accept="image/*">
+    
+    <div class="info">
+        <div>座標 (X, Y): <strong id="pos">0, 0</strong></div>
+        <div>網格索引: <strong id="grid">--</strong></div>
+    </div>
+
+    <h3>2. 座標記錄</h3>
+    <div class="log" id="log">點擊圖片來記錄座標...</div>
+    
+    <button onclick="copyAll()">複製所有座標</button>
+    <button onclick="clearAll()" style="background:#ff5555; color:#fff;">清除全部</button>
+    
+    <div class="hint">
+        提示：<br>
+        • 點擊每個道具的<b>左上角</b><br>
+        • 程式會自動幫你計算 ID<br>
+        • 複製後貼給我就好
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const log = document.getElementById('log');
+    let img = new Image();
+    let records = [];
+
+    document.getElementById('fileInput').onchange = function(e) {
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            img.onload = function() {
+                canvas.width = img.width;
+                canvas.height = img.height;
+                draw();
+            };
+            img.src = event.target.result;
+        };
+        reader.readAsDataURL(e.target.files[0]);
+    };
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0);
+        
+        // 畫 28x16 參考線
+        ctx.strokeStyle = 'rgba(0, 255, 204, 0.2)';
+        const cw = canvas.width / 28;
+        const ch = canvas.height / 16;
+        for(let i=0; i<=28; i++) {
+            ctx.beginPath(); ctx.moveTo(i*cw, 0); ctx.lineTo(i*cw, canvas.height); ctx.stroke();
+        }
+        for(let i=0; i<=16; i++) {
+            ctx.beginPath(); ctx.moveTo(0, i*ch); ctx.lineTo(canvas.width, i*ch); ctx.stroke();
+        }
+    }
+
+    canvas.onclick = function(e) {
+        if(!img.src) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = Math.floor(e.offsetX);
+        const y = Math.floor(e.offsetY);
+        
+        const col = Math.floor(x / (canvas.width / 28));
+        const row = Math.floor(y / (canvas.height / 16));
+        const id = row * 28 + col;
+
+        document.getElementById('pos').innerText = x + ", " + y;
+        document.getElementById('grid').innerText = "ID: " + id + " (欄" + col + ", 列" + row + ")";
+
+        const entry = "ID " + id + ": { x: " + x + ", y: " + y + " }";
+        records.push(entry);
+        
+        const div = document.createElement('div');
+        div.innerText = entry;
+        log.prepend(div);
+
+        // 畫個小標記
+        ctx.fillStyle = 'red';
+        ctx.fillRect(x-2, y-2, 5, 5);
+    };
+
+    function copyAll() {
+        const text = records.join('\n');
+        navigator.clipboard.writeText(text).then(() => alert('已複製！'));
+    }
+
+    function clearAll() {
+        records = [];
+        log.innerHTML = '';
+        draw();
+    }
+</script>
+</body>
+</html>
