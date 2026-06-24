@@ -1,4 +1,4 @@
-// function/book.js - 成長與隊伍系統整合 (拍檔 跨界快取重置廣播 最終修正體) ❤️
+// function/book.js - 成長與隊伍系統整合 (拍檔 古典魔力奢華風 語音/音效無錯完美版) ❤️
 
 function initBookSystem() {
     if (document.readyState === "loading") {
@@ -11,83 +11,344 @@ function initBookSystem() {
     const style = document.createElement('style');
     style.innerHTML = `
         @keyframes parchmentPopIn {
-            0% { opacity: 0; transform: translate(-50%, -40%) scale(0.8); }
-            100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            0% { opacity: 0; transform: translate(-50%, -43%) scale(0.9); filter: blur(5px); }
+            100% { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0px); }
         }
-        #book-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 10000; pointer-events: none; background: rgba(0, 0, 0, 0); transition: background 0.5s ease; }
-        #parchment-menu { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #e6c9a8; border: 4px solid #3e2723; width: 280px; padding: 10px; border-radius: 8px; box-shadow: 0 0 40px rgba(0,0,0,0.5); pointer-events: auto; opacity: 0; color: #3e2723; font-family: "Microsoft JhengHei", Arial, sans-serif; }
-        #book-overlay.active { display: block; background: rgba(0, 0, 0, 0.6); pointer-events: auto; }
-        #book-overlay.active #parchment-menu { opacity: 1; animation: parchmentPopIn 0.4s ease-out forwards; }
-        .tab-box { display: flex; gap: 5px; margin-bottom: 10px; }
-        .tab-btn { flex: 1; padding: 6px; background: #8d6e63; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 11px; font-weight: bold; }
-        .tab-btn.active { background: #3e2723; }
-        .profile-box { display: flex; gap: 10px; margin-bottom: 8px; border-bottom: 1px solid #8d6e63; padding-bottom: 8px; }
-        .avatar-box { width: 50px; height: 50px; border: 2px solid #3e2723; background: #fff; overflow: hidden; border-radius: 4px; }
-        .info-box { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-        .bar-container { height: 12px; background: #333; border-radius: 6px; border: 1px solid #222; position: relative; overflow: hidden; }
-        .bar-fill { height: 100%; transition: width 0.3s; }
-        .hp-bg { background: linear-gradient(to bottom, #4caf50, #2e7d32); }
-        .mp-bg { background: linear-gradient(to bottom, #2196f3, #1565c0); }
-        .bar-text { position: absolute; width: 100%; text-align: center; font-size: 9px; color: white; line-height: 10px; font-weight: bold; text-shadow: 1px 1px 1px #000; z-index: 2; }
-        .exp-bar { height: 6px; background: #444; border-radius: 3px; margin-top: 2px; }
-        .exp-fill { height: 100%; background: linear-gradient(to right, #ffeb3b, #f57f17); }
-        .stat-section { font-size: 11px; color: #fff; background: #3e2723; padding: 1px 6px; border-radius: 3px; margin: 6px 0 3px; }
-        .stat-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; font-size: 12px; font-weight: bold; border-bottom: 1px dashed #8d6e63; }
-        .stat-val { color: #1565c0; font-family: monospace; }
-        .add-btn { background: #1565c0; color: #fff; border: none; width: 18px; height: 18px; border-radius: 3px; cursor: pointer; font-weight: bold; line-height: 18px; }
-        .ele-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-top: 3px; }
-        .ele-item { display: flex; justify-content: space-between; padding: 1px 5px; border-radius: 3px; color: #fff; font-size: 10px; font-weight: bold; }
-        .bg-earth { background: #4caf50; } .bg-water { background: #2196f3; } .bg-fire { background: #f44336; } .bg-wind { background: #9e9d24; }
+        #book-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 10000; pointer-events: none; background: rgba(0, 0, 0, 0); transition: background 0.4s ease; }
+        
+        /* 🎨 究極重製：還原魔力寶貝奢華半透明羊皮紙底盤 */
+        #parchment-menu { 
+            position: fixed; 
+            top: 50%; 
+            left: 50%; 
+            transform: translate(-50%, -50%); 
+            background: linear-gradient(135deg, rgba(247, 237, 213, 0.88) 0%, rgba(238, 222, 185, 0.84) 50%, rgba(220, 199, 155, 0.88) 100%); 
+            border: 4px solid #2b1a0a; 
+            width: 300px; 
+            padding: 52px 14px 14px 14px; 
+            border-radius: 12px; 
+            box-shadow: 0 20px 50px rgba(0,0,0,0.65), inset 0 0 15px rgba(138, 111, 72, 0.15); 
+            pointer-events: auto; 
+            opacity: 0; 
+            color: #2b1a0a; 
+            font-family: 'Times New Roman', "Microsoft JhengHei", "微軟正黑體", sans-serif; 
+            box-sizing: border-box;
+        }
+        
+        #book-overlay.active { display: block; background: rgba(0, 0, 0, 0.45); pointer-events: auto; }
+        #book-overlay.active #parchment-menu { opacity: 1; animation: parchmentPopIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        
+        /* 🎨 新魔力鋼琴烤漆立體標題欄 */
+        .menu-title {
+            position: absolute;
+            top: 4px;
+            left: 4px;
+            right: 4px;
+            height: 38px;
+            background: linear-gradient(to bottom, #4d7ec4 0%, #3a629e 30%, #2e538a 70%, #1c3761 100%);
+            border-radius: 8px 8px 0 0;
+            color: #ffffff;
+            font-weight: bold;
+            font-size: 14px;
+            line-height: 38px;
+            text-align: center;
+            letter-spacing: 2px;
+            text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.8);
+            border-bottom: 1px solid rgba(0,0,0,0.3);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.3);
+        }
 
-        .eq-paper-doll { display: flex; flex-direction: column; align-items: center; background: rgba(62, 39, 35, 0.08); padding: 12px 5px; border-radius: 5px; margin-bottom: 10px; border: 1px solid #8d6e63; }
-        .eq-main-row { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
-        .eq-side-col { display: flex; flex-direction: column; gap: 12px; }
-        .slot { width: 38px; height: 38px; background: rgba(0,0,0,0.4); border: 1px solid #34495e; display: flex; align-items: center; justify-content: center; position: relative; cursor: pointer; }
-        .slot:hover { border-color: #f1c40f; }
-        .slot-tag { position: absolute; bottom: -12px; width: 100%; text-align: center; font-size: 9px; color: #3e2723; font-weight: bold; white-space: nowrap; pointer-events: none; }
-        .tag-top { bottom: auto; top: -12px; }
+        /* 📑 現代俐落頁籤 (Tabs) */
+        .tab-box { display: flex; gap: 4px; margin-bottom: 12px; }
+        .tab-btn { flex: 1; padding: 7px; background: rgba(173, 151, 111, 0.4); color: #3d2514; border: 1px solid rgba(138, 111, 72, 0.5); border-radius: 6px; cursor: pointer; font-size: 11px; font-weight: bold; transition: all 0.2s; }
+        .tab-btn.active { background: linear-gradient(to bottom, #4d7ec4, #2e538a); color: white; border-color: #1c3761; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
         
-        .char-preview { width: 60px; height: 85px; background: rgba(0,0,0,0.3); border: 1px solid #3e2723; border-radius: 4px; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+        .profile-box { display: flex; gap: 10px; margin-bottom: 10px; border-bottom: 1px solid rgba(138, 111, 72, 0.3); padding-bottom: 10px; }
+        .avatar-box { width: 52px; height: 52px; border: 2px solid #8a6f48; background: rgba(255,255,255,0.5); overflow: hidden; border-radius: 8px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.1); }
+        .info-box { flex: 1; display: flex; flex-direction: column; gap: 3px; }
         
-        .inv-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; background: #2c3e50; padding: 5px; border: 2px solid #1a252f; border-radius: 4px; }
-        .inv-slot { width: 44px; height: 44px; background: rgba(0,0,0,0.4); border: 1px solid #34495e; position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: none; }
-        .inv-slot:hover { border-color: #f1c40f; }
-        .inv-slot.dragging { opacity: 0.3; border: 2px dashed #ffea00; }
+        /* 📊 精緻條狀圖 (HP / MP / EXP) */
+        .bar-container { height: 14px; background: #222; border-radius: 7px; border: 1px solid rgba(138, 111, 72, 0.4); position: relative; overflow: hidden; box-shadow: inset 0 2px 3px rgba(0,0,0,0.5); }
+        .bar-fill { height: 100%; transition: width 0.3s; box-shadow: inset 0 1px 0 rgba(255,255,255,0.2); }
+        .hp-bg { background: linear-gradient(to bottom, #52be80, #27ae60); }
+        .mp-bg { background: linear-gradient(to bottom, #5dade2, #2980b9); }
+        .bar-text { position: absolute; width: 100%; text-align: center; font-size: 9px; color: white; line-height: 13px; font-weight: bold; text-shadow: 1px 1px 1px #000; z-index: 2; }
+        .exp-bar { height: 7px; background: #222; border-radius: 4px; margin-top: 3px; border: 1px solid rgba(138, 111, 72, 0.3); box-shadow: inset 0 1px 2px rgba(0,0,0,0.5); }
+        .exp-fill { height: 100%; background: linear-gradient(to right, #f4d03f, #f39c12); }
+
+        .skill-scroll-area {
+            max-height: 210px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            -webkit-overflow-scrolling: touch;
+            margin-bottom: 8px;
+            padding-right: 2px;
+        }
+        .skill-scroll-area::-webkit-scrollbar { width: 7px; }
+        .skill-scroll-area::-webkit-scrollbar-thumb {
+            background: rgba(92, 58, 33, 0.45);
+            border-radius: 4px;
+        }
+        .skill-scroll-area.life-scroll { max-height: 120px; }
+        .skill-card {
+            background: rgba(255,255,255,0.28);
+            border: 1px solid rgba(138, 111, 72, 0.35);
+            border-radius: 6px;
+            padding: 8px 8px 8px 4px;
+            margin-bottom: 6px;
+            font-size: 14px;
+        }
+        .skill-card-head { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+        .skill-card-left { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+        .skill-drag-handle {
+            cursor: grab;
+            user-select: none;
+            touch-action: none;
+            color: #8a6f48;
+            font-size: 17px;
+            width: 24px;
+            text-align: center;
+            flex-shrink: 0;
+            line-height: 1;
+        }
+        .skill-slot-badge {
+            background: linear-gradient(to bottom, #4d7ec4, #2e538a);
+            color: #fff;
+            font-size: 12px;
+            font-weight: bold;
+            border-radius: 4px;
+            padding: 2px 7px;
+            min-width: 20px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+        .skill-card.dragging { opacity: 0.45; }
+        .skill-card.drag-over { border-color: #d35400; box-shadow: 0 0 0 2px rgba(211,84,0,0.35); }
+        .skill-name { font-size: 15px; font-weight: bold; color: #2b1a0a; }
+        .skill-lv { color: #d35400; }
+        .skill-meta-line { font-size: 12px; color: #5c4731; margin-top: 4px; padding-left: 30px; }
+        .skill-hint { font-size: 11px; color: #8a6f48; margin: 2px 0 6px; font-style: italic; }
         
-        .drag-proxy { position: fixed; pointer-events: none; z-index: 20000; width: 40px; height: 40px; opacity: 0.9; transform: scale(1.2); transition: none; filter: drop-shadow(0 0 5px rgba(255, 234, 0, 0.8)); }
+        /* 🏷️ 內凹凹槽數據區段 */
+        .stat-section { font-size: 11px; color: #fff; background: linear-gradient(to right, #4a3b2c, #31261c); padding: 3px 8px; border-radius: 4px; margin: 8px 0 5px; font-weight: bold; text-shadow: 1px 1px 1px #000; box-shadow: inset 0 1px 2px rgba(0,0,0,0.3); }
+        .stat-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; font-size: 12px; font-weight: bold; border-bottom: 1px dashed rgba(138, 111, 72, 0.4); padding-bottom: 2px; }
+        .stat-val { color: #1a5276; font-family: monospace; font-size: 13px; }
+        .add-btn { background: #2980b9; color: #fff; border: none; width: 18px; height: 18px; border-radius: 4px; cursor: pointer; font-weight: bold; line-height: 18px; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+        .add-btn:hover { background: #3498db; }
+        
+        .ele-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 4px; }
+        .ele-item { display: flex; justify-content: space-between; padding: 2px 6px; border-radius: 4px; color: #fff; font-size: 10px; font-weight: bold; text-shadow: 1px 1px 1px #000; }
+        .bg-earth { background: #27ae60; } .bg-water { background: #2980b9; } .bg-fire { background: #e74c3c; } .bg-wind { background: #9a9a1a; }
+
+        /* 🛡️ 紙娃娃裝備區 - 3D 內凹質感優化 */
+        .eq-paper-doll { display: flex; flex-direction: column; align-items: center; background: rgba(138, 111, 72, 0.08); padding: 14px 6px; border-radius: 8px; margin-bottom: 10px; border: 1.5px solid rgba(138, 111, 72, 0.4); box-shadow: inset 0 2px 6px rgba(0,0,0,0.05); }
+        .eq-main-row { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
+        .eq-side-col { display: flex; flex-direction: column; gap: 14px; }
+        
+        /* 📦 3D 內凹式商品/裝備格子 */
+        .slot { 
+            width: 38px; 
+            height: 38px; 
+            background: linear-gradient(to bottom, rgba(180, 165, 135, 0.5) 0%, rgba(215, 200, 175, 0.6) 100%); 
+            border-top: 1.5px solid rgba(80, 60, 40, 0.35);
+            border-left: 1.5px solid rgba(80, 60, 40, 0.35);
+            border-bottom: 1.5px solid rgba(255, 255, 255, 0.6);
+            border-right: 1.5px solid rgba(255, 255, 255, 0.6);
+            display: flex; align-items: center; justify-content: center; position: relative; cursor: pointer; border-radius: 6px; 
+            box-shadow: inset 1px 1px 3px rgba(0,0,0,0.1);
+        }
+        .slot:hover { border-color: #e67e22; box-shadow: 0 0 5px rgba(230,126,34,0.5); }
+        .slot-tag { position: absolute; bottom: -13px; width: 100%; text-align: center; font-size: 8.5px; color: #4a3b2c; font-weight: bold; white-space: nowrap; pointer-events: none; }
+        .tag-top { bottom: auto; top: -13px; }
+        
+        .char-preview { width: 62px; height: 88px; background: rgba(0,0,0,0.15); border: 1px solid rgba(138, 111, 72, 0.5); border-radius: 6px; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; box-shadow: inset 0 2px 4px rgba(0,0,0,0.1); }
+        
+        /* 🎒 背包網格 - 還原截圖灰色凹槽背景 */
+        .inv-grid { 
+            display: grid; 
+            grid-template-columns: repeat(5, 1fr); 
+            gap: 4px; 
+            background: linear-gradient(to bottom, #d2c1a7, #c4b195); 
+            padding: 6px; 
+            border: 2px solid #8a6f48; 
+            border-radius: 8px; 
+            box-shadow: inset 0 3px 6px rgba(0,0,0,0.15);
+        }
+        
+        /* 背包內凹格子 */
+        .inv-slot { 
+            width: 44px; 
+            height: 44px; 
+            background: linear-gradient(to bottom, rgba(195, 180, 150, 0.55) 0%, rgba(220, 205, 180, 0.65) 100%); 
+            border-top: 1.5px solid rgba(80, 60, 40, 0.4);
+            border-left: 1.5px solid rgba(80, 60, 40, 0.4);
+            border-bottom: 1.5px solid rgba(255, 255, 255, 0.6);
+            border-right: 1.5px solid rgba(255, 255, 255, 0.6);
+            position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: none; border-radius: 6px; 
+        }
+        .inv-slot:hover { border-color: #e67e22; box-shadow: 0 0 4px rgba(230,126,34,0.4); }
+        .inv-slot.dragging { opacity: 0.3; border: 2px dashed #e67e22; }
+        
+        .drag-proxy { position: fixed; pointer-events: none; z-index: 20000; width: 40px; height: 40px; opacity: 0.9; transform: scale(1.15); transition: none; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.3)); }
         
         canvas.icon-img { width: 36px; height: 36px; image-rendering: pixelated; pointer-events: none; }
-        .item-qty { position: absolute; bottom: 1px; right: 1px; color: #00ffcc; font-size: 9px; font-weight: bold; text-shadow: 1px 1px #000; pointer-events: none; }
-        .menu-item { background: #d7b899; margin: 4px 0; padding: 6px; text-align: center; border-radius: 6px; cursor: pointer; border: 1px solid #a68b6d; font-weight: bold; font-size: 13px; }
+        .item-qty { position: absolute; bottom: 2px; right: 2px; color: #00ffcc; font-size: 9px; font-weight: bold; text-shadow: 1px 1px #000; pointer-events: none; }
         
-        /* 🐾 Pet System Styles 🐾 */
-        .pet-list-container { max-height: 350px; overflow-y: auto; background: #e6c9a8; padding: 5px; border-radius: 4px; border: 2px solid #3e2723; }
-        .pet-card { display: flex; align-items: center; gap: 10px; background: #3e2723; padding: 8px; border-radius: 5px; margin-bottom: 5px; cursor: pointer; border-left: 5px solid transparent; transition: border-color 0.3s; }
-        .pet-card:hover { background: #4e342e; }
-        .pet-card.active { border-left-color: #ffc107; }
-        .pet-image { width: 40px; height: 40px; background: #e6c9a8; border-radius: 4px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+        /* 📜 典藏古典功能鈕 */
+        .menu-item { 
+            background: linear-gradient(to bottom, #f2ded1 0%, #e0c2a8 50%, #cca383 100%); 
+            margin: 6px 0; 
+            padding: 8px; 
+            text-align: center; 
+            border-radius: 6px; 
+            cursor: pointer; 
+            border: 1.5px solid #8a6f48; 
+            font-weight: bold; 
+            font-size: 13px; 
+            color: #3d2514;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1), inset 0 1px 0 rgba(255,255,255,0.4);
+            transition: all 0.15s;
+        }
+        .menu-item:hover {
+            background: linear-gradient(to bottom, #ffffff 0%, #e8cca7 50%, #dfb491 100%);
+            border-color: #b15b00;
+            transform: translateY(-1px);
+        }
+        
+        /* 🐾 寵物欄位樣式調整 */
+        .pet-list-container { max-height: 350px; overflow-y: auto; background: rgba(138, 111, 72, 0.08); padding: 5px; border-radius: 6px; border: 1.5px solid #8a6f48; }
+        .pet-card { display: flex; align-items: center; gap: 10px; background: linear-gradient(to right, #4a3b2c, #31261c); padding: 8px; border-radius: 6px; margin-bottom: 5px; cursor: pointer; border-left: 5px solid transparent; transition: all 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.15); }
+        .pet-card:hover { background: linear-gradient(to right, #594735, #3d3023); }
+        .pet-card.active { border-left-color: #f1c40f; box-shadow: 0 0 8px rgba(241,196,15,0.3); }
+        .pet-image { width: 40px; height: 40px; background: #eedca5; border-radius: 6px; display:flex; align-items:center; justify-content:center; flex-shrink:0; border: 1px solid #8a6f48; }
         .pet-image canvas, .avatar-box canvas { width: 100%; height: 100%; image-rendering: pixelated; }
-        .pet-info { flex: 1; color: white; min-width: 0; }
+        .pet-info { flex: 1; color: white; min-width: 0; text-shadow: 1px 1px 1px #000; }
         .pet-name { font-weight: bold; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .pet-level { font-size: 10px; color: #bdbdbd; }
-        .pet-status-tag { font-size: 9px; font-weight: bold; color: white; padding: 1px 4px; border-radius: 3px; }
-        .status-active { background: #4caf50; }
-        .status-resting { background: #757575; }
+        .pet-status-tag { font-size: 9px; font-weight: bold; color: white; padding: 2px 5px; border-radius: 4px; display: inline-block; margin-top: 2px; }
+        .status-active { background: #27ae60; }
+        .status-resting { background: #7f8c8d; }
         .pet-actions { flex-shrink: 0; }
-        .pet-actions button { padding: 3px 6px; font-size: 10px; border-radius: 3px; border: none; cursor: pointer; background-color: #8d6e63; color: white; }
-        .pet-status-actions { display: flex; gap: 5px; margin-top: 10px; }
-        .pet-status-actions button { flex: 1; padding: 6px; border-radius: 4px; border: none; color: white; font-weight: bold; cursor: pointer; }
-        .btn-rename { background-color: #2196f3; }
-        .btn-release { background-color: #f44336; }
-        .pet-rename-container { display: flex; gap: 5px; margin-bottom: 8px; align-items: center; justify-content: center; }
-        .pet-rename-container input { flex: 1; padding: 5px; border-radius: 3px; border: 1px solid #3e2723; font-size: 13px; text-align: center; }
-        .pet-rename-container button { padding: 5px 8px; border-radius: 3px; border: none; background-color: #8d6e63; color: white; cursor: pointer; font-weight: bold; }
+        .pet-actions button { padding: 4px 8px; font-size: 10px; border-radius: 4px; border: 1px solid #1c3761; cursor: pointer; background: linear-gradient(to bottom, #4d7ec4, #2e538a); color: white; font-weight: bold; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+        .pet-status-actions { display: flex; gap: 5px; margin-top: 12px; }
+        .pet-status-actions button { flex: 1; padding: 7px; border-radius: 6px; border: 1px solid rgba(0,0,0,0.2); color: white; font-weight: bold; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.15); }
+        .btn-rename { background: linear-gradient(to bottom, #3498db, #2980b9); }
+        .btn-release { background: linear-gradient(to bottom, #e74c3c, #c0392b); }
+        .pet-rename-container { display: flex; gap: 5px; margin-bottom: 10px; align-items: center; justify-content: center; }
+        .pet-rename-container input { flex: 1; padding: 6px; border-radius: 4px; border: 1px solid #8a6f48; font-size: 12px; text-align: center; background: rgba(255,255,255,0.7); color: #2b1a0a; }
+        .pet-rename-container button { padding: 6px 10px; border-radius: 4px; border: none; background: linear-gradient(to bottom, #4d7ec4, #2e538a); color: white; cursor: pointer; font-weight: bold; font-size: 12px; }
 
-        /* ❤️【戰鬥位置設定】新增樣式 */
-        .pos-select-box { display: flex; justify-content: center; gap: 10px; margin: 8px 0; }
-        .pos-btn { width: 40px; height: 40px; border: 2px solid #8d6e63; background: #d7b899; color: #3e2723; font-size: 16px; font-weight: bold; border-radius: 5px; cursor: pointer; }
-        .pos-btn.active { background: #3e2723; color: white; border-color: #ffc107; }
-        .pos-btn:disabled { background: #757575; color: #bdbdbd; cursor: not-allowed; border-color: #555; }
+        /* ❤️【戰鬥位置設定】佈局美化 */
+        .pos-select-box { display: flex; justify-content: center; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+        .pos-btn { 
+            width: 38px; 
+            height: 38px; 
+            border: 1.5px solid #8a6f48; 
+            background: linear-gradient(to bottom, #f2ded1, #e0c2a8); 
+            color: #3e2723; 
+            font-size: 14px; 
+            font-weight: bold; 
+            border-radius: 6px; 
+            cursor: pointer; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1), inset 0 1px 0 rgba(255,255,255,0.4);
+            transition: all 0.15s;
+        }
+        .pos-btn.active { background: linear-gradient(to bottom, #4d7ec4, #2e538a); color: white; border-color: #1c3761; box-shadow: inset 0 2px 4px rgba(0,0,0,0.3); }
+        .pos-btn:disabled { background: linear-gradient(to bottom, #bdc3c7, #95a5a6); color: #7f8c8d; cursor: not-allowed; border-color: #95a5a6; box-shadow: none; }
+
+        .item-detail-panel {
+            margin-top: 8px;
+            padding: 10px;
+            background: rgba(255,255,255,0.45);
+            border: 1.5px solid #8a6f48;
+            border-radius: 8px;
+            font-size: 11px;
+            color: #3d2514;
+        }
+        .item-detail-header { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+        .item-detail-icon { width: 40px; height: 40px; flex-shrink: 0; }
+        .item-detail-name { font-weight: bold; font-size: 13px; color: #1a5276; }
+        .item-detail-desc { line-height: 1.4; margin-bottom: 6px; color: #4a3b2c; }
+        .item-detail-stats { font-size: 10px; color: #6b5344; margin-bottom: 6px; }
+        .item-detail-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+        .item-detail-btn {
+            flex: 1;
+            min-width: 70px;
+            padding: 6px;
+            text-align: center;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 11px;
+            border: 1.5px solid #8a6f48;
+            background: linear-gradient(to bottom, #f2ded1, #e0c2a8);
+            color: #3d2514;
+        }
+        .item-detail-btn.primary { background: linear-gradient(to bottom, #4d7ec4, #2e538a); color: white; border-color: #1c3761; }
+        .item-detail-btn.danger { background: linear-gradient(to bottom, #e74c3c, #c0392b); color: white; border-color: #922b21; }
+        .item-detail-close { text-align: center; margin-top: 6px; cursor: pointer; font-size: 10px; color: #8a6f48; font-weight: bold; }
+
+        .discard-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 21000;
+            background: rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+        }
+        .discard-dialog {
+            background: linear-gradient(135deg, #f7edd5, #dcc79b);
+            border: 3px solid #2b1a0a;
+            border-radius: 10px;
+            padding: 16px;
+            width: 240px;
+            text-align: center;
+            color: #2b1a0a;
+            font-family: 'Times New Roman', "Microsoft JhengHei", sans-serif;
+        }
+        .discard-dialog input {
+            width: 60px;
+            text-align: center;
+            padding: 4px;
+            border: 1px solid #8a6f48;
+            border-radius: 4px;
+            margin: 8px 0;
+        }
+        .discard-dialog-btns { display: flex; gap: 8px; margin-top: 10px; }
+        .discard-dialog-btns button {
+            flex: 1;
+            padding: 7px;
+            border-radius: 6px;
+            border: 1px solid #8a6f48;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .slot.dragging { opacity: 0.3; border: 2px dashed #e67e22; }
+
+        .friend-list-container { max-height: 280px; overflow-y: auto; background: rgba(138, 111, 72, 0.08); padding: 5px; border-radius: 6px; border: 1.5px solid #8a6f48; }
+        .friend-card { display: flex; align-items: center; gap: 8px; background: linear-gradient(to right, #4a3b2c, #31261c); padding: 6px 8px; border-radius: 6px; margin-bottom: 5px; border-left: 4px solid transparent; }
+        .friend-card:hover { border-left-color: #4d7ec4; }
+        .friend-card-main { flex: 1; display: flex; align-items: center; gap: 8px; cursor: pointer; min-width: 0; }
+        .friend-avatar { width: 36px; height: 36px; border: 2px solid #8a6f48; border-radius: 6px; flex-shrink: 0; background: rgba(255,255,255,0.5); }
+        .friend-info { flex: 1; color: white; min-width: 0; text-shadow: 1px 1px 1px #000; }
+        .friend-name { font-weight: bold; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .friend-meta { font-size: 10px; color: #bdbdbd; display: flex; align-items: center; gap: 6px; }
+        .online-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        .online-dot.on { background: #2ecc71; box-shadow: 0 0 4px #2ecc71; }
+        .online-dot.off { background: #7f8c8d; }
+        .unread-badge { background: #e74c3c; color: white; font-size: 9px; padding: 1px 5px; border-radius: 8px; font-weight: bold; }
+        .friend-del-btn { padding: 4px 7px; font-size: 10px; border-radius: 4px; border: 1px solid #922b21; cursor: pointer; background: linear-gradient(to bottom, #e74c3c, #c0392b); color: white; font-weight: bold; flex-shrink: 0; }
+        .friend-chat-area { max-height: 180px; overflow-y: auto; background: rgba(255,255,255,0.35); border: 1px solid #8a6f48; border-radius: 6px; padding: 8px; margin-bottom: 8px; font-size: 11px; }
+        .friend-msg { margin-bottom: 6px; line-height: 1.35; }
+        .friend-msg.me { text-align: right; color: #1a5276; }
+        .friend-msg.them { text-align: left; color: #3d2514; }
+        .friend-msg-sender { font-weight: bold; font-size: 10px; color: #8a6f48; }
+        .friend-send-row { display: flex; gap: 5px; }
+        .friend-send-row input { flex: 1; padding: 6px; border-radius: 4px; border: 1px solid #8a6f48; font-size: 11px; background: rgba(255,255,255,0.7); }
+        .friend-send-row button { padding: 6px 10px; border-radius: 4px; border: none; background: linear-gradient(to bottom, #4d7ec4, #2e538a); color: white; cursor: pointer; font-weight: bold; font-size: 11px; }
+        .friend-chat-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(138,111,72,0.3); }
     `;
     document.head.appendChild(style);
 
@@ -96,19 +357,81 @@ function initBookSystem() {
     overlay.onclick = function(e) { if(e.target.id === 'book-overlay') BookSystem.close(); };
     document.body.appendChild(overlay);
 
+    const CHARACTER_ICON_SHEET = 'character/icon.webp';
+    const PLAYER_IDLE_PATHS = [
+        'character/player_idle01.webp', 'character/player_idle02.webp',
+        'character/player_idle03.webp', 'character/player_idle04.webp',
+        'character/player_idle05.webp', 'character/player_idle06.webp',
+        'character/player_idle07.webp', 'character/player_idle08.webp',
+        'character/player_idle09.webp', 'character/player_idle10.webp'
+    ];
+
     window.BookSystem = {
-        API_BASE: 'http://localhost:3001', 
+        API_BASE: 'https://molai.mycloudnas.com:3001', 
         currentPageData: null,
+        inventoryGold: 0,
+        detailContext: null,
+        discardContext: null,
+        _playerIdleImages: {},
         boundHandleMove: null,
         boundHandleEnd: null,
-        previewAnimFrame: null, 
+        previewAnimFrame: null,
+        HTML_TO_SQL_MAP: { head: 21, weapon: 22, body: 23, feet: 24, acc1: 25, acc2: 26, acc3: 27, acc4: 28 },
+        SQL_TO_HTML_MAP: { 21: 'head', 22: 'weapon', 23: 'body', 24: 'feet', 25: 'acc1', 26: 'acc2', 27: 'acc3', 28: 'acc4' },
+        EQUIPPABLE_TYPES: ['weapon', 'armor', 'head', 'feet', 'acc', 'body'],
+        USABLE_TYPES: ['consumable', 'consume'],
         dragData: {
+            sourceType: null,
             startIndex: null,
+            startEqKey: null,
             isDragging: false,
             startX: 0,
             startY: 0,
             proxyEl: null,
             slotElem: null
+        },
+        _activeChatFriendId: null,
+        _friendsList: [],
+        FRIEND_MAX: 30,
+
+        _getSkinId: function(skinId) {
+            return Math.min(Math.max(Number(skinId) || 0, 0), 9);
+        },
+
+        expThreshold: function(level, isPet) {
+            if (level <= 0) return 0;
+            const hero = Math.pow(level, 4);
+            return isPet ? Math.max(1, Math.floor(hero / 2)) : hero;
+        },
+
+        calcExpProgress: function(level, exp, isPet) {
+            const floor = this.expThreshold(Math.max(0, level - 1), isPet);
+            const ceil = this.expThreshold(level, isPet);
+            const span = ceil - floor;
+            const current = Math.max(0, exp - floor);
+            return {
+                floor, ceil, span, current,
+                remaining: Math.max(0, ceil - exp),
+                percent: span > 0 ? Math.min(100, (current / span) * 100) : 100,
+            };
+        },
+
+        getCharacterIconStyle: function(skinId, boxSize = 52) {
+            const id = this._getSkinId(skinId);
+            const col = id % 5;
+            const row = Math.floor(id / 5);
+            const scale = boxSize / 128;
+            return `background-image:url('${CHARACTER_ICON_SHEET}');background-position:-${col * boxSize}px -${row * boxSize}px;background-size:${640 * scale}px ${256 * scale}px;background-repeat:no-repeat;`;
+        },
+
+        _getPlayerIdleImage: function(skinId) {
+            const id = this._getSkinId(skinId);
+            if (!this._playerIdleImages[id]) {
+                const img = new Image();
+                img.src = PLAYER_IDLE_PATHS[id];
+                this._playerIdleImages[id] = img;
+            }
+            return this._playerIdleImages[id];
         },
         
         petAnimationManager: {
@@ -190,20 +513,44 @@ function initBookSystem() {
             }
         },
 
+        calcPhysicalHitRate: function(attackerAgi, defenderAgi) {
+            const diff = (attackerAgi || 0) - (defenderAgi || 0);
+            return Math.max(5, Math.min(95, Math.floor(75 + diff * 0.7)));
+        },
+
         calculateCombatStats: function(bp) {
             const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
+            const f = Math.floor;
+            const maxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
+            const maxMp = f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20);
+            const atk = f(20 + v + s * 3 + t * 0.5 + a * 0.5 + m * 1.5);
+            const def = f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75);
+            const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75);
+            const minDmg = Math.max(1, f(atk * 0.1));
+            const refAgi = 40;
+            const hitVsRef = this.calcPhysicalHitRate(agi, refAgi);
+            const beHitVsRef = this.calcPhysicalHitRate(refAgi, agi);
             return {
-                maxHp: Math.floor(20 + v * 8 + s * 2 + t * 2 - m * 0.3),
-                maxMp: Math.floor(20 + m * 10 + v + s + t),
-                atk: Math.floor(s * 2.3 + v * 0.2 + t * 0.2 - m * 0.1),
-                def: Math.floor(t * 2.3 + v * 0.2 + s * 0.2 - m * 0.1),
-                agi: Math.floor(a * 2 + v * 0.2 + s * 0.2 + t * 0.2),
-                hit: Math.min(100, 90 + (a * 0.1)).toFixed(1),
-                avd: (5 + (a * 0.15)).toFixed(1)
+                maxHp,
+                maxMp,
+                atk,
+                def,
+                agi,
+                minDmg,
+                hitVsRef,
+                beHitVsRef,
+                dodgeVsRef: 100 - beHitVsRef,
             };
         },
 
         open: function() {
+            if (window.isInTrade) {
+                alert('交易中無法開啟手冊');
+                return;
+            }
+            if (window.ActionSystem && typeof window.ActionSystem.close === 'function') {
+                window.ActionSystem.close();
+            }
             if (!window.ITEM_DATABASE) {
                 alert("主人～美子還在整理物品圖鑑，請等幾秒鐘再試試看喔！❤️");
                 return;
@@ -229,32 +576,53 @@ function initBookSystem() {
         renderMainMenu: function() {
             this.petAnimationManager.stop();
             document.getElementById('parchment-menu').innerHTML = 
-                '<div class="menu-title" style="text-align:center; font-weight:bold; margin-bottom:5px;">📜 冒險手冊</div>' +
+                '<div class="menu-title">📜 冒險手冊</div>' +
                 '<div class="menu-item" onclick="BookSystem.action(\'人物狀態\')">👤 人物狀態</div>' +
                 '<div class="menu-item" onclick="BookSystem.action(\'裝備物品\')">🎒 裝備物品</div>' +
+                '<div class="menu-item" onclick="BookSystem.action(\'技能列表\')">📖 技能列表</div>' +
                 '<div class="menu-item" onclick="BookSystem.action(\'我的寵物\')">🐾 我的寵物</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'加入隊伍\')">🤝 加入隊伍</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'離開隊伍\')">🏃 離開隊伍</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'立即存檔\')">💾 立即存檔</div>' +
-                '<div style="text-align:center; margin-top:5px; cursor:pointer; font-size:11px;" onclick="BookSystem.close()">[ 關閉 ]</div>';
+                '<div class="menu-item" onclick="BookSystem.action(\'我的好友\')">👥 我的好友</div>' +
+                '<div class="menu-item" onclick="BookSystem.action(\'登出回城\')">🏠 登出回城</div>' +
+                '<div style="text-align:center; margin-top:8px; cursor:pointer; font-size:11px; font-weight:bold; color:#8a6f48;" onclick="BookSystem.close()">[ 關閉手冊 ]</div>';
         },
 
         renderInventoryPage: async function() {
             this.petAnimationManager.stop();
+            this.closeItemDetail();
             const menu = document.getElementById('parchment-menu');
-            menu.innerHTML = '<div style="text-align:center; padding:20px;">🎒 正在翻找包包...</div>';
+            menu.innerHTML = '<div class="menu-title">🎒 裝備物品</div><div style="text-align:center; padding:30px; font-weight:bold; color:#5c4731;">🎒 正在翻找包包...</div>';
 
             try {
                 const localData = JSON.parse(localStorage.getItem('game_user_data'));
                 const username = localData ? localData.username : null;
+                const charId = localData ? (localData.char_id || localData.id) : null;
                 if (!username) {
                     throw new Error("無法獲取用戶名，請先登入！");
                 }
-                const res = await fetch(this.API_BASE + '/get-inventory?username=' + username);
-                if (!res.ok) {
-                    throw new Error(`伺服器回應錯誤: ${res.status} ${res.statusText}`);
+
+                const fetches = [fetch(this.API_BASE + '/get-inventory?username=' + encodeURIComponent(username))];
+                if (charId) {
+                    fetches.push(fetch(this.API_BASE + '/get-ability/' + charId));
                 }
-                const dbItems = await res.json();
+
+                const results = await Promise.all(fetches);
+                const invRes = results[0];
+                if (!invRes.ok) {
+                    throw new Error(`伺服器回應錯誤: ${invRes.status} ${invRes.statusText}`);
+                }
+                const dbItems = await invRes.json();
+
+                this.inventoryGold = 0;
+                if (results[1]) {
+                    try {
+                        const goldData = await results[1].json();
+                        if (goldData.success && goldData.ability) {
+                            this.inventoryGold = goldData.ability.gold ?? 0;
+                        }
+                    } catch (e) {
+                        console.warn('[BookSystem] load gold failed', e);
+                    }
+                }
 
                 window.playerInventory = new Array(20).fill(null);
                 window.playerEquipment = { head: null, weapon: null, body: null, feet: null, acc1: null, acc2: null, acc3: null, acc4: null };
@@ -276,43 +644,63 @@ function initBookSystem() {
                     }
                 });
 
+                const eqSlotTags = {
+                    head: '頭部', acc1: '飾品一', weapon: '武器', acc3: '飾品三',
+                    acc2: '飾品二', body: '防具', acc4: '飾品四', feet: '鞋子'
+                };
+                const eqSlotStyles = {
+                    head: 'margin-bottom: -8px; z-index: 10;',
+                    feet: 'margin-top: -8px; z-index: 10;'
+                };
+                const tagTopSlots = ['head', 'acc1', 'acc2'];
+
+                function buildEqSlot(key) {
+                    const tagClass = tagTopSlots.includes(key) ? 'slot-tag tag-top' : 'slot-tag';
+                    const extraStyle = eqSlotStyles[key] || '';
+                    return '<div class="slot" id="slot-' + key + '" style="' + extraStyle + '" ' +
+                        'onmousedown="BookSystem.handleEqStart(event, \'' + key + '\')" ' +
+                        'ontouchstart="BookSystem.handleEqStart(event, \'' + key + '\')">' +
+                        '<span class="' + tagClass + '">' + eqSlotTags[key] + '</span></div>';
+                }
+
                 let invHTML = '';
-                for(let i=0; i<20; i++) {
+                for (let i = 0; i < 20; i++) {
                     invHTML += '<div class="inv-slot" id="inv-slot-' + i + '" ' +
                         'onmousedown="BookSystem.handleStart(event, ' + i + ')" ' +
                         'ontouchstart="BookSystem.handleStart(event, ' + i + ')"></div>';
                 }
 
                 menu.innerHTML = 
-                    '<div style="text-align:center; font-weight:bold; margin-bottom:8px;">🎒 裝備物品</div>' +
+                    '<div class="menu-title">🎒 裝備物品</div>' +
                     '<div class="eq-paper-doll">' +
-                        '<div class="slot" id="slot-head" style="margin-bottom: -8px; z-index: 10;" onclick="BookSystem.unequip(\'head\')"><span class="slot-tag tag-top">頭部</span></div>' +
+                        buildEqSlot('head') +
                         '<div class="eq-main-row">' +
                             '<div class="eq-side-col">' +
-                                '<div class="slot" id="slot-acc1" onclick="BookSystem.unequip(\'acc1\')"><span class="slot-tag tag-top">飾品一</span></div>' +
-                                '<div class="slot" id="slot-weapon" onclick="BookSystem.unequip(\'weapon\')"><span class="slot-tag">武器</span></div>' +
-                                '<div class="slot" id="slot-acc3" onclick="BookSystem.unequip(\'acc3\')"><span class="slot-tag">飾品三</span></div>' +
+                                buildEqSlot('acc1') +
+                                buildEqSlot('weapon') +
+                                buildEqSlot('acc3') +
                             '</div>' +
-                            '<div class="char-preview" id="char-preview-box"></div>' + 
+                            '<div class="char-preview" id="char-preview-box"></div>' +
                             '<div class="eq-side-col">' +
-                                '<div class="slot" id="slot-acc2" onclick="BookSystem.unequip(\'acc2\')"><span class="slot-tag tag-top">飾品二</span></div>' +
-                                '<div class="slot" id="slot-body" onclick="BookSystem.unequip(\'body\')"><span class="slot-tag">防具</span></div>' +
-                                '<div class="slot" id="slot-acc4" onclick="BookSystem.unequip(\'acc4\')"><span class="slot-tag">飾品四</span></div>' +
+                                buildEqSlot('acc2') +
+                                buildEqSlot('body') +
+                                buildEqSlot('acc4') +
                             '</div>' +
                         '</div>' +
-                        '<div class="slot" id="slot-feet" style="margin-top: -8px; z-index: 10;" onclick="BookSystem.unequip(\'feet\')"><span class="slot-tag">鞋子</span></div>' +
+                        buildEqSlot('feet') +
                     '</div>' +
                     '<div class="inv-grid" id="main-inventory">' + invHTML + '</div>' +
-                    '<div style="text-align:right; font-weight:bold; color:#8b5a2b; font-size:12px; margin-top:5px;">' +
-                        '💰 GOLD: <span id="inv-gold-val">' + (window.userData ? window.userData.gold : 0) + '</span>' +
+                    '<div id="item-detail-panel" class="item-detail-panel" style="display:none;"></div>' +
+                    '<div style="text-align:right; font-weight:bold; color:#b15b00; font-size:12px; margin-top:6px; font-family:Georgia;">' +
+                        '💰 GOLD: <span id="inv-gold-val">' + (this.inventoryGold || 0).toLocaleString() + '</span>' +
                     '</div>' +
-                    '<div class="menu-item" style="margin-top:5px; background:#8d6e63; color:white;" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
+                    '<div class="menu-item" style="margin-top:5px; background:linear-gradient(to bottom, #bdab8c, #8d6e63); color:white;" onclick="BookSystem.renderMainMenu()">⬅️ 返回主選單</div>';
                 
                 this.drawIcons();
                 this.drawCharacterPreview();
             } catch (err) {
                 console.error("【背包系統錯誤】無法從伺服器獲取物品:", err);
-                menu.innerHTML = '<div style="text-align:center; padding:20px; color:red;">美子連不上伺服器...😭<br><small>詳細原因請查看瀏覽器控制台 (F12)</small></div>';
+                menu.innerHTML = '<div class="menu-title">🎒 系統錯誤</div><div style="text-align:center; padding:20px; color:red; font-weight:bold;">美子連不上伺服器...😭<br><small>詳細原因請查看瀏覽器控制台 (F12)</small></div>';
             }
         },
 
@@ -322,14 +710,8 @@ function initBookSystem() {
             previewBox.innerHTML = '';
 
             const localData = JSON.parse(localStorage.getItem('game_user_data'));
-            const skinId = localData ? Number(localData.skin_id || 0) : 0;
-            const cfg = window.heroConfig;
-            const idleImg = window.allSkinAssets[skinId].idle;
-
-            if (!cfg || !idleImg) {
-                previewBox.innerText = "資源錯誤";
-                return;
-            }
+            const skinId = this._getSkinId(localData?.skin_id);
+            const idleImg = this._getPlayerIdleImage(skinId);
 
             const cvs = document.createElement('canvas');
             cvs.width = 60;
@@ -341,67 +723,96 @@ function initBookSystem() {
             if (this.previewAnimFrame) cancelAnimationFrame(this.previewAnimFrame);
 
             const self = this;
-            const HERO_SCALE = 0.22;
+            const PREVIEW_SCALE = 0.7;
 
             const renderLoop = () => {
-                if (!document.getElementById('char-preview-box')) return; 
+                if (!document.getElementById('char-preview-box')) return;
 
                 ctx.clearRect(0, 0, 60, 85);
-                const now = Date.now();
-                const f = Math.floor(now / 150) % cfg.frameData.totalFrames;
-                const r = cfg.getFrameRect(f);
-                
-                const dW = cfg.frameData.fW * HERO_SCALE;
-                const dH = cfg.frameData.fH * HERO_SCALE;
-                
+                if (!idleImg.complete) {
+                    self.previewAnimFrame = requestAnimationFrame(renderLoop);
+                    return;
+                }
+
+                const f = Math.floor(Date.now() / 333) % 6;
+                const dW = 128 * PREVIEW_SCALE;
+                const dH = 128 * PREVIEW_SCALE;
                 const dx = (60 - dW) / 2;
                 const dy = (85 - dH) / 2 + 5;
-                
-                ctx.drawImage(idleImg, r.x, r.y, r.width, r.height, dx, dy, dW, dH);
-                
+                ctx.drawImage(idleImg, f * 128, 0, 128, 128, dx, dy, dW, dH);
+
                 self.previewAnimFrame = requestAnimationFrame(renderLoop);
             };
-            
+
             renderLoop();
         },
 
         handleStart: function(e, index) {
             if (!window.playerInventory[index]) return;
+            if (e.cancelable) e.preventDefault();
+            this.dragData.sourceType = 'inv';
             this.dragData.startIndex = index;
+            this.dragData.startEqKey = null;
             this.dragData.startX = e.clientX || (e.touches && e.touches[0].clientX);
             this.dragData.startY = e.clientY || (e.touches && e.touches[0].clientY);
-            this.dragData.isDragging = false; 
+            this.dragData.isDragging = false;
             this.dragData.slotElem = document.getElementById('inv-slot-' + index);
         },
 
+        handleEqStart: function(e, slotKey) {
+            if (!window.playerEquipment || !window.playerEquipment[slotKey]) return;
+            if (e.cancelable) e.preventDefault();
+            this.dragData.sourceType = 'eq';
+            this.dragData.startEqKey = slotKey;
+            this.dragData.startIndex = null;
+            this.dragData.startX = e.clientX || (e.touches && e.touches[0].clientX);
+            this.dragData.startY = e.clientY || (e.touches && e.touches[0].clientY);
+            this.dragData.isDragging = false;
+            this.dragData.slotElem = document.getElementById('slot-' + slotKey);
+        },
+
+        handleEqClick: function(e, slotKey) {
+            if (this.dragData.isDragging) return;
+            if (!window.playerEquipment || !window.playerEquipment[slotKey]) return;
+            this.showItemDetail({ source: 'eq', slotKey: slotKey });
+        },
+
+        _beginDragProxy: function(point) {
+            if (!this.dragData.slotElem) return;
+            this.dragData.isDragging = true;
+            this.dragData.slotElem.classList.add('dragging');
+            const canvas = this.dragData.slotElem.querySelector('canvas');
+            if (canvas) {
+                const proxy = document.createElement('canvas');
+                proxy.className = 'drag-proxy';
+                proxy.width = canvas.width;
+                proxy.height = canvas.height;
+                proxy.getContext('2d').drawImage(canvas, 0, 0);
+                document.body.appendChild(proxy);
+                this.dragData.proxyEl = proxy;
+                this.updateProxyPos(point);
+            }
+        },
+
+        _isDragActive: function() {
+            return this.dragData.sourceType === 'inv'
+                ? this.dragData.startIndex !== null
+                : this.dragData.startEqKey !== null;
+        },
+
         handleMove: function(e) {
-            if (this.dragData.startIndex !== null) {
-                const point = e.touches ? e.touches[0] : e;
-                
-                if (!this.dragData.isDragging) {
-                    if (Math.abs(point.clientX - this.dragData.startX) > 3 || Math.abs(point.clientY - this.dragData.startY) > 3) {
-                        this.dragData.isDragging = true;
-                        this.dragData.slotElem.classList.add('dragging');
-                        
-                        const canvas = this.dragData.slotElem.querySelector('canvas');
-                        if (canvas) {
-                            const proxy = document.createElement('canvas');
-                            proxy.className = 'drag-proxy';
-                            proxy.width = canvas.width;
-                            proxy.height = canvas.height;
-                            proxy.getContext('2d').drawImage(canvas, 0, 0); 
-                            
-                            document.body.appendChild(proxy);
-                            this.dragData.proxyEl = proxy;
-                            this.updateProxyPos(point); 
-                        }
-                    }
+            if (!this._isDragActive()) return;
+            const point = e.touches ? e.touches[0] : e;
+
+            if (!this.dragData.isDragging) {
+                if (Math.abs(point.clientX - this.dragData.startX) > 3 || Math.abs(point.clientY - this.dragData.startY) > 3) {
+                    this._beginDragProxy(point);
                 }
-                
-                if (this.dragData.isDragging) {
-                    if (e.cancelable) e.preventDefault();
-                    this.updateProxyPos(point);
-                }
+            }
+
+            if (this.dragData.isDragging) {
+                if (e.cancelable) e.preventDefault();
+                this.updateProxyPos(point);
             }
         },
 
@@ -413,24 +824,55 @@ function initBookSystem() {
         },
 
         handleEnd: async function(e) {
-            if (this.dragData.isDragging) {
+            const wasDragging = this.dragData.isDragging;
+            const sourceType = this.dragData.sourceType;
+            const startIndex = this.dragData.startIndex;
+            const startEqKey = this.dragData.startEqKey;
+
+            if (wasDragging) {
                 const point = e.changedTouches ? e.changedTouches[0] : e;
                 const target = document.elementFromPoint(point.clientX, point.clientY);
-                const targetSlot = target ? target.closest('.inv-slot') : null;
+                const targetInvSlot = target ? target.closest('.inv-slot') : null;
+                const targetEqSlot = target ? target.closest('.slot[id^="slot-"]') : null;
 
-                if (targetSlot) {
-                    const endIndex = parseInt(targetSlot.id.replace('inv-slot-', ''));
-                    if (this.dragData.startIndex !== endIndex) {
-                        await this.swapItems(this.dragData.startIndex, endIndex);
+                if (targetInvSlot && sourceType === 'inv') {
+                    const endIndex = parseInt(targetInvSlot.id.replace('inv-slot-', ''), 10);
+                    if (startIndex !== endIndex) {
+                        await this.swapItems(startIndex, endIndex);
+                    }
+                } else if (targetInvSlot && sourceType === 'eq') {
+                    const endIndex = parseInt(targetInvSlot.id.replace('inv-slot-', ''), 10);
+                    await this.moveEqToInv(startEqKey, endIndex);
+                } else if (targetEqSlot) {
+                    const targetEqKey = targetEqSlot.id.replace('slot-', '');
+                    if (sourceType === 'inv') {
+                        await this.equipWithSwap({ targetEqKey: targetEqKey, invIndex: startIndex });
+                    } else if (sourceType === 'eq' && startEqKey !== targetEqKey) {
+                        await this.equipWithSwap({ targetEqKey: targetEqKey, sourceEqKey: startEqKey });
+                    }
+                } else if (sourceType === 'inv') {
+                    const invGrid = document.getElementById('main-inventory');
+                    const dropInsideInv = invGrid && invGrid.contains(target);
+                    if (!dropInsideInv) {
+                        const item = window.playerInventory[startIndex];
+                        if (item) {
+                            const dbData = window.ITEM_DATABASE && window.ITEM_DATABASE[String(item.id)];
+                            this.showDiscardConfirm(item, dbData);
+                        }
                     }
                 }
-            } else if (this.dragData.startIndex !== null) {
-                this.handleInvClick(this.dragData.startIndex);
+            } else if (sourceType === 'inv' && startIndex !== null) {
+                this.handleInvClick(startIndex);
+            } else if (sourceType === 'eq' && startEqKey) {
+                this.handleEqClick(e, startEqKey);
             }
-            
+
             if (this.dragData.proxyEl) this.dragData.proxyEl.remove();
-            document.querySelectorAll('.inv-slot').forEach(s => s.classList.remove('dragging'));
-            this.dragData = { startIndex: null, isDragging: false, startX: 0, startY: 0, proxyEl: null, slotElem: null };
+            document.querySelectorAll('.inv-slot, .slot').forEach(s => s.classList.remove('dragging'));
+            this.dragData = {
+                sourceType: null, startIndex: null, startEqKey: null,
+                isDragging: false, startX: 0, startY: 0, proxyEl: null, slotElem: null
+            };
         },
 
         swapItems: async function(from, to) {
@@ -527,46 +969,334 @@ function initBookSystem() {
             }
         },
 
-        handleInvClick: async function(index) {
-            if (!window.playerInventory || !window.playerInventory[index]) return;
-            const item = window.playerInventory[index];
+        getExpectedEqKeyForItem: function(dbData) {
+            if (!dbData) return null;
+            if (dbData.type === 'acc') return null;
+            if (dbData.type === 'armor') return 'body';
+            const map = { weapon: 'weapon', head: 'head', body: 'body', feet: 'feet' };
+            return map[dbData.type] || null;
+        },
+
+        canEquipToSlot: function(dbData, targetEqKey) {
+            if (!dbData || !this.EQUIPPABLE_TYPES.includes(dbData.type)) return false;
+            if (dbData.type === 'acc') return targetEqKey.startsWith('acc');
+            const expected = this.getExpectedEqKeyForItem(dbData);
+            return expected === targetEqKey;
+        },
+
+        resolveEquipTargetKey: function(dbData) {
+            if (!dbData) return null;
+            if (dbData.type === 'acc') {
+                const eq = window.playerEquipment || {};
+                if (!eq.acc1) return 'acc1';
+                if (!eq.acc2) return 'acc2';
+                if (!eq.acc3) return 'acc3';
+                return 'acc4';
+            }
+            if (dbData.type === 'armor') return 'body';
+            const map = { weapon: 'weapon', head: 'head', body: 'body', feet: 'feet' };
+            return map[dbData.type] || null;
+        },
+
+        getUsername: function() {
+            const localData = JSON.parse(localStorage.getItem('game_user_data'));
+            return localData ? localData.username : null;
+        },
+
+        getCharId: function() {
+            const localData = JSON.parse(localStorage.getItem('game_user_data'));
+            return localData ? (localData.char_id || localData.id) : null;
+        },
+
+        formatItemStats: function(item, dbData) {
+            const parts = [];
+            const stats = item.stats || dbData.stats || {};
+            if (stats.atk) parts.push('ATK ' + stats.atk);
+            if (stats.def) parts.push('DEF ' + stats.def);
+            if (stats.matk) parts.push('MATK ' + stats.matk);
+            return parts.length ? parts.join(' · ') : '';
+        },
+
+        closeItemDetail: function() {
+            this.detailContext = null;
+            const panel = document.getElementById('item-detail-panel');
+            if (panel) {
+                panel.style.display = 'none';
+                panel.innerHTML = '';
+            }
+        },
+
+        showItemDetail: function(ctx) {
             const db = window.ITEM_DATABASE;
             if (!db) return;
+
+            let item = null;
+            if (ctx.source === 'inv') {
+                item = window.playerInventory[ctx.index];
+            } else if (ctx.source === 'eq') {
+                item = window.playerEquipment[ctx.slotKey];
+            }
+            if (!item) return;
 
             const dbData = db[String(item.id)];
             if (!dbData) return;
 
-            const equippableTypes = ['weapon', 'armor', 'head', 'feet', 'acc', 'body'];
-            if (!equippableTypes.includes(dbData.type)) {
-                alert("主人～ " + dbData.name + " 是消耗品或任務道具，不能穿在身上啦！");
+            this.detailContext = { source: ctx.source, index: ctx.index, slotKey: ctx.slotKey, item: item, dbData: dbData };
+
+            const panel = document.getElementById('item-detail-panel');
+            if (!panel) return;
+
+            const statsText = this.formatItemStats(item, dbData);
+            const canUse = this.USABLE_TYPES.includes(dbData.type);
+            const canEquip = this.EQUIPPABLE_TYPES.includes(dbData.type);
+            const isEquipped = ctx.source === 'eq';
+
+            let actionsHTML = '';
+            if (canUse && !isEquipped) {
+                actionsHTML += '<div class="item-detail-btn primary" onclick="BookSystem.useItemFromDetail()">使用</div>';
+            }
+            if (canEquip && !isEquipped) {
+                actionsHTML += '<div class="item-detail-btn primary" onclick="BookSystem.equipFromDetail()">裝備</div>';
+            }
+            if (isEquipped) {
+                actionsHTML += '<div class="item-detail-btn" onclick="BookSystem.unequipFromDetail()">卸下</div>';
+            }
+
+            panel.innerHTML =
+                '<div class="item-detail-header">' +
+                    '<div class="item-detail-icon" id="item-detail-icon-box"></div>' +
+                    '<div><div class="item-detail-name">' + (dbData.name || '未知物品') + '</div>' +
+                    (item.count > 1 ? '<div style="font-size:10px;color:#6b5344;">數量：' + item.count + '</div>' : '') +
+                    '</div>' +
+                '</div>' +
+                '<div class="item-detail-desc">' + (dbData.description || '沒有說明。') + '</div>' +
+                (statsText ? '<div class="item-detail-stats">' + statsText + '</div>' : '') +
+                (actionsHTML ? '<div class="item-detail-actions">' + actionsHTML + '</div>' : '') +
+                '<div class="item-detail-close" onclick="BookSystem.closeItemDetail()">[ 關閉 ]</div>';
+
+            panel.style.display = 'block';
+            const iconBox = document.getElementById('item-detail-icon-box');
+            if (iconBox) this.drawSingleIcon(iconBox, item, false);
+        },
+
+        handleInvClick: function(index) {
+            this.showItemDetail({ source: 'inv', index: index });
+        },
+
+        useItemFromDetail: async function() {
+            const ctx = this.detailContext;
+            if (!ctx || ctx.source !== 'inv') return;
+
+            const username = this.getUsername();
+            const charId = this.getCharId();
+            if (!username || !charId) return;
+
+            try {
+                const res = await fetch(this.API_BASE + '/use-item', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username: username,
+                        charId: charId,
+                        instanceId: ctx.item.instanceId,
+                        quantity: 1
+                    })
+                });
+                const result = await res.json();
+                if (result.success) {
+                    alert('使用了 ' + ctx.dbData.name + '，HP ' + result.hp + '/' + result.maxHp);
+                    this.renderInventoryPage();
+                } else {
+                    alert(result.message || '使用失敗');
+                }
+            } catch (e) {
+                console.error('使用物品失敗', e);
+                alert('連線失敗，無法使用物品');
+            }
+        },
+
+        equipFromDetail: async function() {
+            const ctx = this.detailContext;
+            if (!ctx || ctx.source !== 'inv') return;
+
+            const targetEqKey = this.resolveEquipTargetKey(ctx.dbData);
+            if (!targetEqKey) {
+                alert('此物品無法裝備');
+                return;
+            }
+            await this.equipWithSwap({ targetEqKey: targetEqKey, invIndex: ctx.index });
+            this.closeItemDetail();
+        },
+
+        unequipFromDetail: async function() {
+            const ctx = this.detailContext;
+            if (!ctx || ctx.source !== 'eq') return;
+            await this.unequip(ctx.slotKey);
+            this.closeItemDetail();
+        },
+
+        equipWithSwap: async function(opts) {
+            const username = this.getUsername();
+            if (!username) return;
+
+            let draggedItem, swapInstanceId = null;
+            const targetEqKey = opts.targetEqKey;
+            const targetSqlSlot = this.HTML_TO_SQL_MAP[targetEqKey];
+            if (targetSqlSlot == null) return;
+
+            if (opts.invIndex != null) {
+                draggedItem = window.playerInventory[opts.invIndex];
+                if (!draggedItem) return;
+                const dbData = window.ITEM_DATABASE && window.ITEM_DATABASE[String(draggedItem.id)];
+                if (!this.canEquipToSlot(dbData, targetEqKey)) {
+                    alert('此物品不能裝備在這個位置');
+                    return;
+                }
+                const existing = window.playerEquipment[targetEqKey];
+                if (existing) swapInstanceId = existing.instanceId;
+            } else if (opts.sourceEqKey) {
+                draggedItem = window.playerEquipment[opts.sourceEqKey];
+                if (!draggedItem) return;
+                const dbData = window.ITEM_DATABASE && window.ITEM_DATABASE[String(draggedItem.id)];
+                if (!this.canEquipToSlot(dbData, targetEqKey)) {
+                    alert('此物品不能裝備在這個位置');
+                    return;
+                }
+                const existing = window.playerEquipment[targetEqKey];
+                if (existing) swapInstanceId = existing.instanceId;
+            } else {
                 return;
             }
 
-            if (!window.playerEquipment) window.playerEquipment = {};
-            let targetSlotHTML = dbData.type;
-            
-            if (targetSlotHTML === 'acc') {
-                targetSlotHTML = !window.playerEquipment.acc1 ? 'acc1' : 
-                                 (!window.playerEquipment.acc2 ? 'acc2' : 
-                                 (!window.playerEquipment.acc3 ? 'acc3' : 'acc4'));
-            }
+            try {
+                const body = {
+                    username: username,
+                    instance_id: draggedItem.instanceId,
+                    target_slot: targetSqlSlot
+                };
+                if (swapInstanceId) body.swap_instance_id = swapInstanceId;
 
-            const htmlToSqlMap = { 'head':21, 'weapon':22, 'body':23, 'feet':24, 'acc1':25, 'acc2':26, 'acc3':27, 'acc4':28 };
-            const sqlSlotId = htmlToSqlMap[targetSlotHTML];
+                const res = await fetch(this.API_BASE + '/equip-item', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const result = await res.json();
+                if (result.success) {
+                    await this.renderInventoryPage();
+                } else {
+                    alert(result.message || '裝備失敗');
+                }
+            } catch (e) {
+                console.error('裝備失敗', e);
+                alert('連線失敗，無法裝備');
+            }
+        },
+
+        moveEqToInv: async function(sourceEqKey, invIndex) {
+            const username = this.getUsername();
+            if (!username) return;
+
+            const eqItem = window.playerEquipment[sourceEqKey];
+            if (!eqItem) return;
+
+            const invItem = window.playerInventory[invIndex];
+            const body = {
+                username: username,
+                instance_id: eqItem.instanceId,
+                target_slot: invIndex
+            };
+            if (invItem) body.swap_instance_id = invItem.instanceId;
 
             try {
                 const res = await fetch(this.API_BASE + '/equip-item', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ instance_id: item.instanceId, target_slot: sqlSlotId })
+                    body: JSON.stringify(body)
                 });
                 const result = await res.json();
                 if (result.success) {
-                    console.log("✅ 主人成功裝備了: " + dbData.name);
-                    this.renderInventoryPage();
+                    await this.renderInventoryPage();
+                } else {
+                    alert(result.message || '移動失敗');
                 }
             } catch (e) {
-                console.error("嗚...連線失敗", e);
+                console.error('移動裝備失敗', e);
+            }
+        },
+
+        showDiscardConfirm: function(item, dbData) {
+            const name = (dbData && dbData.name) || ('物品' + item.id);
+            const stackable = dbData && dbData.stackable !== false && item.count > 1;
+            this.discardContext = { item: item, dbData: dbData };
+
+            let overlay = document.getElementById('discard-confirm-overlay');
+            if (!overlay) {
+                overlay = document.createElement('div');
+                overlay.id = 'discard-confirm-overlay';
+                document.body.appendChild(overlay);
+            }
+
+            overlay.className = 'discard-overlay';
+            overlay.innerHTML =
+                '<div class="discard-dialog">' +
+                    '<div style="font-weight:bold;margin-bottom:6px;">確定要棄掉</div>' +
+                    '<div style="color:#1a5276;font-weight:bold;">' + name + '</div>' +
+                    (stackable
+                        ? '<div style="margin-top:8px;font-size:11px;">棄掉數量：<input id="discard-qty-input" type="number" min="1" max="' + item.count + '" value="1"></div>'
+                        : '') +
+                    '<div class="discard-dialog-btns">' +
+                        '<button style="background:#e74c3c;color:white;" onclick="BookSystem.confirmDiscard()">確定棄掉</button>' +
+                        '<button style="background:#bdc3c7;" onclick="BookSystem.cancelDiscard()">取消</button>' +
+                    '</div>' +
+                '</div>';
+            overlay.style.display = 'flex';
+            overlay.onclick = function(e) {
+                if (e.target === overlay) BookSystem.cancelDiscard();
+            };
+        },
+
+        cancelDiscard: function() {
+            this.discardContext = null;
+            const overlay = document.getElementById('discard-confirm-overlay');
+            if (overlay) overlay.style.display = 'none';
+        },
+
+        confirmDiscard: async function() {
+            const ctx = this.discardContext;
+            if (!ctx) return;
+
+            const username = this.getUsername();
+            if (!username) return;
+
+            let qty = 1;
+            const input = document.getElementById('discard-qty-input');
+            if (input) {
+                qty = parseInt(input.value, 10) || 1;
+                qty = Math.max(1, Math.min(qty, ctx.item.count));
+            }
+
+            this.cancelDiscard();
+
+            try {
+                const res = await fetch(this.API_BASE + '/discard-item', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username: username,
+                        instanceId: ctx.item.instanceId,
+                        quantity: qty
+                    })
+                });
+                const result = await res.json();
+                if (result.success) {
+                    await this.renderInventoryPage();
+                } else {
+                    alert(result.message || '棄掉失敗');
+                }
+            } catch (e) {
+                console.error('棄掉物品失敗', e);
+                alert('連線失敗，無法棄掉物品');
             }
         },
 
@@ -580,16 +1310,24 @@ function initBookSystem() {
                 return;
             }
 
+            const username = this.getUsername();
+            if (!username) return;
+
             try {
                 const res = await fetch(this.API_BASE + '/equip-item', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ instance_id: eqItem.instanceId, target_slot: emptyIndex })
+                    body: JSON.stringify({
+                        username: username,
+                        instance_id: eqItem.instanceId,
+                        target_slot: emptyIndex
+                    })
                 });
                 const result = await res.json();
                 if (result.success) {
-                    console.log(`❌ 脫下了裝備`);
-                    this.renderInventoryPage();
+                    await this.renderInventoryPage();
+                } else {
+                    alert(result.message || '脫裝備失敗');
                 }
             } catch (e) {
                 console.error("嗚...脫裝備失敗", e);
@@ -616,11 +1354,11 @@ function initBookSystem() {
             const menu = document.getElementById('parchment-menu');
             const combat = this.calculateCombatStats(p.bp);
             const ele = p.ele || { earth:0, water:0, fire:0, wind:0 };
-            const avatarPath = (p.skin_id || 0) === 0 ? "model/icon.jpg" : "model" + (Number(p.skin_id) + 1) + "/icon.jpg";
+            const avatarStyle = this.getCharacterIconStyle(p.skin_id);
             const hpPer = Math.min(100, (p.hp / combat.maxHp) * 100);
             const mpPer = Math.min(100, (p.mp / combat.maxMp) * 100);
-            const nextExp = Math.pow(p.level, 4);
-            const expPer = Math.min(100, (p.exp / nextExp) * 100);
+            const expProg = this.calcExpProgress(p.level, p.exp, false);
+            const expPer = expProg.percent;
 
             let contentHTML = "";
             if (tab === 'basic') {
@@ -637,26 +1375,29 @@ function initBookSystem() {
                     '<div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">' + combat.atk + '</span></div>' +
                     '<div class="stat-row"><span>防禦 DEF</span><span class="stat-val">' + combat.def + '</span></div>' +
                     '<div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">' + combat.agi + '</span></div>' +
-                    '<div class="stat-row"><span>命中 HIT</span><span class="stat-val">' + combat.hit + '%</span></div>' +
-                    '<div class="stat-row"><span>閃避 AVD</span><span class="stat-val">' + combat.avd + '%</span></div>';
+                    '<div class="stat-row"><span>保底傷害</span><span class="stat-val">' + combat.minDmg + ' (攻×10%)</span></div>' +
+                    '<div class="stat-row"><span>攻擊命中</span><span class="stat-val">' + combat.hitVsRef + '% (vs AGI40)</span></div>' +
+                    '<div class="stat-row"><span>被物理命中</span><span class="stat-val">' + combat.beHitVsRef + '% (vs AGI40)</span></div>' +
+                    '<div class="stat-row"><span>物理閃避</span><span class="stat-val">' + combat.dodgeVsRef + '% (vs AGI40)</span></div>' +
+                    '<div class="stat-row"><span style="font-size:9px;color:#6b5344">命中=50+(攻方AGI-守方AGI)×0.35；防禦/魔法必中</span></div>';
             }
             
-            // ❤️【戰鬥位置設定】邏輯判斷
             const isPetActive = window.player && window.player.active_pet;
             let currentPos = p.battle_pos || 1;
             if (isPetActive && currentPos === 2) {
-                currentPos = 1; // 如果寵物出戰，且玩家位置在2，則自動修正為1
+                currentPos = 1; 
             }
 
             menu.innerHTML = 
+                '<div class="menu-title">👤 人物狀態</div>' +
                 '<div class="tab-box">' +
                     '<button class="tab-btn ' + (tab === 'basic' ? 'active' : '') + '" onclick="BookSystem.renderStatusPage(\'basic\')">基礎 BP</button>' +
                     '<button class="tab-btn ' + (tab === 'combat' ? 'active' : '') + '" onclick="BookSystem.renderStatusPage(\'combat\')">戰鬥能力</button>' +
                 '</div>' +
                 '<div class="profile-box">' +
-                    '<div class="avatar-box"><img src="' + avatarPath + '" style="width:100%; height:100%; object-fit:cover;"></div>' +
+                    '<div class="avatar-box" style="' + avatarStyle + '"></div>' +
                     '<div class="info-box">' +
-                        '<div style="font-size:13px; font-weight:bold;">' + p.char_name + ' <span style="color:#d35400; font-size:10px;">Lv.' + p.level + '</span></div>' +
+                        '<div style="font-size:13px; font-weight:bold; color:#2b1a0a;">' + p.char_name + ' <span style="color:#d35400; font-size:10px; font-weight:bold;">Lv.' + p.level + '</span></div>' +
                         '<div class="bar-container">' +
                             '<div class="bar-text">' + p.hp + ' / ' + combat.maxHp + '</div>' +
                             '<div class="bar-fill hp-bg" style="width:' + hpPer + '%"></div>' +
@@ -667,11 +1408,11 @@ function initBookSystem() {
                         '</div>' +
                     '</div>' +
                 '</div>' +
-                '<div style="font-size:10px; font-weight:bold; display:flex; justify-content:space-between; margin-top:2px;">' +
-                    '<span>EXP</span><span>' + p.exp + ' / ' + nextExp + '</span>' +
+                '<div style="font-size:10px; font-weight:bold; display:flex; justify-content:space-between; margin-top:2px; color:#5c4731;">' +
+                    '<span>EXP</span><span>' + expProg.current + ' / ' + expProg.span + '（還差 ' + expProg.remaining + '）</span>' +
                 '</div>' +
                 '<div class="exp-bar"><div class="exp-fill" style="width:' + expPer + '%"></div></div>' +
-                '<div class="stat-section">' + (tab === 'basic' ? '屬性配點 (BP: ' + p.bp_points + ')' : '詳細戰鬥數據') + '</div>' +
+                '<div class="stat-section">' + (tab === 'basic' ? '屬性配點 (可配BP: ' + p.bp_points + ')' : '詳細戰鬥數據') + '</div>' +
                 contentHTML +
                 '<div class="stat-section">元素屬性</div>' +
                 '<div class="ele-grid">' +
@@ -680,18 +1421,16 @@ function initBookSystem() {
                     '<div class="ele-item bg-fire"><span>火</span><span>' + ele.fire + '</span></div>' +
                     '<div class="ele-item bg-wind"><span>風</span><span>' + ele.wind + '</span></div>' +
                 '</div>' +
-                // ❤️【戰鬥位置設定】顯示區域
                 '<div class="stat-section" style="margin-top: 10px;">戰鬥位置設定</div>' +
-                `<div style="font-size: 10px; color: #3e2723; text-align: center; margin: 5px 0;">${isPetActive ? '寵物出戰中，自動佔據 2 號位' : '選擇你在戰鬥中的初始站位'}</div>` +
+                `<div style="font-size: 10px; color: #5c4731; text-align: center; margin: 4px 0; font-weight:bold;">${isPetActive ? '寵物出戰中，自動佔據 2 號前排位' : '選擇站位 (1→4 排列)'}</div>` +
                 this.getBattlePositionButtonsHTML(currentPos) +
-
-                '<div class="menu-item" style="margin-top:10px; background:#8d6e63; color:white; padding:5px;" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
+                '<div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #bdab8c, #8d6e63); color:white; padding:6px;" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
         },
 
         getBattlePositionButtonsHTML: function(currentPos) {
             let html = '<div class="pos-select-box">';
             const isPetActive = window.player && window.player.active_pet;
-            [1, 2, 3].forEach(pos => {
+            [1, 2, 3, 4].forEach(pos => {
                 const isActive = (currentPos === pos);
                 const isDisabled = isPetActive && pos === 2;
                 html += `<button 
@@ -764,11 +1503,10 @@ function initBookSystem() {
             } catch (err) { alert("通訊失敗"); }
         },
 
-        // 🐾 --- PET SYSTEM FUNCTIONS (NEW & SQL-CONNECTED) --- 🐾
         renderPetPage: async function() {
             this.petAnimationManager.stop();
             const menu = document.getElementById('parchment-menu');
-            menu.innerHTML = '<div style="text-align:center; padding:20px; color:black;">🐾 正在連接寵物伺服器...</div>';
+            menu.innerHTML = '<div class="menu-title">🐾 我的寵物</div><div style="text-align:center; padding:30px; font-weight:bold; color:#5c4731;">🐾 正在連接寵物伺服器...</div>';
             
             const localData = JSON.parse(localStorage.getItem('game_user_data'));
             const charId = localData ? (localData.char_id || localData.id) : null;
@@ -776,7 +1514,10 @@ function initBookSystem() {
 
             let petListHTML = pets.slice(0, 5).map(pet => {
                 const isActive = pet.is_active;
+                const isDead = Number(pet.hp) <= 0;
                 const petDataString = JSON.stringify(pet).replace(/"/g, '&quot;');
+                const deployBtnLabel = isActive ? '休息' : (isDead ? '無法出戰' : '出戰');
+                const deployBtnDisabled = !isActive && isDead;
 
                 return `
                     <div class="pet-card ${isActive ? 'active' : ''}" data-pet-id="${pet.pet_id}" onclick='BookSystem.renderPetStatusPage(${petDataString})'>
@@ -785,26 +1526,25 @@ function initBookSystem() {
                         </div>
                         <div class="pet-info">
                             <div class="pet-name">${pet.pet_name} <span class="pet-level">Lv.${pet.level}</span></div>
-                            <div class="pet-status-tag ${isActive ? 'status-active' : 'status-resting'}">${isActive ? '出戰中' : '休息中'}</div>
+                            <div class="pet-status-tag ${isActive ? 'status-active' : (isDead ? 'status-dead' : 'status-resting')}">${isActive ? '出戰中' : (isDead ? '力竭' : '休息中')}</div>
                         </div>
                         <div class="pet-actions">
-                             <button onclick="BookSystem.updatePetStatus(event, ${pet.pet_id}, ${!isActive})">${isActive ? '休息' : '出戰'}</button>
+                             <button ${deployBtnDisabled ? 'disabled style="opacity:0.45;cursor:not-allowed;"' : ''} onclick="BookSystem.updatePetStatus(event, ${pet.pet_id}, ${!isActive})">${deployBtnLabel}</button>
                         </div>
                     </div>
                 `;
             }).join('');
 
             if (pets.length === 0) {
-                petListHTML = '<div style="color:black; text-align:center; padding: 20px 0;">尚未擁有任何寵物</div>';
+                petListHTML = '<div style="color:#5c4731; text-align:center; padding: 20px 0; font-weight:bold;">尚未擁有任何寵物</div>';
             }
 
             menu.innerHTML = `
-                <div style="text-align:center; font-weight:bold; margin-bottom:8px;">🐾 我的寵物</div>
+                <div class="menu-title">🐾 我的寵物</div>
                 <div class="pet-list-container">${petListHTML}</div>
-                <div class="menu-item" style="margin-top:10px; background:#8d6e63; color:white;" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>
+                <div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #bdab8c, #8d6e63); color:white;" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>
             `;
 
-            // --- Start Animation ---
             document.querySelectorAll('.pet-canvas').forEach(canvas => {
                 this.petAnimationManager.add(canvas, canvas.dataset.monsterId, 0.45, 'idle');
             });
@@ -831,8 +1571,8 @@ function initBookSystem() {
 
              const hpPer = Math.min(100, (pet.hp / combat.maxHp) * 100);
              const mpPer = Math.min(100, (pet.mp / combat.maxMp) * 100);
-             const nextExp = Math.pow(pet.level, 4);
-             const expPer = Math.min(100, (pet.exp / nextExp) * 100);
+             const expProg = this.calcExpProgress(pet.level, pet.exp, true);
+             const expPer = expProg.percent;
 
              let bpContentHTML = "";
              const attrMap = { vit: "體力", str: "力量", tgh: "強度", agi: "速度", mag: "魔法" };
@@ -845,12 +1585,13 @@ function initBookSystem() {
              let creatorInfoHTML = '';
 
              if (pet.creator_name) {
-                creatorInfoHTML = `<div style="font-size: 10px; color: #3e2723; text-align: center; margin-bottom: 5px; font-weight: bold;">由 ${pet.creator_name} 創造</div>`;
+                creatorInfoHTML = `<div style="font-size: 10px; color: #78281f; text-align: center; margin-bottom: 6px; font-weight: bold;">🧬 創造者: ${pet.creator_name}</div>`;
              }
 
              if (isRenaming) {
                 nameSectionHTML = `
-                    <div class="pet-rename-container">
+                    <div class="menu-title">🐾 寵物改名</div>
+                    <div class="pet-rename-container" style="margin-top: 10px;">
                         <input type="text" id="pet-rename-input" value="${pet.pet_name}" maxlength="7" placeholder="輸入新名字(最多7字)">
                         <button onclick='BookSystem.handleSaveName(${petDataString})'>儲存</button>
                         <button onclick='document.getElementById("pet-rename-input").value = "${originalName}"'>重置</button>
@@ -858,28 +1599,29 @@ function initBookSystem() {
                 `;
                  actionButtonsHTML = `
                     <div class="pet-status-actions">
-                         <button class="btn-release" onclick='BookSystem.confirmReleasePet(${petDataString})'>放生</button>
+                         <button class="btn-release" onclick='BookSystem.confirmReleasePet(${petDataString})'>放生寵物</button>
                     </div>
                  `;
             } else {
-                nameSectionHTML = `<div style="text-align:center; font-weight:bold; margin-bottom:8px;">${pet.pet_name} 的狀態</div>`;
+                nameSectionHTML = `<div class="menu-title">🐾 ${pet.pet_name} 狀態</div>`;
                 actionButtonsHTML = `
                     <div class="pet-status-actions">
-                         <button class="btn-rename" onclick='BookSystem.renderPetStatusPage(${petDataString}, true)'>命名</button>
-                         <button class="btn-release" onclick='BookSystem.confirmReleasePet(${petDataString})'>放生</button>
+                         <button class="btn-rename" onclick='BookSystem.renderPetStatusPage(${petDataString}, true)'>更名</button>
+                         <button class="btn-release" onclick='BookSystem.confirmReleasePet(${petDataString})'>放生寵物</button>
                     </div>
                 `;
             }
 
              menu.innerHTML = `
                 ${nameSectionHTML}
+                <div style="margin-top: 5px;"></div>
                 ${creatorInfoHTML}
                 <div class="profile-box"> 
-                    <div class="avatar-box" style="background: #e6c9a8;">
+                    <div class="avatar-box" style="background: linear-gradient(to bottom, #eedca5, #dfc685); border-color:#8a6f48;">
                          <canvas width="50" height="50" class="pet-canvas" data-monster-id="${pet.monster_id}"></canvas>
                     </div>
                     <div class="info-box">
-                        <div style="font-size:13px; font-weight:bold;">${pet.pet_name} <span style="color:#d35400; font-size:10px;">Lv.${pet.level}</span></div>
+                        <div style="font-size:13px; font-weight:bold; color:#2b1a0a;">${pet.pet_name} <span style="color:#d35400; font-size:10px; font-weight:bold;">Lv.${pet.level}</span></div>
                         <div class="bar-container">
                             <div class="bar-text">${pet.hp} / ${combat.maxHp}</div>
                             <div class="bar-fill hp-bg" style="width:${hpPer}%"></div>
@@ -890,23 +1632,24 @@ function initBookSystem() {
                         </div>
                     </div>
                 </div>
-                <div style="font-size:10px; font-weight:bold; display:flex; justify-content:space-between; margin-top:2px;">
-                    <span>EXP</span><span>${pet.exp} / ${nextExp}</span>
+                <div style="font-size:10px; font-weight:bold; display:flex; justify-content:space-between; margin-top:2px; color:#5c4731;">
+                    <span>EXP</span><span>${expProg.current} / ${expProg.span}（還差 ${expProg.remaining}）</span>
                 </div>
                 <div class="exp-bar"><div class="exp-fill" style="width:${expPer}%"></div></div>
                 <div class="stat-section">詳細戰鬥數據</div>
                 <div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">${combat.atk}</span></div>
                 <div class="stat-row"><span>防禦 DEF</span><span class="stat-val">${combat.def}</span></div>
                 <div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">${combat.agi}</span></div>
-                <div class="stat-row"><span>命中 HIT</span><span class="stat-val">${combat.hit}%</span></div>
-                <div class="stat-row"><span>閃避 AVD</span><span class="stat-val">${combat.avd}%</span></div>
-                <div class="stat-section">基礎配點 (BP)</div>
+                <div class="stat-row"><span>保底傷害</span><span class="stat-val">${combat.minDmg} (攻×10%)</span></div>
+                <div class="stat-row"><span>攻擊命中</span><span class="stat-val">${combat.hitVsRef}% (vs AGI40)</span></div>
+                <div class="stat-row"><span>被物理命中</span><span class="stat-val">${combat.beHitVsRef}% (vs AGI40)</span></div>
+                <div class="stat-row"><span>物理閃避</span><span class="stat-val">${combat.dodgeVsRef}% (vs AGI40)</span></div>
+                <div class="stat-section">基礎配點比例 (BP)</div>
                 ${bpContentHTML}
                 ${actionButtonsHTML}
-                <div class="menu-item" style="margin-top:10px; background:#8d6e63; color:white;" onclick="BookSystem.renderPetPage()">⬅️ 返回寵物列表</div>
+                <div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #bdab8c, #8d6e63); color:white;" onclick="BookSystem.renderPetPage()">⬅️ 返回寵物列表</div>
             `;
             
-            // --- Start Animation ---
             document.querySelectorAll('.pet-canvas').forEach(canvas => {
                 this.petAnimationManager.add(canvas, canvas.dataset.monsterId, 0.55, 'run');
             });
@@ -988,6 +1731,15 @@ function initBookSystem() {
             const localData = JSON.parse(localStorage.getItem('game_user_data'));
             const charId = localData ? (localData.char_id || localData.id) : null;
             if (!charId) return alert("無法獲取角色資訊，請重新登入。");
+
+            if (toBeActive) {
+                const pets = await this.fetchPets(charId);
+                const target = pets.find(p => p.pet_id === petId);
+                if (target && Number(target.hp) <= 0) {
+                    alert('寵物 HP 歸零，無法出戰！請先到醫院治療。');
+                    return;
+                }
+            }
         
             try {
                 const res = await fetch(`${this.API_BASE}/update-pet-status`, {
@@ -1000,11 +1752,9 @@ function initBookSystem() {
                 if (result.success) {
                     console.log(`✅ [Book] 後端確認寵物 ${petId} 狀態已變更！`);
                     
-                    // 1. 從伺服器獲取最新的完整寵物列表
                     const pets = await this.fetchPets(charId);
                     const currentPet = pets.find(p => p.is_active);
 
-                    // 2. 準備要傳遞給遊戲核心的寵物資訊
                     let petInfo = null;
                     if (currentPet) {
                         petInfo = {
@@ -1018,7 +1768,6 @@ function initBookSystem() {
                         };
                     }
                     
-                    // ❤️【終極橋樑】呼叫 game.js 中的官方函數來更新寵物狀態
                     if (typeof window.updateMyPlayerPet === 'function') {
                         window.updateMyPlayerPet(petInfo);
                         console.log("❤️ [Book] 已透過官方橋樑發送更新指令！", petInfo);
@@ -1026,7 +1775,6 @@ function initBookSystem() {
                         console.error("找不到官方更新函數 window.updateMyPlayerPet");
                     }
 
-                    // 3. 更新 sessionStorage 供下次重整使用 (此為輔助)
                     const rawData = JSON.parse(sessionStorage.getItem('player_battle_data')) || {};
                     if (petInfo) {
                         rawData.active_pet = petInfo;
@@ -1035,7 +1783,6 @@ function initBookSystem() {
                     }
                     sessionStorage.setItem('player_battle_data', JSON.stringify(rawData));
         
-                    // 4. 刷新寵物書 UI
                     this.renderPetPage();
         
                 } else {
@@ -1047,7 +1794,233 @@ function initBookSystem() {
                 this.renderPetPage();
             }
         },
-        
+
+        renderSkillsPage: async function() {
+            this.petAnimationManager.stop();
+            if (this._skillDragAbort) {
+                this._skillDragAbort.abort();
+                this._skillDragAbort = null;
+            }
+            const menu = document.getElementById('parchment-menu');
+            menu.innerHTML = '<div class="menu-title">📖 技能列表</div><div style="text-align:center;padding:24px;font-weight:bold;color:#5c4731;">載入中…</div>';
+            const localData = JSON.parse(localStorage.getItem('game_user_data'));
+            const charId = localData ? (localData.char_id || localData.id) : null;
+            if (!charId) {
+                menu.innerHTML = '<div class="menu-title">📖 技能列表</div><div style="padding:20px;">請先登入</div><div class="menu-item" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
+                return;
+            }
+            try {
+                const res = await fetch(this.API_BASE + '/get-skills/' + charId);
+                const data = await res.json();
+                if (!data.success) throw new Error(data.message || '載入失敗');
+                let battle = (data.skills || []).filter(s => s.category === 'battle');
+                const life = (data.skills || []).filter(s => s.category === 'life');
+                battle.sort((a, b) => {
+                    const sa = a.hotbarSlot ?? 999;
+                    const sb = b.hotbarSlot ?? 999;
+                    return sa - sb || String(a.name).localeCompare(String(b.name));
+                });
+                const renderBattleRow = (sk, index) => {
+                    const cs = sk.computedStats || {};
+                    const mp = cs.mpCost != null ? cs.mpCost : (sk.meta?.baseMp ?? 0);
+                    const prog = sk.expProgress || {};
+                    const pct = Math.round(prog.percent || 0);
+                    let extra = '';
+                    if (cs.powerPct) extra = ' · 威力 ' + cs.powerPct + '%';
+                    if (cs.hitCount) extra = ' · ' + cs.hitCount + '段（每段70%）';
+                    if (cs.fixedDamage) extra = ' · 固定傷 ' + cs.fixedDamage;
+                    if (cs.hitPenalty) extra += ' · 命中-' + cs.hitPenalty + '%';
+                    if (cs.mpPerLevel) extra += ' · MP+' + cs.mpPerLevel + '/Lv';
+                    if (cs.healAmount) extra = ' · 回復 ' + cs.healAmount + ' HP';
+                    const slotNum = sk.hotbarSlot != null ? sk.hotbarSlot : (index + 1);
+                    return '<div class="skill-card skill-card-draggable" data-skill-key="' + sk.skillKey + '">' +
+                        '<div class="skill-card-head">' +
+                            '<div class="skill-card-left">' +
+                                '<span class="skill-drag-handle" title="長按拖曳排序">☰</span>' +
+                                '<span class="skill-slot-badge">' + slotNum + '</span>' +
+                                '<span class="skill-name">' + sk.name + ' <span class="skill-lv">Lv.' + sk.level + '</span></span>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="skill-meta-line">MP ' + mp + extra + ' · EXP ' + (prog.current ?? 0) + '/' + (prog.span ?? 0) + '</div>' +
+                        '<div class="exp-bar" style="width:calc(100% - 30px);margin-left:30px;"><div class="exp-fill" style="width:' + pct + '%"></div></div>' +
+                    '</div>';
+                };
+                const renderLifeRow = (sk) => {
+                    const cs = sk.computedStats || {};
+                    const mp = cs.mpCost != null ? cs.mpCost : (sk.meta?.baseMp ?? 0);
+                    const prog = sk.expProgress || {};
+                    const pct = Math.round(prog.percent || 0);
+                    let extra = '';
+                    if (cs.appraiseMaxLvl) extra = ' · 可鑑 Lv' + cs.appraiseMaxLvl;
+                    if (cs.meditateMp) extra = ' · 冥想 +' + cs.meditateMp + ' MP';
+                    return '<div class="skill-card">' +
+                        '<div class="skill-card-head">' +
+                            '<div class="skill-card-left">' +
+                                '<span class="skill-name">' + sk.name + ' <span class="skill-lv">Lv.' + sk.level + '</span></span>' +
+                            '</div>' +
+                            '<button class="add-btn" style="width:auto;padding:0 8px;height:22px;line-height:22px;font-size:12px;" onclick="BookSystem.useLifeSkill(\'' + sk.skillKey + '\')">使用</button>' +
+                        '</div>' +
+                        '<div class="skill-meta-line" style="padding-left:0;">MP ' + mp + extra + ' · EXP ' + (prog.current ?? 0) + '/' + (prog.span ?? 0) + '</div>' +
+                        '<div class="exp-bar"><div class="exp-fill" style="width:' + pct + '%"></div></div>' +
+                    '</div>';
+                };
+                let html = '<div class="menu-title">📖 技能列表</div>';
+                html += '<div class="stat-section">戰鬥技能 (' + battle.length + '/' + (data.skillSlotMax || 10) + ')</div>';
+                if (battle.length) {
+                    html += '<div class="skill-hint">長按 ☰ 拖曳可調整戰鬥順序</div>';
+                    html += '<div class="skill-scroll-area" id="battle-skill-sort-list">';
+                    html += battle.map(renderBattleRow).join('');
+                    html += '</div>';
+                } else {
+                    html += '<div style="font-size:13px;padding:4px 8px;">尚未學習，請到武器店</div>';
+                }
+                html += '<div class="stat-section">生活技能</div>';
+                if (life.length) {
+                    html += '<div class="skill-scroll-area life-scroll">';
+                    html += life.map(renderLifeRow).join('');
+                    html += '</div>';
+                } else {
+                    html += '<div style="font-size:13px;padding:4px 8px;">無</div>';
+                }
+                html += '<div class="menu-item" style="margin-top:10px;" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
+                menu.innerHTML = html;
+                if (battle.length) this.bindSkillDragReorder(charId);
+            } catch (err) {
+                menu.innerHTML = '<div class="menu-title">📖 技能列表</div><div style="padding:16px;color:#a00;">' + err.message + '</div><div class="menu-item" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
+            }
+        },
+
+        bindSkillDragReorder: function(charId) {
+            const list = document.getElementById('battle-skill-sort-list');
+            if (!list) return;
+            if (this._skillDragAbort) this._skillDragAbort.abort();
+            this._skillDragAbort = new AbortController();
+            const sig = this._skillDragAbort.signal;
+
+            const rows = () => [...list.querySelectorAll('.skill-card-draggable')];
+            const state = { dragEl: null, timer: null, pointerY: 0, dragging: false };
+
+            const clearDragState = () => {
+                if (state.timer) clearTimeout(state.timer);
+                state.timer = null;
+                state.dragEl = null;
+                state.dragging = false;
+                rows().forEach(r => r.classList.remove('dragging', 'drag-over'));
+            };
+
+            const updateSlotBadges = () => {
+                rows().forEach((r, i) => {
+                    const badge = r.querySelector('.skill-slot-badge');
+                    if (badge) badge.textContent = String(i + 1);
+                });
+            };
+
+            const saveOrder = async () => {
+                const skillKeys = rows().map(r => r.dataset.skillKey);
+                try {
+                    const res = await fetch(this.API_BASE + '/reorder-skills', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ charId, skillKeys }),
+                    });
+                    const data = await res.json();
+                    if (!data.success) throw new Error(data.message || '排序失敗');
+                    if (Array.isArray(data.skills)) window.playerSkills = data.skills;
+                } catch (err) {
+                    alert(err.message || '排序儲存失敗');
+                    this.renderSkillsPage();
+                }
+            };
+
+            const hitRowAtY = (clientY) => rows().find(r => {
+                const rect = r.getBoundingClientRect();
+                return clientY >= rect.top && clientY <= rect.bottom;
+            });
+
+            const onPointerMove = (clientY) => {
+                state.pointerY = clientY;
+                if (!state.dragging || !state.dragEl) return;
+                rows().forEach(r => {
+                    if (r === state.dragEl) return;
+                    const rect = r.getBoundingClientRect();
+                    r.classList.toggle('drag-over', clientY >= rect.top && clientY <= rect.bottom);
+                });
+            };
+
+            const onPointerEnd = async () => {
+                if (state.timer) {
+                    clearTimeout(state.timer);
+                    state.timer = null;
+                }
+                if (!state.dragging || !state.dragEl) {
+                    clearDragState();
+                    return;
+                }
+                const target = hitRowAtY(state.pointerY);
+                if (target && target !== state.dragEl) {
+                    const rect = target.getBoundingClientRect();
+                    const before = state.pointerY < rect.top + rect.height / 2;
+                    list.insertBefore(state.dragEl, before ? target : target.nextSibling);
+                    updateSlotBadges();
+                    await saveOrder();
+                }
+                clearDragState();
+            };
+
+            list.querySelectorAll('.skill-drag-handle').forEach(handle => {
+                const row = handle.closest('.skill-card-draggable');
+                if (!row) return;
+
+                const startLongPress = (clientY) => {
+                    state.pointerY = clientY;
+                    state.timer = setTimeout(() => {
+                        state.dragging = true;
+                        state.dragEl = row;
+                        row.classList.add('dragging');
+                    }, 450);
+                };
+
+                handle.addEventListener('mousedown', (e) => {
+                    e.preventDefault();
+                    startLongPress(e.clientY);
+                }, { signal: sig });
+                handle.addEventListener('touchstart', (e) => {
+                    startLongPress(e.touches[0].clientY);
+                }, { signal: sig, passive: true });
+            });
+
+            document.addEventListener('mousemove', (e) => onPointerMove(e.clientY), { signal: sig });
+            document.addEventListener('mouseup', () => { onPointerEnd(); }, { signal: sig });
+            document.addEventListener('touchmove', (e) => {
+                if (state.dragging) e.preventDefault();
+                if (e.touches.length) onPointerMove(e.touches[0].clientY);
+            }, { signal: sig, passive: false });
+            document.addEventListener('touchend', () => { onPointerEnd(); }, { signal: sig });
+        },
+
+        useLifeSkill: async function(skillKey) {
+            const localData = JSON.parse(localStorage.getItem('game_user_data'));
+            const charId = localData ? (localData.char_id || localData.id) : null;
+            if (!charId) return alert('請先登入');
+            try {
+                const res = await fetch(this.API_BASE + '/use-life-skill', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ charId, skillKey })
+                });
+                const data = await res.json();
+                if (!data.success) return alert(data.message || '使用失敗');
+                if (window.player) {
+                    window.player.hp = data.hp;
+                    window.player.mp = data.mp;
+                }
+                alert(data.message || '技能使用成功');
+                this.renderSkillsPage();
+            } catch (e) {
+                alert('連線失敗');
+            }
+        },
+
         fetchPets: async function(charId) {
              if (!charId) return [];
              try {
@@ -1064,6 +2037,157 @@ function initBookSystem() {
                 console.error("獲取寵物列表失敗 (fetchPets):", err);
              }
              return [];
+        },
+
+        _getCharId: function() {
+            const ud = JSON.parse(localStorage.getItem('game_user_data') || '{}');
+            return ud.char_id || ud.id || null;
+        },
+
+        fetchFriends: async function() {
+            const charId = this._getCharId();
+            if (!charId) return { success: false, friends: [], count: 0, max: this.FRIEND_MAX };
+            const res = await fetch(this.API_BASE + '/friends/' + charId);
+            return res.json();
+        },
+
+        renderFriendsPage: async function() {
+            this.petAnimationManager.stop();
+            this._activeChatFriendId = null;
+            const menu = document.getElementById('parchment-menu');
+            menu.innerHTML = '<div class="menu-title">👥 我的好友</div><div style="text-align:center;padding:20px;">載入中...</div>';
+            try {
+                const data = await this.fetchFriends();
+                if (!data.success) throw new Error(data.message || '載入失敗');
+                this._friendsList = data.friends || [];
+                const count = data.count ?? this._friendsList.length;
+                const max = data.max ?? this.FRIEND_MAX;
+                let html = '<div class="menu-title">👥 我的好友 (' + count + '/' + max + ')</div>';
+                if (this._friendsList.length === 0) {
+                    html += '<div style="text-align:center;padding:16px;font-size:12px;color:#6b5344;">尚無好友<br>請在聊天室打 <b>action</b> 開啟指令功能加好友</div>';
+                } else {
+                    html += '<div class="friend-list-container">';
+                    this._friendsList.forEach(f => {
+                        const avStyle = this.getCharacterIconStyle(f.skin_id, 36);
+                        const onlineCls = f.online ? 'on' : 'off';
+                        const onlineTxt = f.online ? '在線' : '離線';
+                        const unread = f.unreadCount > 0 ? '<span class="unread-badge">' + f.unreadCount + '</span>' : '';
+                        html += '<div class="friend-card">' +
+                            '<div class="friend-card-main" onclick="BookSystem.renderFriendChatPage(' + f.char_id + ')">' +
+                                '<div class="friend-avatar" style="' + avStyle + '"></div>' +
+                                '<div class="friend-info">' +
+                                    '<div class="friend-name">' + (f.char_name || '未知') + unread + '</div>' +
+                                    '<div class="friend-meta"><span class="online-dot ' + onlineCls + '"></span> ' + onlineTxt + ' · Lv.' + (f.level || 1) + '</div>' +
+                                '</div>' +
+                            '</div>' +
+                            '<button class="friend-del-btn" onclick="event.stopPropagation();BookSystem.removeFriend(' + f.char_id + ')">刪除</button>' +
+                        '</div>';
+                    });
+                    html += '</div>';
+                }
+                html += '<div class="menu-item" style="margin-top:8px;" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
+                menu.innerHTML = html;
+            } catch (err) {
+                menu.innerHTML = '<div class="menu-title">👥 我的好友</div><div style="padding:16px;color:#a00;">' + err.message + '</div><div class="menu-item" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
+            }
+        },
+
+        renderFriendChatPage: async function(friendCharId) {
+            this.petAnimationManager.stop();
+            this._activeChatFriendId = friendCharId;
+            const charId = this._getCharId();
+            const menu = document.getElementById('parchment-menu');
+            const friend = (this._friendsList || []).find(f => f.char_id === friendCharId);
+            const friendName = friend?.char_name || '好友';
+            menu.innerHTML = '<div class="menu-title">💌 ' + friendName + '</div><div style="text-align:center;padding:20px;">載入信件...</div>';
+            try {
+                const res = await fetch(this.API_BASE + '/friends/messages?charId=' + charId + '&friendCharId=' + friendCharId);
+                const data = await res.json();
+                if (!data.success) throw new Error(data.message || '載入失敗');
+                const avStyle = friend ? this.getCharacterIconStyle(friend.skin_id, 40) : '';
+                const onlineCls = friend?.online ? 'on' : 'off';
+                const onlineTxt = friend?.online ? '在線' : '離線';
+                let html = '<div class="menu-title">💌 ' + friendName + '</div>';
+                html += '<div class="friend-chat-header">' +
+                    '<div class="friend-avatar" style="' + avStyle + '"></div>' +
+                    '<div><div style="font-weight:bold;font-size:13px;">' + friendName + '</div>' +
+                    '<div class="friend-meta"><span class="online-dot ' + onlineCls + '"></span> ' + onlineTxt + (friend ? ' · Lv.' + friend.level : '') + '</div></div>' +
+                '</div>';
+                html += '<div class="friend-chat-area" id="friend-chat-area">';
+                const msgs = data.messages || [];
+                if (msgs.length === 0) {
+                    html += '<div style="text-align:center;color:#8a6f48;font-style:italic;">尚無信件，寫第一句吧～</div>';
+                } else {
+                    msgs.forEach(m => {
+                        const isMe = m.from_char_id === charId;
+                        html += '<div class="friend-msg ' + (isMe ? 'me' : 'them') + '">' +
+                            '<div class="friend-msg-sender">' + (isMe ? '我' : friendName) + '</div>' +
+                            '<div>' + String(m.body).replace(/</g, '&lt;') + '</div></div>';
+                    });
+                }
+                html += '</div>';
+                html += '<div class="friend-send-row">' +
+                    '<input type="text" id="friend-msg-input" maxlength="100" placeholder="輸入信件內容..." onkeypress="if(event.key===\'Enter\')BookSystem.sendFriendMessage(' + friendCharId + ')">' +
+                    '<button onclick="BookSystem.sendFriendMessage(' + friendCharId + ')">寄出</button>' +
+                '</div>';
+                html += '<div class="menu-item" style="margin-top:8px;" onclick="BookSystem.renderFriendsPage()">⬅️ 返回好友列表</div>';
+                menu.innerHTML = html;
+                const area = document.getElementById('friend-chat-area');
+                if (area) area.scrollTop = area.scrollHeight;
+            } catch (err) {
+                menu.innerHTML = '<div class="menu-title">💌 ' + friendName + '</div><div style="padding:16px;color:#a00;">' + err.message + '</div><div class="menu-item" onclick="BookSystem.renderFriendsPage()">⬅️ 返回</div>';
+            }
+        },
+
+        sendFriendMessage: async function(friendCharId) {
+            const input = document.getElementById('friend-msg-input');
+            const body = input ? input.value.trim() : '';
+            if (!body) return;
+            const fromCharId = this._getCharId();
+            try {
+                const res = await fetch(this.API_BASE + '/friends/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fromCharId, toCharId: friendCharId, body }),
+                });
+                const data = await res.json();
+                if (!data.success) {
+                    alert(data.message || '寄信失敗');
+                    return;
+                }
+                if (input) input.value = '';
+                await this.renderFriendChatPage(friendCharId);
+            } catch (err) {
+                alert('寄信失敗：' + err.message);
+            }
+        },
+
+        removeFriend: async function(friendCharId) {
+            const friend = (this._friendsList || []).find(f => f.char_id === friendCharId);
+            const friendName = friend?.char_name || '好友';
+            if (!confirm('確定刪除好友「' + friendName + '」？')) return;
+            const charId = this._getCharId();
+            try {
+                const res = await fetch(this.API_BASE + '/friends/remove', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ charId, friendCharId }),
+                });
+                const data = await res.json();
+                if (!data.success) throw new Error(data.message || '刪除失敗');
+                await this.renderFriendsPage();
+            } catch (err) {
+                alert('刪除失敗：' + err.message);
+            }
+        },
+
+        onFriendMessageReceived: async function(data) {
+            if (this._activeChatFriendId === data.fromCharId) {
+                const overlay = document.getElementById('book-overlay');
+                if (overlay && overlay.classList.contains('active')) {
+                    await this.renderFriendChatPage(data.fromCharId);
+                }
+            }
         },
 
         close: function() {
@@ -1087,20 +2211,21 @@ function initBookSystem() {
         action: function(type) {
             if (type === '人物狀態') this.showStatus('basic');
             else if (type === '裝備物品') this.renderInventoryPage();
+            else if (type === '技能列表') this.renderSkillsPage();
             else if (type === '我的寵物') this.renderPetPage();
-            else if (type === '加入隊伍') { window.isJoinMode = true; alert("【加入模式】請在畫面上點擊玩家進行跟隨"); this.close(); }
-            else if (type === '離開隊伍') { 
-                const currentParty = window.myCurrentParty;
-                if (currentParty) {
-                    if (currentParty.leader === window.myId) {
-                        if (confirm("確定要解散隊伍嗎？")) if (window.disbandParty) window.disbandParty();
-                    } else {
-                        if (confirm("確定要離開隊伍嗎？")) if (window.leaveParty) window.leaveParty();
-                    }
-                } else alert("你不在隊伍中");
-                this.close(); 
+            else if (type === '我的好友') this.renderFriendsPage();
+            else if (type === '登出回城') {
+                if (typeof window.logout === 'function') {
+                    window.logout();
+                }
+                if (typeof window.executeMapTransition === 'function') {
+                    window.executeMapTransition('map003', 25, 25);
+                    alert('已回到摩拉村，傳送點 25,25');
+                } else {
+                    alert('已退出並嘗試返回摩拉村，但遊戲傳送功能未找到。');
+                }
+                this.close();
             } 
-            else if (type === '立即存檔') { if (window.saveMyData) window.saveMyData(); alert("存檔已送出"); this.close(); }
             else this.close();
         }
     };

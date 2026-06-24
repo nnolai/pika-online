@@ -7,7 +7,7 @@
     <title>Pika Online - 模組化 Mode 7 版本</title>
 
     <!-- 引入樣式表 -->
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=20260621h">
     
     <!-- UI 優化樣式 -->
     <style>
@@ -16,6 +16,9 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            flex-shrink: 0;
+            width: 100%;
+            box-sizing: border-box;
             padding: 2px 5px;
             font-size: 11px; /* 使用更小的字體 */
             background: rgba(0,0,0,0.3);
@@ -78,8 +81,18 @@
         .chat-message .sender { font-weight: bold; }
     </style>
 
-    <!-- Socket.io 客戶端 SDK -->
-    <script src="/socket.io/socket.io.js"></script>
+    <!-- Socket.io 客戶端 SDK（CDN 主載 + 伺服器備援） -->
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script>
+        if (typeof io === 'undefined') {
+            var s = document.createElement('script');
+            s.src = 'https://molai.mycloudnas.com:3001/socket.io/socket.io.js';
+            document.head.appendChild(s);
+        }
+    </script>
+<!-- 引入 Three.js 核心與 360度控制器 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
     <!-- 戰鬥與道具系統 (作為全域變數載入) -->
     <script>
         const cachedBattleData = sessionStorage.getItem('player_battle_data');
@@ -116,7 +129,12 @@
     <!-- 遊戲畫布容器 -->
     <div id="gameCanvas-container" style="position: relative; width: 320px; height: 320px;">
         <canvas id="gCanvas" width="320" height="320" style="position: absolute; top:0; left:0; border: 2px solid #ccc; border-radius: 4px;"></canvas>
-        <canvas id="battleCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:100; background:rgba(0,0,0,0.9); border:2px solid #ffea00; border-radius: 4px;"></canvas>
+        <canvas id="gCloudCanvas" width="320" height="320" style="position: absolute; top:0; left:0; pointer-events: none; border-radius: 4px;"></canvas>
+        <canvas id="hospitalCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:50; pointer-events:auto; border-radius: 4px;"></canvas>
+        <canvas id="weaponShopCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:50; pointer-events:auto; border-radius: 4px;"></canvas>
+        <canvas id="adventureShopCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:50; pointer-events:auto; border-radius: 4px;"></canvas>
+        <canvas id="wellShopCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:50; pointer-events:auto; border-radius: 4px;"></canvas>
+        <canvas id="battleCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:100; background:transparent; border:2px solid #ffea00; border-radius: 4px;"></canvas>
     </div>
 
     <!-- 控制區域 -->
@@ -135,9 +153,10 @@
     <script src="item/item_database.js"></script>
     <script src="item/item_icon.js"></script>
     <script src="function/book.js"></script>
+    <script src="function/action.js"></script>
     
     <!-- 遊戲主入口 -->
-    <script type="module" src="modules/game.js"></script>
+    <script type="module" src="modules/game.js?v=20260621j"></script>
 
 </body>
 </html>

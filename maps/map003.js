@@ -17,10 +17,40 @@ export const map003Config = {
         {
             type: 'teleport',
             x: 48,
+            y: 26,
+            targetMap: 'map004',
+            targetX: 3,
+            targetY: 3
+        },
+        {
+            type: 'teleport',
+            x: 49,
+            y: 26,
+            targetMap: 'map004',
+            targetX: 3,
+            targetY: 3
+        },
+        {
+            type: 'teleport',
+            x: 48,
             y: 25,
             targetMap: 'map004',
             targetX: 3,
             targetY: 3
-        }
+        },
+        {
+            type: 'teleport',
+            x: 49,
+            y: 25,
+            targetMap: 'map004',
+            targetX: 3,
+            targetY: 3
+        },
+        { type: 'hospital', x: 6, y: 22 },
+        { type: 'hospital', x: 7, y: 22 },
+        { type: 'weapon_shop', x: 14, y: 22 },
+        { type: 'weapon_shop', x: 15, y: 22 },
+        { type: 'adventure_shop', x: 39, y: 22 },
+        { type: 'adventure_shop', x: 40, y: 22 }
     ]
 };

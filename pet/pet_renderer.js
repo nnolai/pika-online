@@ -26,7 +26,7 @@ export class PetRenderer {
      * @param {number} scale - 縮放比例
      * @param {boolean} flipX - 是否水平鏡像
      */
-    draw(ctx, monsterIdNumber, animType, scale = 1.0, flipX = false) {
+    draw(ctx, monsterIdNumber, animType, scale = 1.0, flipX = false, animSpeedMul = 1) {
         const isRun = (animType.toUpperCase() === 'RUN');
         const img = isRun ? petRunImg : petIdleImg;
         
@@ -35,7 +35,7 @@ export class PetRenderer {
 
         const cfg = PET_ENGINE_CONFIG;
         const now = Date.now();
-        const interval = isRun ? cfg.runFpsInterval : cfg.idleFpsInterval;
+        const interval = (isRun ? cfg.runFpsInterval : cfg.idleFpsInterval) * animSpeedMul;
         const currentFrame = Math.floor(now / interval) % cfg.totalFrames;
 
         const rowIndex = Math.max(0, monsterIdNumber - 1);

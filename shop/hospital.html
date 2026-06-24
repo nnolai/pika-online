@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>法蘭王國 - 醫院</title>
+    <style>
+        body {
+            background-color: #060c0a;
+            color: #2d4a3e;
+            font-family: 'Times New Roman', "Microsoft JhengHei", "微軟正黑體", serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        h2 {
+            color: #80e6c2;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8), 0 0 10px #40c090;
+            margin-bottom: 10px;
+            font-size: 24px;
+            letter-spacing: 2px;
+            animation: glow 3s ease-in-out infinite alternate;
+        }
+
+        @keyframes glow {
+            from { text-shadow: 2px 2px 4px rgba(0,0,0,0.8), 0 0 5px #60d0a0; }
+            to { text-shadow: 2px 2px 4px rgba(0,0,0,0.8), 0 0 20px #30a070; }
+        }
+
+        .canvas-container {
+            position: relative;
+            box-shadow: 0 0 30px rgba(0, 0, 0, 0.9);
+            border: 5px solid #1a2e24;
+            border-image: linear-gradient(to bottom, #5a9a78, #2d4a3e, #142018) 1;
+            border-radius: 4px;
+        }
+
+        canvas {
+            background-color: #0a1410;
+            display: block;
+            cursor: default;
+        }
+
+        .instructions {
+            margin-top: 12px;
+            color: #6a9a82;
+            font-size: 13px;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+            background: rgba(0,0,0,0.4);
+            padding: 6px 16px;
+            border-radius: 10px;
+        }
+
+        .upload-btn {
+            position: absolute;
+            top: -40px;
+            right: 0;
+            background: #2d5a48;
+            color: #d4f5e8;
+            border: 1px solid #5a9a78;
+            padding: 5px 12px;
+            font-size: 12px;
+            cursor: pointer;
+            border-radius: 4px;
+            font-weight: bold;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+        }
+        .upload-btn:hover {
+            background: #5a9a78;
+            color: #142018;
+        }
+        #imageLoader { display: none; }
+    </style>
+</head>
+<body>
+
+    <h2>🏥 法蘭風情 - 皇家醫院 💚</h2>
+
+    <div class="canvas-container">
+        <button class="upload-btn" onclick="document.getElementById('imageLoader').click()">📷 上傳 / 替換醫院背景圖</button>
+        <input type="file" id="imageLoader" accept="image/*">
+        <canvas id="hospitalCanvas" width="960" height="540"></canvas>
+    </div>
+
+    <div class="instructions">📜 <b>拍檔提示：</b>滑鼠移到右側對話框可睇治療明細；點擊選項即可回復，成功會有治療光效同音效！</div>
+
+<script>
+const canvas = document.getElementById('hospitalCanvas');
+const ctx = canvas.getContext('2d');
+
+// --- Mock 數據（之後接入：localStorage game_user_data + /get-ability + /get-pets） ---
+const player = {
+    level: 15,
+    gold: 320,
+    hp: 45,  maxHp: 120,
+    mp: 10,  maxMp: 80,
+    name: '勇者'
+};
+const pet = {
+    hasPet: true,
+    name: '小皮卡',
+    hp: 28, maxHp: 90,
+    mp: 5,  maxMp: 40
+};
+
+const healOptions = [
+    { id: 'mp_hp', icon: '💚', label: '回復人物 MP + HP' },
+    { id: 'hp',    icon: '❤️', label: '回復人物 HP' },
+    { id: 'pet',   icon: '🐾', label: '回復寵物 MP + HP' }
+];
+
+// --- 音效 (Web Audio API) ---
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+function playTone(freq, start, dur, type, gainVal) {
+    try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime + start);
+        gain.gain.setValueAtTime(gainVal, audioCtx.currentTime + start);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + start + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(audioCtx.currentTime + start);
+        osc.stop(audioCtx.currentTime + start + dur);
+    } catch (e) {}
+}
+
+function playHealSound() {
+    playTone(523.25, 0,    0.18, 'sine', 0.08);
+    playTone(659.25, 0.12, 0.18, 'sine', 0.07);
+    playTone(783.99, 0.24, 0.28, 'sine', 0.06);
+}
+
+function playCoinPaySound() {
+    playTone(987.77, 0, 0.25, 'sine', 0.06);
+}
+
+function playDeclineSound() {
+    try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(200, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(120, audioCtx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.2);
+    } catch (e) {}
+}
+
+// --- 背景 ---
+const bgImage = new Image();
+let bgLoaded = false;
+bgImage.src = 'hospital.webp';
+bgImage.onload = () => { bgLoaded = true; };
+
+document.getElementById('imageLoader').addEventListener('change', function(e) {
+    const reader = new FileReader();
+    reader.onload = function(event) {
+        bgImage.src = event.target.result;
+        bgLoaded = true;
+    };
+    if (e.target.files[0]) reader.readAsDataURL(e.target.files[0]);
+});
+
+// --- 狀態 ---
+let hoverIndex = -1;
+let selectedIndex = -1;
+let mouseX = 0, mouseY = 0;
+let particles = [];
+let rings = [];
+let ambientTimer = 0;
+let toastMsg = '';
+let toastTimer = 0;
+
+const DIALOG_X = 480;
+const DIALOG_Y = 70;
+const DIALOG_W = 450;
+const DIALOG_H = 430;
+const OPTION_START_Y = DIALOG_Y + 155;
+const OPTION_ROW_H = 72;
+const NURSE_X = 720;
+const NURSE_Y = 320;
+
+// --- 治療計算 ---
+function calcMpHealCost(p) {
+    const missingMp = p.maxMp - p.mp;
+    const missingHp = p.maxHp - p.hp;
+    const bonusHp = missingMp * 4;
+    const actualHpGain = Math.min(missingHp, bonusHp);
+    return { cost: missingMp, missingMp, missingHp, bonusHp, actualHpGain };
+}
+
+function calcHpHealCost(p) {
+    const missingHp = p.maxHp - p.hp;
+    if (missingHp <= 0) return { cost: 0, missingHp: 0, free: false };
+    if (p.level <= 10) return { cost: 0, missingHp, free: true };
+    return { cost: Math.ceil(missingHp / 10), missingHp, free: false };
+}
+
+function calcPetHealCost(pt) {
+    if (!pt.hasPet) return { cost: 0, missingHp: 0, missingMp: 0, needsHeal: false };
+    const missingHp = pt.maxHp - pt.hp;
+    const missingMp = pt.maxMp - pt.mp;
+    return { cost: 0, missingHp, missingMp, needsHeal: missingHp > 0 || missingMp > 0, free: true };
+}
+
+function applyMpHeal(p) {
+    const mpGain = p.maxMp - p.mp;
+    p.mp = p.maxMp;
+    p.hp = Math.min(p.maxHp, p.hp + mpGain * 4);
+    return mpGain;
+}
+
+function applyHpHeal(p) { p.hp = p.maxHp; }
+
+function applyPetHeal(pt) {
+    pt.hp = pt.maxHp;
+    pt.mp = pt.maxMp;
+}
+
+function getOptionPreview(index) {
+    if (index === 0) {
+        const c = calcMpHealCost(player);
+        if (c.missingMp <= 0 && c.missingHp <= 0) return { costLabel: '—', summary: '已滿狀態', cost: 0, canHeal: false };
+        if (c.missingMp <= 0) return { costLabel: '—', summary: 'MP 已滿，請用 HP 選項', cost: 0, canHeal: false };
+        return { costLabel: `${c.cost} G`, summary: `+${c.missingMp} MP、HP 附贈`, cost: c.cost, canHeal: true };
+    }
+    if (index === 1) {
+        const c = calcHpHealCost(player);
+        if (c.missingHp <= 0) return { costLabel: '—', summary: 'HP 已滿', cost: 0, canHeal: false };
+        if (c.free) return { costLabel: '免費', summary: `+${c.missingHp} HP（10級內）`, cost: 0, canHeal: true };
+        return { costLabel: `${c.cost} G`, summary: `+${c.missingHp} HP`, cost: c.cost, canHeal: true };
+    }
+    const c = calcPetHealCost(pet);
+    if (!pet.hasPet) return { costLabel: '—', summary: '無寵物', cost: 0, canHeal: false };
+    if (!c.needsHeal) return { costLabel: '—', summary: '寵物已滿', cost: 0, canHeal: false };
+    return { costLabel: '免費', summary: `+${c.missingHp} HP、+${c.missingMp} MP`, cost: 0, canHeal: true };
+}
+
+function getOptionTooltip(index) {
+    if (index === 0) {
+        const c = calcMpHealCost(player);
+        if (c.missingMp <= 0 && c.missingHp <= 0) return ['人物 HP/MP 均已滿', '無需治療'];
+        if (c.missingMp <= 0) return ['MP 已滿', '請選擇「回復人物 HP」'];
+        return [
+            `缺少 MP：${c.missingMp} → ${c.cost}G`,
+            `附贈 HP：+${c.bonusHp}（實際 +${c.actualHpGain} 至上限）`,
+            '每 1 MP = 1G，附贈 4 HP'
+        ];
+    }
+    if (index === 1) {
+        const c = calcHpHealCost(player);
+        if (c.missingHp <= 0) return ['HP 已滿', '無需治療'];
+        if (c.free) return [`缺少 HP：${c.missingHp}`, '10 級內免費回復 HP'];
+        return [`缺少 HP：${c.missingHp}`, `費用：${c.cost}G（10 HP = 1G）`];
+    }
+    const c = calcPetHealCost(pet);
+    if (!pet.hasPet) return ['尚未攜帶寵物', '無法治療'];
+    if (!c.needsHeal) return ['寵物 HP/MP 均已滿', '無需治療'];
+    return [`缺少 HP：${c.missingHp}、MP：${c.missingMp}`, '寵物回魔血免費'];
+}
+
+function showToast(msg) {
+    toastMsg = msg;
+    toastTimer = 180;
+}
+
+// --- 粒子 ---
+function createAmbientCross(x, y) {
+    for (let i = 0; i < 4; i++) {
+        particles.push({
+            x: x + (Math.random() - 0.5) * 30,
+            y: y + (Math.random() - 0.5) * 20,
+            vx: (Math.random() - 0.5) * 0.4,
+            vy: -0.6 - Math.random() * 0.8,
+            alpha: 0.7 + Math.random() * 0.3,
+            size: 3 + Math.random() * 3,
+            color: `hsl(${140 + Math.random() * 30}, 70%, ${60 + Math.random() * 15}%)`,
+            shape: Math.random() > 0.5 ? 'cross' : 'orb',
+            life: 1
+        });
+    }
+}
+
+function createHealBurst(x, y, isFree) {
+    const baseHue = isFree ? 45 : 155;
+    for (let i = 0; i < 20; i++) {
+        const angle = (Math.PI * 2 * i) / 20;
+        particles.push({
+            x, y,
+            vx: Math.cos(angle) * (1.5 + Math.random() * 2),
+            vy: -1.5 - Math.random() * 2.5,
+            alpha: 1,
+            size: 2 + Math.random() * 4,
+            color: isFree
+                ? `hsl(${baseHue + Math.random() * 20}, 90%, ${70 + Math.random() * 20}%)`
+                : `hsl(${baseHue + Math.random() * 25}, 75%, ${55 + Math.random() * 20}%)`,
+            shape: 'orb',
+            life: 1
+        });
+    }
+    for (let r = 0; r < 2; r++) {
+        rings.push({ x, y, radius: 8, maxRadius: 55 + r * 25, alpha: 0.7 - r * 0.2, color: isFree ? '#ffe680' : '#88ffbb' });
+    }
+}
+
+function drawParticle(p) {
+    ctx.save();
+    ctx.globalAlpha = p.alpha;
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = p.color;
+    ctx.fillStyle = p.color;
+    if (p.shape === 'cross') {
+        const s = p.size;
+        ctx.fillRect(p.x - s * 0.15, p.y - s, s * 0.3, s * 2);
+        ctx.fillRect(p.x - s, p.y - s * 0.15, s * 2, s * 0.3);
+    } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.restore();
+}
+
+// --- UI 繪製 ---
+function drawParchmentRect(x, y, w, h, radius) {
+    ctx.save();
+    const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+    grad.addColorStop(0, 'rgba(230, 245, 238, 0.82)');
+    grad.addColorStop(0.5, 'rgba(215, 235, 225, 0.78)');
+    grad.addColorStop(1, 'rgba(200, 225, 210, 0.82)');
+    ctx.fillStyle = grad;
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetX = 4;
+    ctx.shadowOffsetY = 4;
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(45, 90, 72, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 5, y + 5, w - 10, h - 10);
+    ctx.strokeStyle = 'rgba(45, 90, 72, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 9, y + 9, w - 18, h - 18);
+    ctx.restore();
+}
+
+function drawBar(x, y, w, h, ratio, fillColor, label) {
+    ctx.fillStyle = 'rgba(20, 30, 25, 0.75)';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = fillColor;
+    ctx.fillRect(x, y, w * Math.max(0, Math.min(1, ratio)), h);
+    ctx.strokeStyle = 'rgba(45, 90, 72, 0.6)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 10px "Microsoft JhengHei"';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, x + w / 2, y + h - 3);
+    ctx.textAlign = 'left';
+}
+
+function drawStatusPanel() {
+    const sx = 40, sy = 20, sw = 300, sh = 230;
+    drawParchmentRect(sx, sy, sw, sh, 8);
+
+    ctx.fillStyle = '#1a3d30';
+    ctx.font = 'bold 16px "Microsoft JhengHei"';
+    ctx.fillText(`💰 ${player.gold.toLocaleString()} G`, sx + 18, sy + 28);
+    ctx.fillStyle = '#2d5a48';
+    ctx.font = '13px "Microsoft JhengHei"';
+    ctx.fillText(`👤 ${player.name}  Lv.${player.level}`, sx + 18, sy + 50);
+
+    ctx.fillStyle = '#1a3d30';
+    ctx.font = 'bold 12px "Microsoft JhengHei"';
+    ctx.fillText('人物狀態', sx + 18, sy + 72);
+    drawBar(sx + 18, sy + 78, sw - 36, 14, player.hp / player.maxHp, '#27ae60', `HP ${player.hp}/${player.maxHp}`);
+    drawBar(sx + 18, sy + 98, sw - 36, 14, player.mp / player.maxMp, '#2980b9', `MP ${player.mp}/${player.maxMp}`);
+
+    ctx.fillStyle = '#1a3d30';
+    ctx.font = 'bold 12px "Microsoft JhengHei"';
+    if (pet.hasPet) {
+        ctx.fillText(`🐾 ${pet.name}`, sx + 18, sy + 128);
+        drawBar(sx + 18, sy + 134, sw - 36, 14, pet.hp / pet.maxHp, '#52be80', `HP ${pet.hp}/${pet.maxHp}`);
+        drawBar(sx + 18, sy + 154, sw - 36, 14, pet.mp / pet.maxMp, '#5dade2', `MP ${pet.mp}/${pet.maxMp}`);
+    } else {
+        ctx.fillStyle = '#6a8a7a';
+        ctx.fillText('🐾 無攜帶寵物', sx + 18, sy + 140);
+    }
+
+    ctx.fillStyle = '#4a7a62';
+    ctx.font = '11px "Microsoft JhengHei"';
+    ctx.fillText('回魔：1MP=1G +4HP | HP：10HP=1G', sx + 18, sy + sh - 14);
+    ctx.fillText('10級內免費回HP | 寵物免費', sx + 18, sy + sh - 2);
+}
+
+function drawDialogPanel() {
+    drawParchmentRect(DIALOG_X, DIALOG_Y, DIALOG_W, DIALOG_H, 10);
+
+    ctx.fillStyle = '#1a3d30';
+    ctx.font = 'bold 20px "Microsoft JhengHei"';
+    ctx.fillText('🏥 法蘭醫院 — 護士長', DIALOG_X + 24, DIALOG_Y + 38);
+
+    ctx.strokeStyle = 'rgba(45, 90, 72, 0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(DIALOG_X + 24, DIALOG_Y + 50);
+    ctx.lineTo(DIALOG_X + DIALOG_W - 24, DIALOG_Y + 50);
+    ctx.stroke();
+
+    ctx.fillStyle = '#2d5a48';
+    ctx.font = '14px "Microsoft JhengHei"';
+    ctx.fillText('「歡迎光臨！需要咩治療服務？」', DIALOG_X + 24, DIALOG_Y + 78);
+
+    healOptions.forEach((opt, index) => {
+        const itemY = OPTION_START_Y + index * OPTION_ROW_H;
+        const preview = getOptionPreview(index);
+        const disabled = !preview.canHeal && index === 2 && !pet.hasPet;
+
+        if (index === hoverIndex && preview.canHeal) {
+            ctx.fillStyle = 'rgba(45, 90, 72, 0.15)';
+            ctx.fillRect(DIALOG_X + 18, itemY - 18, DIALOG_W - 36, 58);
+        }
+        if (index === selectedIndex) {
+            ctx.strokeStyle = '#2d8a60';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(DIALOG_X + 16, itemY - 20, DIALOG_W - 32, 62);
+            ctx.fillStyle = '#2d8a60';
+            ctx.font = '16px Arial';
+            ctx.fillText('▶', DIALOG_X + 4, itemY + 12);
+        }
+
+        ctx.fillStyle = (preview.canHeal || disabled) ? '#1a3d30' : '#8a9a90';
+        ctx.font = 'bold 15px "Microsoft JhengHei"';
+        ctx.fillText(`${opt.icon} ${opt.label}`, DIALOG_X + 32, itemY + 8);
+
+        ctx.fillStyle = '#4a7a62';
+        ctx.font = '12px "Microsoft JhengHei"';
+        ctx.fillText(preview.summary, DIALOG_X + 32, itemY + 28);
+
+        ctx.textAlign = 'right';
+        if (preview.costLabel === '免費') {
+            ctx.fillStyle = '#1a8a50';
+        } else if (preview.costLabel === '—') {
+            ctx.fillStyle = '#8a9a90';
+        } else {
+            ctx.fillStyle = '#b8860b';
+        }
+        ctx.font = 'bold 14px Georgia';
+        ctx.fillText(preview.costLabel, DIALOG_X + DIALOG_W - 28, itemY + 16);
+        ctx.textAlign = 'left';
+    });
+}
+
+function drawTooltip() {
+    if (hoverIndex < 0) return;
+    const lines = getOptionTooltip(hoverIndex);
+    const tipW = 300;
+    const tipH = 30 + lines.length * 22;
+    let tipX = mouseX + 16;
+    let tipY = mouseY + 16;
+    if (tipX + tipW > canvas.width) tipX = mouseX - tipW - 16;
+    if (tipY + tipH > canvas.height) tipY = canvas.height - tipH - 16;
+
+    drawParchmentRect(tipX, tipY, tipW, tipH, 6);
+    ctx.fillStyle = '#1a5a40';
+    ctx.font = 'bold 14px "Microsoft JhengHei"';
+    ctx.fillText(healOptions[hoverIndex].label, tipX + 16, tipY + 24);
+    ctx.fillStyle = '#2d5a48';
+    ctx.font = '12px "Microsoft JhengHei"';
+    lines.forEach((line, i) => {
+        ctx.fillText(line, tipX + 16, tipY + 48 + i * 22);
+    });
+}
+
+function drawToast() {
+    if (toastTimer <= 0 || !toastMsg) return;
+    const tw = 420, th = 44;
+    const tx = (canvas.width - tw) / 2;
+    const ty = canvas.height - 70;
+    const alpha = Math.min(1, toastTimer / 30);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    drawParchmentRect(tx, ty, tw, th, 8);
+    ctx.fillStyle = toastMsg.startsWith('❌') ? '#a03030' : '#1a5a40';
+    ctx.font = 'bold 14px "Microsoft JhengHei"';
+    ctx.textAlign = 'center';
+    ctx.fillText(toastMsg, tx + tw / 2, ty + 28);
+    ctx.textAlign = 'left';
+    ctx.restore();
+}
+
+// --- 主循環 ---
+function updateAndDraw() {
+    ambientTimer++;
+
+    if (bgLoaded) {
+        ctx.drawImage(bgImage, 0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'rgba(80, 200, 160, 0.05)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    } else {
+        ctx.fillStyle = '#0a1410';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#80e6c2';
+        ctx.font = '20px "Microsoft JhengHei"';
+        ctx.fillText('🏥 正在載入醫院背景...', 300, 260);
+    }
+
+    if (ambientTimer % 90 === 0) {
+        createAmbientCross(NURSE_X, NURSE_Y);
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy -= 0.03;
+        p.alpha -= 0.012;
+        p.life = p.alpha;
+        if (p.alpha <= 0) {
+            particles.splice(i, 1);
+        } else {
+            drawParticle(p);
+        }
+    }
+
+    for (let i = rings.length - 1; i >= 0; i--) {
+        const r = rings[i];
+        r.radius += 2.2;
+        r.alpha -= 0.025;
+        if (r.alpha <= 0 || r.radius > r.maxRadius) {
+            rings.splice(i, 1);
+        } else {
+            ctx.save();
+            ctx.globalAlpha = r.alpha;
+            ctx.strokeStyle = r.color;
+            ctx.lineWidth = 2;
+            ctx.shadowBlur = 8;
+            ctx.shadowColor = r.color;
+            ctx.beginPath();
+            ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+    }
+
+    drawStatusPanel();
+    drawDialogPanel();
+    drawTooltip();
+    drawToast();
+
+    if (toastTimer > 0) toastTimer--;
+
+    requestAnimationFrame(updateAndDraw);
+}
+
+// --- 治療執行 ---
+function executeHeal(index) {
+    const preview = getOptionPreview(index);
+    if (!preview.canHeal) {
+        if (index === 0 && calcMpHealCost(player).missingMp <= 0) {
+            showToast('ℹ️ MP 已滿，請選擇「回復人物 HP」');
+        } else {
+            showToast('ℹ️ 無需治療');
+        }
+        return;
+    }
+
+    const cost = preview.cost;
+    if (cost > 0 && player.gold < cost) {
+        playDeclineSound();
+        showToast(`❌ 金幣不足！需要 ${cost}G，現有 ${player.gold}G`);
+        return;
+    }
+
+    const isFree = cost === 0;
+    if (cost > 0) {
+        player.gold -= cost;
+        playCoinPaySound();
+    }
+
+    if (index === 0) {
+        const gain = applyMpHeal(player);
+        showToast(`✨ 回復 ${gain} MP，HP 附贈至 ${player.hp}/${player.maxHp}`);
+    } else if (index === 1) {
+        applyHpHeal(player);
+        showToast(`✨ HP 回復至 ${player.hp}/${player.maxHp}${isFree ? '（免費）' : ''}`);
+    } else {
+        applyPetHeal(pet);
+        showToast(`✨ ${pet.name} 已全恢復！`);
+    }
+
+    playHealSound();
+    createHealBurst(NURSE_X, NURSE_Y, isFree);
+    createHealBurst(DIALOG_X + DIALOG_W / 2, DIALOG_Y + DIALOG_H / 2, isFree);
+}
+
+// --- 事件 ---
+canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.clientX - rect.left;
+    mouseY = e.clientY - rect.top;
+
+    hoverIndex = -1;
+    if (mouseX >= DIALOG_X + 16 && mouseX <= DIALOG_X + DIALOG_W - 16) {
+        healOptions.forEach((_, index) => {
+            const itemY = OPTION_START_Y + index * OPTION_ROW_H;
+            if (mouseY >= itemY - 18 && mouseY <= itemY + 40) {
+                hoverIndex = index;
+            }
+        });
+    }
+    canvas.style.cursor = hoverIndex >= 0 ? 'pointer' : 'default';
+});
+
+canvas.addEventListener('click', () => {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (hoverIndex >= 0) {
+        selectedIndex = hoverIndex;
+        executeHeal(hoverIndex);
+    }
+});
+
+updateAndDraw();
+</script>
+</body>
+</html>

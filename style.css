@@ -1,10 +1,32 @@
-body { margin: 0; background: #121214; display: flex; flex-direction: column; align-items: center; min-height: 100vh; overflow: hidden; touch-action: none; font-family: sans-serif; }
+html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
+}
+
+body {
+    position: fixed;
+    inset: 0;
+    background: #121214;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-family: sans-serif;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    box-sizing: border-box;
+}
+
 #info { color: #fff; padding: 5px; font-size: 11px; background: #000; width: 100%; text-align: center; border-bottom: 1px solid #444; z-index: 10; }
-#gCanvas { background: #1a2a1a; border: 2px solid #ccc; width: 320px; height: 320px; margin-top: 5px; image-rendering: pixelated; z-index: 5; border-radius: 4px; cursor: pointer; }
-#ctrl-zone { flex: 1; width: 100%; margin-top: 5px; display: flex; flex-direction: column; align-items: center; position: relative; touch-action: none; padding-bottom: 100px; }
-#chat-area { width: 320px; height: 140px; background: rgba(244, 228, 188, 0.85); color: #5d2e0a; overflow-y: auto; font-size: 13px; padding: 10px; border: 4px double #8b5a2b; margin-top: 5px; border-radius: 8px; z-index: 200; pointer-events: auto; box-shadow: inset 0 0 15px rgba(0,0,0,0.1), 0 5px 15px rgba(0,0,0,0.3); font-weight: bold; }
+#gCanvas { background: #1a2a1a; border: 2px solid #ccc; width: 320px; height: 320px; margin-top: 0; image-rendering: pixelated; z-index: 1; border-radius: 4px; cursor: pointer; }
+#gameCanvas-container { margin-top: 5px; flex-shrink: 0; }
+#gCloudCanvas { display: none !important; }
+#ctrl-zone { flex: 1; min-height: 0; width: 100%; margin-top: 5px; display: flex; flex-direction: column; align-items: center; position: relative; touch-action: none; padding-bottom: 100px; }
+#chat-area { width: 320px; height: 140px; background: rgba(244, 228, 188, 0.85); color: #5d2e0a; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; font-size: 13px; padding: 10px; border: 4px double #8b5a2b; margin-top: 5px; border-radius: 8px; z-index: 200; pointer-events: auto; box-shadow: inset 0 0 15px rgba(0,0,0,0.1), 0 5px 15px rgba(0,0,0,0.3); font-weight: bold; }
 #chat-input-wrap { width: 344px; display: flex; margin-top: 5px; z-index: 210; pointer-events: auto; }
-#chat-msg { flex: 1; padding: 10px; border: 2px solid #8b5a2b; border-radius: 5px 0 0 5px; outline: none; background: rgba(255, 255, 255, 0.6); color: #442200; font-weight: bold; }
+#chat-msg { flex: 1; padding: 10px; border: 2px solid #8b5a2b; border-radius: 5px 0 0 5px; outline: none; background: rgba(255, 255, 255, 0.6); color: #442200; font-weight: bold; font-size: 16px; }
 #chat-btn { padding: 5px 15px; background: #8b5a2b; border: none; color: white; font-weight: bold; border-radius: 0 5px 5px 0; cursor: pointer; }
 #joyBox { width: 80px; height: 80px; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; position: absolute; left: 50%; bottom: 15px; transform: translateX(-50%); display: block; z-index: 100; pointer-events: none; }
 #joyStick { width: 30px; height: 30px; background: rgba(255,255,255,0.5); border-radius: 50%; position: absolute; left: 25px; top: 25px; }

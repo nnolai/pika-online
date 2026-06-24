@@ -1,189 +1,297 @@
-
-import { connectToServer, sendPlayerState, onPlayersUpdated, onPlayerDisconnected, onChat, myId, allPlayers } from './network.js';
-import { renderLoop, onPlayerListUpdate, removePlayerSprite, forceFrame } from './rendering.js';
-import { initPlayer, player, setMapTransitionCallback, updatePlayerMovement, interpolatePlayerPosition, initInput } from './player.js';
-import { initChat, addChatMessage } from './chat.js';
+import { connectToServer, sendPlayerState, sendBattleStatus, onPlayersUpdated, onPlayerDisconnected, onConnectionLost, onChat, onPartyEncounterStart, onPvpBattleStart, onPvpError, onPvpNotify, onBattleTimeline, myId, allPlayers, updateRemotePlayers, sendMove, getRemotePlayerInterpolation } from './network.js';
+import * as network from './network.js';
+import { renderLoop, captureBattleBackground, isSnapshotMostlyBlank, onPlayerListUpdate, removePlayerSprite, setMap003CloudCanvasVisible } from './rendering.js';
+import { initPlayer, player, setMapTransitionCallback, updatePlayerMovement, interpolatePlayerPosition, initInput, checkEncounter, joyInput } from './player.js';
+import { initChat, addChatMessage, applyChatBubble } from './chat.js';
+import { initParty, updatePartyFollow } from './party.js';
+import { initFriends } from './friends.js';
 import { initMode7Assets, map006Img } from './mode7.js';
 import { map003Config } from '../maps/map003.js';
 import { map004Config } from '../maps/map004.js';
 import { skinMap, GRID_SIZE } from './config.js';
 import { heroConfig as cfg } from '../model/player_move.js';
 import { GameController } from '../battle/main.js';
+import { BattleTransitionEffects } from '../battle/battle_transition_effects.js';
+import { initHospital, startHospitalEntry, exitHospital } from '../shop/hospital.js';
+import { initWeaponShop, startWeaponShopEntry, exitWeaponShop } from '../shop/weapon_shop.js';
+import { initAdventureShop, startAdventureShopEntry, exitAdventureShop } from '../shop/adventure_shop.js';
+import { initWellShop, openWellShop, exitWellShop } from '../shop/well_shop.js';
+import { initGuardQuest } from './guard_quest.js';
 
 window.isBattling = false;
+window.isInTrade = false;
 window.currentMapConfig = map003Config;
 window.heroConfig = cfg;
+window.sendPlayerState = sendPlayerState;
+window.sendBattleStatus = sendBattleStatus; 
+window.sendMove = sendMove;
 
 const mapConfigs = {
     "map003": map003Config,
     "map004": map004Config,
 };
 
-export async function startBattle(tierInfo) {
-    if (window.isBattling) return;
-    
-    const fullTierInfo = {
-        ...tierInfo, 
-        name: player.name,
-        bp: player.bp, 
-        hp: player.hp,
-        skin: player.skin_id,
-        pet: player.active_pet, 
-        battle_pos: player.battle_pos
-    };
+let battleTransitionFx = null;
 
-    console.log(`%c⚔️ 戰鬥開始！最終作戰指令已生成:`, 'color: #ff4141; font-weight: bold;', fullTierInfo);
-    
-    window.isBattling = true;
-    
+function cloneCanvas(src) {
+    if (!src) return null;
+    const c = document.createElement('canvas');
+    c.width = src.width;
+    c.height = src.height;
+    c.getContext('2d').drawImage(src, 0, 0);
+    return c;
+}
+
+function hideMapCanvases() {
     const gCanvas = document.getElementById('gCanvas');
-    if (gCanvas) {
-        gCanvas.style.transition = 'opacity 300ms ease-out';
-        gCanvas.style.opacity = 0;
+    if (gCanvas) gCanvas.style.display = 'none';
+    setMap003CloudCanvasVisible(false);
+    const map004Renderer = mapConfigs['map004']?.three?.renderer;
+    if (map004Renderer?.domElement) map004Renderer.domElement.style.display = 'none';
+}
+
+function showBattleTransitionBlack(container) {
+    let el = document.getElementById('battle-transition-black');
+    if (!el && container) {
+        el = document.createElement('div');
+        el.id = 'battle-transition-black';
+        el.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;background:#07070c;z-index:140;pointer-events:none;';
+        container.appendChild(el);
     }
+    return el;
+}
+
+function removeBattleTransitionBlack() {
+    const el = document.getElementById('battle-transition-black');
+    if (el) el.remove();
+}
+
+export function forceCleanupBattleUi() {
+    if (battleTransitionFx) {
+        battleTransitionFx.destroy();
+        battleTransitionFx = null;
+    }
+    removeBattleTransitionBlack();
+
+    const ctrl = window.currentBattleController;
+    if (ctrl) {
+        ctrl.abortBattleUi?.();
+        ctrl.shutdownBattleCanvas?.();
+    } else {
+        document.getElementById('battle-result-overlay')?.remove();
+        const battleCanvas = document.getElementById('battleCanvas');
+        if (battleCanvas) battleCanvas.style.display = 'none';
+        const menuZone = document.getElementById('battle-menu-zone');
+        if (menuZone) menuZone.style.display = 'none';
+    }
+
+    window.isBattling = false;
+    sendBattleStatus(false);
+    if (window.player) sendPlayerState({ ...window.player, isBattling: false });
+    window.currentBattleController = null;
+}
+window.forceCleanupBattleUi = forceCleanupBattleUi;
+
+function beginBattleAfterTransition(fullTierInfo) {
+    removeBattleTransitionBlack();
+    hideMapCanvases();
 
     const battleCanvas = document.getElementById('battleCanvas');
-    if (battleCanvas) {
-        battleCanvas.style.display = 'block';
-    }
+    if (battleCanvas) battleCanvas.style.display = 'block';
 
-    setTimeout(() => {
-        const battle = new GameController('battleCanvas', fullTierInfo);
-        battle.init(); 
-    }, 300);
+    const battle = new GameController('battleCanvas', fullTierInfo);
+    window.currentBattleController = battle;
+    battle.init();
 }
+
+function resolveBattlePet(pet) {
+    if (!pet?.monster_id) return null;
+    if (Number(pet.hp) <= 0) return null;
+    return pet;
+}
+
+export async function startBattle(tierInfo) {
+    if (window.isBattling) forceCleanupBattleUi();
+    const encounter = tierInfo?.tierInfo || tierInfo || {};
+    const fullTierInfo = {
+        ...encounter,
+        ...tierInfo,
+        name: player.name,
+        bp: player.bp,
+        hp: player.hp,
+        mp: player.mp,
+        skin: player.skin_id,
+        pet: resolveBattlePet(player.active_pet) || resolveBattlePet(tierInfo?.pet) || resolveBattlePet(encounter?.pet) || null,
+        battle_pos: player.battle_pos,
+        battleId: tierInfo.battleId || null,
+        partyBattle: tierInfo.partyBattle || false,
+        pvpBattle: tierInfo.pvpBattle || false,
+        partyLeaderId: tierInfo.partyLeaderId || null,
+        partyMembers: Array.isArray(tierInfo.partyMembers) ? tierInfo.partyMembers : [],
+        monsters: tierInfo.monsters || encounter.monsters,
+        quantity: tierInfo.quantity || encounter.quantity,
+        level: tierInfo.level || encounter.level,
+        rate: tierInfo.rate || encounter.rate,
+        enemies: tierInfo.enemies || encounter.enemies,
+        units: Array.isArray(tierInfo.units) ? tierInfo.units : [],
+    };
+    
+    const snap = await captureBattleBackground();
+    if (!snap || isSnapshotMostlyBlank(snap)) {
+        console.warn('[battle] 使用空白快照，戰場地面可能無地圖');
+    }
+    window.battleSceneSnapshot = snap;
+    window.battleGroundSnapshot = cloneCanvas(snap);
+    const snapshot = cloneCanvas(snap);
+
+    hideMapCanvases();
+
+    window.isBattling = true;
+    sendBattleStatus(true);
+    sendPlayerState({ ...player, isBattling: true });
+    if (typeof window.playBattleBGM === 'function') window.playBattleBGM();
+
+    const container = document.getElementById('gameCanvas-container');
+    showBattleTransitionBlack(container);
+
+    if (battleTransitionFx) battleTransitionFx.destroy();
+    battleTransitionFx = new BattleTransitionEffects(container, 320, 320);
+    battleTransitionFx.play('glass', snapshot, () => {
+        battleTransitionFx = null;
+        beginBattleAfterTransition(fullTierInfo);
+    });
+}
+window.startEncounterBattle = startBattle;
+window.getRemotePlayerInterpolation = getRemotePlayerInterpolation;
 
 window.allSkinAssets = { 0: {}, 1: {}, 2: {}, 3: {} };
 function loadAllSkinAssets() {
     if (cfg && cfg.sprites) {
         [0, 1, 2, 3].forEach(sid => {
             const folder = skinMap[sid] || "model/";
-            Object.keys(cfg.sprites).forEach(key => {
-                window.allSkinAssets[sid][key] = new Image();
-                window.allSkinAssets[sid][key].src = folder + cfg.sprites[key];
-            });
+            Object.keys(cfg.sprites).forEach(key => { window.allSkinAssets[sid][key] = new Image(); window.allSkinAssets[sid][key].src = folder + cfg.sprites[key]; });
         });
     }
 }
 
 const bgm = document.getElementById('bgm');
 const bgmSource = document.getElementById('bgm-source');
+let previousBgmSrc = null;
 
-function playBGM(mapId) {
-    if (window.isBattling) return; 
-    if (!bgm || !bgmSource) return;
-
-    let musicSrc = ''
-    if (mapId === 'map003') {
-        musicSrc = 'music/map003_bgm2.mp3';
-    } else if (mapId === 'map004') {
-        musicSrc = 'music/map004_bgm.mp3';
-    }
-
-    if (musicSrc && bgmSource.src !== window.location.origin + '/' + musicSrc) {
-        bgmSource.src = musicSrc;
-        bgm.load();
-        bgm.play().catch(e => console.error("BGM play failed:", e));
-    }
+function setBgmSource(musicSrc) {
+    if (!bgm || !bgmSource || !musicSrc) return;
+    const normalizedSrc = window.location.origin + '/' + musicSrc;
+    if (bgmSource.src !== normalizedSrc) { bgmSource.src = musicSrc; bgm.load(); bgm.play().catch(e => {}); }
 }
 
-async function executeMapTransition(targetMapId, targetX, targetY) {
-    console.log(`Transitioning to map: ${targetMapId} at ${targetX}, ${targetY}`);
-    const newMapConfig = mapConfigs[targetMapId];
-    if (!newMapConfig) {
-        console.error(`Map ${targetMapId} not found!`);
-        return;
-    }
+function playBGM(mapId) {
+    if (window.isBattling) return;
+    let musicSrc = '';
+    if (mapId === 'map003') musicSrc = 'music/map003_bgm2.mp3';
+    else if (mapId === 'map004') musicSrc = 'music/map004_bgm.mp3';
+    if (musicSrc) setBgmSource(musicSrc);
+}
 
+function playBattleBGM() { if (!previousBgmSrc) previousBgmSrc = bgmSource.src; setBgmSource('music/battle_bgm.mp3'); }
+function restoreMapBGM() { 
+    if (previousBgmSrc) { 
+        if (bgmSource.src !== previousBgmSrc) { 
+            bgmSource.src = previousBgmSrc; 
+            bgm.load(); 
+            bgm.play().catch(e => {}); 
+        } 
+        previousBgmSrc = null; 
+    } else if (window.currentMapConfig?.mapId) { 
+        playBGM(window.currentMapConfig.mapId); 
+    } 
+}
+
+window.playBattleBGM = playBattleBGM;
+window.restoreMapBGM = restoreMapBGM;
+
+export async function executeMapTransition(targetMapId, targetX, targetY) {
+    const newMapConfig = mapConfigs[targetMapId];
+    if (!newMapConfig) return;
     playBGM(targetMapId);
+    const gCanvas = document.getElementById('gCanvas');
 
     if (targetMapId === 'map004') {
-        if (typeof newMapConfig.generateLayer === 'function') {
+        if (gCanvas) gCanvas.style.display = 'none';
+        const fromOtherMap = player.currentMapId !== 'map004';
+        if (fromOtherMap && typeof newMapConfig.generateLayer === 'function') {
             newMapConfig.generateLayer(1);
-            targetX = newMapConfig.origin_point.gridX;
-            targetY = newMapConfig.origin_point.gridY;
         }
+        setTimeout(() => { if (newMapConfig && typeof newMapConfig.initThreeJS === 'function') newMapConfig.initThreeJS(); }, 150);
+    } else {
+        if (mapConfigs['map004'].three?.renderer) { mapConfigs['map004'].three.renderer.domElement.remove(); mapConfigs['map004'].three.renderer = null; }
+        if (gCanvas) gCanvas.style.display = 'block';
     }
 
     window.currentMapConfig = newMapConfig;
-
+    player.gridX = targetX; player.gridY = targetY; player.targetGridX = targetX; player.targetGridY = targetY;
     const newGridSize = newMapConfig.mapId === 'map004' ? 32 : GRID_SIZE;
-    player.gridX = targetX;
-    player.gridY = targetY;
-    player.targetGridX = targetX;
-    player.targetGridY = targetY;
-    player.pixelX = targetX * newGridSize + (newGridSize / 2);
-    player.pixelY = targetY * newGridSize + (newGridSize / 2);
-    player.x = player.pixelX;
-    player.y = player.pixelY;
-    player.isMoving = false;
-    player.currentMapId = targetMapId;
-
-    if (targetMapId === 'map003') {
-        if (!map006Img.src) {
-            await initMode7Assets();
-        }
-    } 
-    
+    player.pixelX = targetX * newGridSize + (newGridSize / 2); player.pixelY = targetY * newGridSize + (newGridSize / 2);
+    player.x = player.pixelX; player.y = player.pixelY; player.isMoving = false; player.currentMapId = targetMapId;
+    if (targetMapId === 'map004' && typeof newMapConfig.syncLocalPlayerFromGrid === 'function') {
+        newMapConfig.syncLocalPlayerFromGrid(targetX, targetY);
+    }
+    if (targetMapId === 'map003') { if (!map006Img.src) await initMode7Assets(); }
     sendPlayerState(player);
 }
 
+window.executeMapTransition = executeMapTransition;
+window.checkEncounter = checkEncounter;
 
 async function initGame() {
     try {
         const userData = JSON.parse(localStorage.getItem('game_user_data')) || {};
-        const skinId = (userData.skin_id !== undefined) ? Number(userData.skin_id) : 0;
-        const playerName = userData.char_name || "Hero";
-        const charId = userData.char_id;
-
-        initPlayer(skinId, playerName);
-
-        if (charId) {
+        initPlayer(userData.skin_id ?? 0, userData.char_name || "Hero"); window.player = player;
+        if (userData.username) player.username = userData.username;
+        if (userData.char_id) player.char_id = userData.char_id;
+        if (userData.char_id) {
             try {
-                const abilityRes = await fetch(`/get-ability/${charId}`);
-                const abilityData = await abilityRes.json();
-                if (abilityData.success) {
-                    player.bp = abilityData.ability.bp;
-                    player.battle_pos = abilityData.ability.battle_pos;
-                    console.log(`[Init] Player ability and battle_pos (${player.battle_pos}) loaded.`);
-                }
-
-                const petsRes = await fetch(`/get-pets/${charId}`);
-                const petsData = await petsRes.json();
+                const [abilityData, petsData, skillsData] = await Promise.all([
+                    fetch(`https://molai.mycloudnas.com:3001/get-ability/${userData.char_id}`).then(res => res.json()),
+                    fetch(`https://molai.mycloudnas.com:3001/get-pets/${userData.char_id}`).then(res => res.json()),
+                    fetch(`https://molai.mycloudnas.com:3001/get-skills/${userData.char_id}`).then(res => res.json()).catch(() => ({ success: false })),
+                ]);
+                if (abilityData.success) { player.bp = abilityData.ability.bp; player.battle_pos = abilityData.ability.battle_pos; }
+                if (skillsData.success) window.playerSkills = skillsData.skills || [];
                 if (petsData.success && petsData.pets) {
                     const activePet = petsData.pets.find(p => p.is_active);
                     if (activePet) {
-                        // ❤️【寵物AI系統】確保將 ai_commands 也讀入 player 物件
-                        player.active_pet = {
-                            pet_id: activePet.pet_id,
-                            monster_id: activePet.monster_id,
-                            name: activePet.pet_name,
-                            level: activePet.level,
-                            bp: activePet.bp,
-                            hp: activePet.hp,
-                            mp: activePet.mp,
-                            ai_commands: activePet.ai_commands // ✨ 關鍵：儲存 AI 指令集
-                        };
-                         console.log(`[Init] Active pet loaded with AI commands:`, player.active_pet);
+                        if (Number(activePet.hp) > 0) {
+                            player.active_pet = { ...activePet };
+                        } else {
+                            player.active_pet = null;
+                            const cid = userData.char_id;
+                            fetch(`https://molai.mycloudnas.com:3001/update-pet-status`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ charId: cid, petId: activePet.pet_id, isActive: false }),
+                            }).catch(() => {});
+                        }
                     }
-                } 
-            } catch (error) {
-                console.error('[Init] Failed to fetch initial player data:', error);
-            }
-        } else {
-            console.log('[Init] No charId found. Cannot fetch data.');
+                }
+            } catch (error) { console.error('Failed to fetch player data:', error); }
         }
-
-        initInput();
-        initChat(); 
-        loadAllSkinAssets();
-        await initMode7Assets(); 
+        initInput(); initChat(); initParty(); initFriends(); loadAllSkinAssets(); await initMode7Assets();
+        initHospital();
+        window.startHospitalEntry = startHospitalEntry;
+        window.exitHospital = exitHospital;
+        initWeaponShop();
+        window.startWeaponShopEntry = startWeaponShopEntry;
+        window.exitWeaponShop = exitWeaponShop;
+        initAdventureShop();
+        window.startAdventureShopEntry = startAdventureShopEntry;
+        window.exitAdventureShop = exitAdventureShop;
+        initWellShop();
+        window.openWellShop = openWellShop;
+        window.exitWellShop = exitWellShop;
+        initGuardQuest();
         setMapTransitionCallback(executeMapTransition);
-
         initPlayerCounter();
-
         let hasSentInitialState = false;
-
         onPlayersUpdated(() => {
             if (!hasSentInitialState && myId) {
                 player.currentMapId = window.currentMapConfig.mapId;
@@ -191,118 +299,139 @@ async function initGame() {
                 hasSentInitialState = true;
                 playBGM(window.currentMapConfig.mapId);
             }
-            onPlayerListUpdate(); 
-            updatePlayerListDOM();
+            onPlayerListUpdate(); updatePlayerListDOM();
         });
-
         onPlayerDisconnected((clientId) => {
-            removePlayerSprite(clientId); 
-            updatePlayerListDOM(); 
+            removePlayerSprite(clientId);
+            updatePlayerListDOM();
+            if (!window.isBattling) return;
+            const party = window.myCurrentParty;
+            const ctrl = window.currentBattleController;
+            if (ctrl?.pvpBattle) return;
+            if (!ctrl?.partyBattle || !party) return;
+            if (party.leader === clientId && party.leader !== myId) {
+                ctrl.forceFleeFromBattle?.();
+            }
         });
-
-        onChat((playerData, messageText) => {
-            if (playerData && playerData.id === myId) return;
-            addChatMessage(playerData, messageText);
+        onConnectionLost(() => {
+            if (window.isBattling) window.currentBattleController?.forceFleeFromBattle?.();
         });
-
-        connectToServer();
-
-        document.getElementById('st').innerText = "Connecting...";
-        if (bgm) {
-            bgm.volume = 0.5; 
+        onPartyEncounterStart(startBattle);
+        onPvpBattleStart((payload) => {
+            if (window.ActionSystem) window.ActionSystem._pvpStarting = false;
+            startBattle({ ...payload, pvpBattle: true, partyBattle: true });
+        });
+        onPvpError((message) => window.ActionSystem?.onPvpError?.(message));
+        onPvpNotify(async (data) => {
+            const name = data?.fromName || '玩家';
+            const { addSystemChatMessage } = await import('./chat.js');
+            addSystemChatMessage(`${name} 向你發起切磋！`);
+        });
+        onBattleTimeline((payload) => window.currentBattleController?.receiveBattleTimeline(payload));
+        if (typeof network.onPartyBattleEnd === 'function') {
+            network.onPartyBattleEnd((payload) => window.currentBattleController?.applyBattleEnd(payload));
+        } else {
+            console.warn('[game] network.onPartyBattleEnd 未匯出，請更新 modules/network.js');
         }
-
+        onChat((playerData, messageText) => {
+            if (!playerData || !messageText) return;
+            if (playerData.name === '系統' || !playerData.id) {
+                if (window._npcGiftPending && messageText.includes('你已成功獲得一隻新的寵物')) {
+                    window._npcGiftPending = null;
+                    return;
+                }
+                if (window._npcGiftPending && messageText.includes('無法獲得寵物')) {
+                    window._npcGiftPending = null;
+                    return;
+                }
+                addChatMessage(playerData, messageText);
+                return;
+            }
+            applyChatBubble(playerData, messageText);
+            if (playerData.id !== myId) addChatMessage(playerData, messageText);
+        });
+        connectToServer();
+        if (typeof network.bindTradeHandlers === 'function') {
+            network.bindTradeHandlers({
+                onOpen: (data) => window.ActionSystem?.onTradeOpen?.(data),
+                onState: (data) => window.ActionSystem?.onTradeState?.(data),
+                onComplete: (data) => window.ActionSystem?.onTradeComplete?.(data),
+                onCancel: (data) => window.ActionSystem?.onTradeCancel?.(data),
+                onError: (data) => window.ActionSystem?.onTradeError?.(data),
+            });
+        }
+        document.getElementById('st').innerText = "Connecting...";
+        if (bgm) bgm.volume = 0.5;
         requestAnimationFrame(gameLoop);
-
-    } catch (error) {
-        console.error("Game initialization failed:", error);
-        document.getElementById('st').innerText = "Offline Mode";
-        requestAnimationFrame(gameLoop);
-    }
+    } catch (error) { console.error("Game init failed:", error); document.getElementById('st').innerText = "Offline"; requestAnimationFrame(gameLoop); }
 }
 
 function initPlayerCounter() {
     const playerCounter = document.getElementById('player-counter');
     const playerListPopup = document.getElementById('player-list-popup');
-    const playerInfo = document.getElementById('player-info');
-
-    if (playerCounter && playerListPopup && playerInfo) {
-        playerCounter.addEventListener('click', (event) => {
-            event.stopPropagation();
-            playerListPopup.classList.toggle('visible');
-        });
-        window.addEventListener('click', (event) => {
-            if (!playerInfo.contains(event.target)) {
-                playerListPopup.classList.remove('visible');
-            }
-        });
+    if (playerCounter && playerListPopup) {
+        playerCounter.addEventListener('click', (e) => { e.stopPropagation(); playerListPopup.classList.toggle('visible'); });
+        window.addEventListener('click', () => playerListPopup.classList.remove('visible'));
     }
 }
 
 function updatePlayerListDOM() {
-    const playerList = document.getElementById('player-list');
-    const playerCounter = document.getElementById('player-counter');
+    const playerList = document.getElementById('player-list'), playerCounter = document.getElementById('player-counter');
     if (!playerList || !playerCounter) return;
-
-    const players = allPlayers;
-    const playerCount = Object.keys(players).length;
+    const playerCount = Object.keys(allPlayers).length;
     playerCounter.textContent = `線上玩家: (${playerCount})`;
-
-    playerList.innerHTML = ''; 
-    if (playerCount === 0) {
-        const li = document.createElement('li');
-        li.textContent = '只有你一個人';
-        playerList.appendChild(li);
-    } else {
-        for (const id in players) {
-            if (players[id] && players[id].name) {
-                const li = document.createElement('li');
-                li.textContent = players[id].name + (id === myId ? ' (You)' : '');
-                playerList.appendChild(li);
-            }
-        }
-    }
+    playerList.innerHTML = '';
+    if (playerCount === 0) { playerList.innerHTML = '<li>只有你一個人</li>'; } 
+    else { for (const id in allPlayers) { if (allPlayers[id]?.name) playerList.innerHTML += `<li>${allPlayers[id].name}${id === myId ? ' (You)' : ''}</li>`; } }
 }
 
+let wasBattling = false;
 function gameLoop(timestamp) {
     if (window.isBattling) {
-    } else {
+        wasBattling = true;
+        requestAnimationFrame(gameLoop);
+        return;
+    }
+
+    if (wasBattling) {
+        wasBattling = false;
+        const battleCanvas = document.getElementById('battleCanvas');
+        if (battleCanvas) battleCanvas.style.display = 'none';
+
+        if (window.currentMapConfig.mapId === 'map004') {
+            const map004Renderer = mapConfigs['map004']?.three?.renderer;
+            if (map004Renderer?.domElement) map004Renderer.domElement.style.display = 'block';
+        } else {
+            const gCanvas = document.getElementById('gCanvas');
+            if (gCanvas) gCanvas.style.display = 'block';
+        }
+        
+        if(typeof window.restoreMapBGM === 'function') window.restoreMapBGM();
+        if (typeof window.resetMap004SafeSteps === 'function') window.resetMap004SafeSteps();
+    }
+
+    window.joyStickInputActive = joyInput.isTouching; window.joyInputX = joyInput.x; window.joyInputY = joyInput.y;
+
+    // 👑 最終撥亂反正：請返「數據總管」返嚟，各司其職！
+    if (window.currentMapConfig?.mapId !== 'map004') {
+        // 2D 地圖：由主循環全權負責
         updatePlayerMovement(timestamp);
         interpolatePlayerPosition(timestamp);
-        renderLoop();
+        updatePartyFollow(timestamp);
+        updateRemotePlayers(timestamp);
+        renderLoop(timestamp);
+    } else {
+        // 3D 地圖：主循環負責數據處理，渲染交俾 3D 引擎
+        updatePartyFollow(timestamp);
+        updateRemotePlayers(timestamp);
     }
-    
+
     requestAnimationFrame(gameLoop);
 }
 
-function unlockAudio() {
-    if (bgm && bgm.paused) {
-        bgm.play().catch(e => {});
-        window.removeEventListener('click', unlockAudio);
-        window.removeEventListener('touchstart', unlockAudio);
-        window.removeEventListener('keydown', unlockAudio);
-    }
-}
+function unlockAudio() { if (bgm?.paused) { bgm.play().catch(e => {}); window.removeEventListener('click', unlockAudio); } }
 window.addEventListener('click', unlockAudio);
-window.addEventListener('touchstart', unlockAudio);
-window.addEventListener('keydown', unlockAudio);
 
-window.updateMyPlayerPet = (petInfo) => {
-    if (player) {
-        player.active_pet = petInfo;
-        console.log("🎨 [Bridge] 遊戲核心已收到寵物更新指令", player.active_pet);
-        
-        if (typeof forceFrame === 'function') {
-            forceFrame();
-            console.log("🎨 [Bridge] 已強制渲染引擎更新畫面");
-        }
-
-        sendPlayerState(player);
-        console.log("📡 [Bridge] 已廣播狀態至伺服器");
-
-    } else {
-        console.error("[Bridge] 找不到核心 player 物件");
-    }
-};
+window.updateMyPlayerPet = (petInfo) => { if (player) { player.active_pet = petInfo; sendPlayerState(player); } };
 
 initGame();

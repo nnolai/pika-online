@@ -1,14 +1,66 @@
 
-// chat.js v13: 功能恢復！將被意外移除的 `book` 指令加回來
+// chat.js — 聊天視窗 + 頭頂對話泡泡
 
 import { myId, allPlayers, sendChat } from './network.js';
+import { player } from './player.js';
 import { startBattle } from './game.js';
 
 const chatBox = document.getElementById('chat-area');
 const chatInput = document.getElementById('chat-msg');
 const sendButton = document.getElementById('chat-btn');
 
+const BUBBLE_MS = 4000;
+const MAX_MSG_LEN = 30;
+
+function resetPageScroll() {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+}
+
+function initIosViewportFix() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    let lastHeight = vv.height;
+    const onViewportChange = () => {
+        const offsetY = vv.offsetTop || 0;
+        if (offsetY > 0) {
+            document.body.style.transform = `translateY(-${offsetY}px)`;
+        } else {
+            document.body.style.transform = '';
+            resetPageScroll();
+        }
+        if (vv.height > lastHeight) {
+            resetPageScroll();
+        }
+        lastHeight = vv.height;
+    };
+
+    vv.addEventListener('resize', onViewportChange);
+    vv.addEventListener('scroll', onViewportChange);
+}
+
+export function applyChatBubble(playerData, text) {
+    if (!text) return;
+    const bubble = {
+        msg: text.slice(0, MAX_MSG_LEN),
+        msgTime: Date.now()
+    };
+
+    if (!playerData || !playerData.id || playerData.id === myId) {
+        Object.assign(player, bubble);
+        return;
+    }
+
+    if (allPlayers[playerData.id]) {
+        Object.assign(allPlayers[playerData.id], bubble);
+    }
+}
+
 export function initChat() {
+    initIosViewportFix();
+
     if (sendButton) {
         sendButton.addEventListener('click', sendMessage);
     }
@@ -18,50 +70,66 @@ export function initChat() {
                 sendMessage();
             }
         });
+        chatInput.addEventListener('focus', () => {
+            setTimeout(resetPageScroll, 100);
+        });
+        chatInput.addEventListener('blur', () => {
+            document.body.style.transform = '';
+            setTimeout(resetPageScroll, 100);
+            setTimeout(resetPageScroll, 300);
+        });
     }
 }
 
 function sendMessage() {
     if (chatInput && chatInput.value) {
         const messageText = chatInput.value.trim();
-        
-        // 🚀【v13 核心修正】恢復 `book` GM 指令
+        if (!messageText) return;
+
         if (messageText.toLowerCase() === 'book') {
+            if (window.isInTrade) {
+                alert('交易中無法開啟手冊');
+                chatInput.value = '';
+                return;
+            }
             if (window.BookSystem && typeof window.BookSystem.open === 'function') {
-                console.log("GM 指令：打開冒險手冊！");
                 window.BookSystem.open();
-            } else {
-                console.error("BookSystem尚未準備好，無法開啟。");
             }
             chatInput.value = '';
-            return; // 指令執行完畢
+            return;
         }
 
-        // 保留 `fight` GM 指令
+        if (messageText.toLowerCase() === 'action') {
+            if (window.ActionSystem && typeof window.ActionSystem.open === 'function') {
+                window.ActionSystem.open();
+            }
+            chatInput.value = '';
+            return;
+        }
+
         if (messageText.toLowerCase() === 'fight') {
-            console.log("GM 指令：強制進入戰鬥！");
             const debugTierInfo = {
-                rate: 1.0, 
+                rate: 1.0,
                 monsters: ['monster_002', 'monster_019'],
-                quantity: [1, 3], 
+                quantity: [1, 3],
                 level: 1
             };
             startBattle(debugTierInfo);
             chatInput.value = '';
-            return; 
+            return;
         }
 
-        // 正常發送聊天訊息
         sendChat(messageText);
-
-        const playerData = allPlayers[myId] || { name: window.myId || 'You', skin: 0 };
-        addChatMessage(playerData, messageText, true);
+        applyChatBubble({ id: myId }, messageText);
+        addChatMessage(player, messageText, true);
 
         chatInput.value = '';
+        chatInput.blur();
+        resetPageScroll();
     }
 }
 
-export function addChatMessage(player, message, isMe = false) {
+export function addChatMessage(playerData, message, isMe = false) {
     if (!chatBox) return;
 
     const messageElement = document.createElement('div');
@@ -72,8 +140,9 @@ export function addChatMessage(player, message, isMe = false) {
 
     const playerName = document.createElement('span');
     playerName.className = 'chat-player-name';
-    playerName.textContent = (player ? player.name : 'System') + ':'; 
-    playerName.style.color = isMe ? '#00A0E8' : '#E8A000'; 
+    const displayName = playerData?.name || playerData?.char_name || 'System';
+    playerName.textContent = displayName + ':';
+    playerName.style.color = isMe ? '#00A0E8' : '#E8A000';
 
     const messageContent = document.createElement('span');
     messageContent.className = 'chat-message-content';
@@ -81,7 +150,16 @@ export function addChatMessage(player, message, isMe = false) {
 
     messageElement.appendChild(playerName);
     messageElement.appendChild(messageContent);
-    
+
     chatBox.appendChild(messageElement);
-    chatBox.scrollTop = chatBox.scrollHeight; 
+    chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+export function addSystemChatMessage(message) {
+    if (!chatBox) return;
+    const messageElement = document.createElement('div');
+    messageElement.classList.add('chat-message', 'system');
+    messageElement.textContent = '系統：' + message;
+    chatBox.appendChild(messageElement);
+    chatBox.scrollTop = chatBox.scrollHeight;
 }

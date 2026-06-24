@@ -51,8 +51,13 @@ function drawItem(ctx, itemID, canvasX, canvasY) {
     if (sprite.sheet.complete) {
         ctx.drawImage(
             sprite.sheet,
-            sprite.sx, sprite.sy, sprite.sw, sprite.sh, // 裁切位置
-            canvasX, canvasY, sprite.sw, sprite.sh       // 畫喺 Canvas 邊度
+            sprite.sx, sprite.sy, sprite.sw, sprite.sh,
+            canvasX, canvasY, sprite.sw, sprite.sh
         );
     }
+}
+
+if (typeof window !== 'undefined') {
+    window.getItemSpriteInfo = getItemSpriteInfo;
+    window.drawItem = drawItem;
 }

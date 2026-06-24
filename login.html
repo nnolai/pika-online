@@ -2,24 +2,40 @@
 <html lang="zh-Hant">
 <head>
     <meta charset="UTF-8">
-    <title>魔拉大冒險 - 勇者入口</title>
+    <title>摩拉大冒險 - 勇者大廳</title>
     <style>
         :root {
             --parchment-alpha: rgba(230, 213, 184, 0.6); 
+            --parchment-solid: #e6d5b8; 
+            --parchment-dark: #ccb793; 
             --leather-brown: #8b5a2b;
             --deep-wood: #442200;
+            --rainbow-gradient: linear-gradient(45deg, #ff0055, #00ffcc, #9900ff, #ffcc00, #00ff55, #ff0055);
         }
 
         body {
-            background: #2c3e50 url('map003.png') no-repeat center center fixed; 
+            background: #2c3e50 url('map007.webp') no-repeat center center fixed; 
             background-size: cover;
             display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0;
             font-family: "Microsoft JhengHei", sans-serif;
+            overflow: hidden;
+            position: relative;
         }
 
+        /* 👑 畫布全螢幕化：班迷你小勇者散步跑跳嘅大舞台 */
+        #gameCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        /* 👑 登入個框框（美子大修正：全面解鎖尺寸！回復主人最愛嘅寬敞版 💖） */
         .login-card {
             background: var(--parchment-alpha); 
-            border: 5px solid var(--leather-brown);
             padding: 40px 30px; 
             border-radius: 15px;
             width: 350px; 
@@ -28,27 +44,168 @@
             position: relative;
             backdrop-filter: blur(6px); 
             -webkit-backdrop-filter: blur(6px);
+            z-index: 2;
+            
+            /* 穩重的皮革老舊邊框 */
+            border: 5px solid var(--leather-brown);
+
+            /* 👑 拿走死板的高度限制，讓它根據內文自然伸展，絕對不縮小框框！ */
+            box-sizing: content-box; 
+
+            /* 招牌落地卡片震撼餘震動畫 */
+            animation: cardShake 0.3s ease-in-out forwards;
+            animation-delay: 1.2s; 
         }
 
-        .login-card::before, .login-card::after {
+        /* 👑 核心黑魔法：利用偽元素特製一個「100% 貼緊外壁」嘅軌道，波波依附在上面移動，尺寸不干擾本體！ ⚡ */
+        .login-card::before {
+            content: '';
+            position: absolute;
+            /* 👑 往外延伸 5px 剛好踩在皮革邊框嘅正中央，長度寬度自動 100% 縮放 */
+            inset: -5px; 
+            border-radius: 15px;
+            pointer-events: none;
+            z-index: 3;
+
+            /* 👑 變成一粒精緻嘅立體圓形小火花點 */
+            width: 16px;
+            height: 16px;
+            background: #ffffff; /* 核心白熱化 */
+            
+            /* 👑 調校發光點繞著這條自適應軌道（rect(0 100% 100% 0)）走動，百分之百對齊！ */
+            offset-path: rect(0 100% 100% 0 round 15px);
+            
+            /* 啟動藥引軌道動畫：4秒環繞一圈，無限循環 */
+            animation: fuseSparkMove 4s linear infinite;
+            
+            /* 炫耀的黃金火藥發光外暈 */
+            box-shadow: 0 0 10px #ffffff, 0 0 20px #ffca36, 0 0 30px #ff4500;
+        }
+
+        /* 火花沿著邊框移動的動畫軌道距離 */
+        @keyframes fuseSparkMove {
+            0% { offset-distance: 0%; }
+            100% { offset-distance: 100%; }
+        }
+
+        /* 裝飾用小鉚釘 */
+        .login-card::after {
             content: ''; position: absolute; width: 12px; height: 12px;
-            background: #555; border-radius: 50%; box-shadow: inset -2px -2px 2px #000;
+            background: #555; border-radius: 50%;
+            top: 10px; left: 10px;
+            /* 鉚釘投影精準對齊邊緣 💖 */
+            box-shadow: inset -2px -2px 2px #000, 386px 0px 0px #555, inset 384px -2px 2px #000;
+            z-index: 4;
         }
-        .login-card::before { top: 10px; left: 10px; }
-        .login-card::after { top: 10px; right: 10px; }
 
-        h2 { color: var(--leather-brown); text-shadow: 1px 1px #fff; margin-bottom: 30px; letter-spacing: 5px; font-size: 28px; }
+        h2 { 
+            color: var(--leather-brown); 
+            text-shadow: 1px 1px #fff; 
+            margin-top: 10px;
+            margin-bottom: 30px; 
+            letter-spacing: 5px; 
+            font-size: 28px; 
+        }
 
-        .input-group { margin-bottom: 15px; text-align: left; width: 90%; margin-left: auto; margin-right: auto; }
+        /* 👑 雙層羊皮紙大招牌（維持隨機漸變流光效果） */
+        .mola-sign {
+            position: absolute;
+            top: -500px; 
+            left: 50%;
+            transform: translateX(-50%);
+            width: 320px; 
+            height: 55px;  
+            background: var(--parchment-solid); 
+            border: 2px solid var(--leather-brown); 
+            border-radius: 6px;
+            z-index: 10; 
+            box-shadow: 0 4px 8px rgba(68, 34, 0, 0.3); 
+            
+            color: var(--leather-brown);
+            font-size: 26px;
+            font-weight: bold;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            letter-spacing: 5px;
+            text-shadow: 1px 1px 0px rgba(255,255,255,0.8);
+            box-sizing: border-box;
+
+            animation: signDropIn 1.2s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            animation-delay: 0.5s;
+        }
+
+        /* 第二層羊皮紙 */
+        .mola-sign::after {
+            content: '';
+            position: absolute;
+            inset: -8px; 
+            background: var(--parchment-dark); 
+            border: 2px solid var(--deep-wood);
+            border-radius: 10px;
+            z-index: -1; 
+            box-shadow: inset 0 0 10px rgba(68, 34, 0, 0.5), 0 8px 20px rgba(0,0,0,0.4);
+        }
+
+        /* 招牌底層：隨機漸變流光 */
+        .mola-sign::before {
+            content: '';
+            position: absolute;
+            inset: -13px; 
+            border-radius: 14px;
+            background: var(--rainbow-gradient);
+            background-size: 600% 600%;
+            z-index: -2; 
+            animation: rainbowFlow 6s linear infinite, glowPulse 2s ease-in-out infinite alternate;
+        }
+
+        @keyframes rainbowFlow {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        @keyframes glowPulse {
+            0% { filter: drop-shadow(0 0 2px rgba(0,255,200,0.4)) brightness(0.9); }
+            100% { filter: drop-shadow(0 0 14px rgba(255,0,85,0.9)) brightness(1.2); }
+        }
+
+        @keyframes cardShake {
+            0% { transform: translate(0, 0); }
+            10% { transform: translate(-4px, 3px) rotate(-1deg); }
+            30% { transform: translate(4px, -2px) rotate(1deg); }
+            50% { transform: translate(-3px, -1px) rotate(0deg); }
+            70% { transform: translate(3px, 2px) rotate(-1deg); }
+            90% { transform: translate(-1px, -1px) rotate(0deg); }
+            100% { transform: translate(0, 0); }
+        }
+
+        @keyframes signDropIn {
+            0% { top: -500px; transform: translateX(-50%) rotate(-12deg); }
+            70% { top: 46px; transform: translateX(-50%) rotate(2deg); }
+            85% { top: 40px; transform: translateX(-50%) rotate(-1deg); }
+            100% { top: 42px; transform: translateX(-50%) rotate(0deg); }
+        }
+
+        .input-group { margin-bottom: 15px; text-align: left; width: 90%; margin-left: auto; margin-right: auto; position: relative; z-index: 3; }
         label { display: block; color: var(--leather-brown); font-weight: bold; margin-bottom: 5px; font-size: 14px; }
 
         input[type="text"], input[type="password"] {
             width: 100%; padding: 12px; 
             border-radius: 5px; border: 2px inset var(--leather-brown);
             font-size: 16px; color: var(--deep-wood);
-            background: rgba(255, 255, 255, 0.3); 
+            background: rgba(255, 255, 255, 0.4); 
             box-sizing: border-box;
             outline: none;
+            transition: border-color 0.3s, background-color 0.3s;
+        }
+
+        input[type="text"]:focus, input[type="password"]:focus {
+            border-color: transparent;
+            background: linear-gradient(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.85)) padding-box, 
+                        var(--rainbow-gradient) border-box;
+            background-size: 100% 100%, 400% 100%;
+            animation: rainbowFlow 4s linear infinite;
         }
 
         .remember-me {
@@ -63,18 +220,29 @@
             color: white; font-weight: bold; padding: 15px;
             border: none; border-radius: 8px;
             cursor: pointer; font-size: 20px; margin-top: 10px; 
-            box-shadow: 0 5px 0 #5d3c1d; transition: 0.1s;
+            box-shadow: 0 5px 0 #5d3c1d; 
+            transition: 0.2s;
+            position: relative;
+            z-index: 3;
         }
-        .btn-login:hover { filter: brightness(1.1); }
+        .btn-login:hover { 
+            filter: brightness(1.1); 
+            box-shadow: 0 5px 0 #5d3c1d, 0 0 15px rgba(255, 0, 0, 0.5), 0 0 25px rgba(0, 255, 0, 0.3);
+        }
         .btn-login:active { transform: translateY(3px); box-shadow: 0 2px 0 #5d3c1d; }
 
         #error-msg { color: #d9534f; margin-top: 15px; font-weight: bold; min-height: 20px; font-size: 14px; }
+        .debug-panel { display: none; }
     </style>
 </head>
 <body>
 
+<canvas id="gameCanvas"></canvas>
+
 <div class="login-card">
-    <h2>魔 拉 大 冒 險</h2>
+    <h2>異 世 界 轉 生</h2>
+    <div class="mola-sign">摩 拉 大 冒 險</div>
+
     <div class="input-group">
         <label>冒險者帳號 (Username)</label>
         <input type="text" id="user" placeholder="請輸入帳號...">
@@ -89,6 +257,14 @@
     <button class="btn-login" onclick="doLogin()">開 始 冒 險</button>
     <div id="error-msg"></div>
 </div>
+
+<div class="debug-panel">
+    <span id="model-name"></span>
+    <span id="status-debug"></span>
+    <span id="dir-debug"></span>
+</div>
+
+<script src="character/control.js"></script>
 
 <script>
     window.onload = () => {
@@ -111,7 +287,14 @@
         }
 
         try {
-            const res = await fetch('http://localhost:3001/login', {
+            if (typeof characterList !== 'undefined') {
+                characterList.forEach(char => {
+                    char.isMoving = true;
+                    char.speed = 6; 
+                });
+            }
+
+            const res = await fetch('https://molai.mycloudnas.com:3001/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ user, pass })
@@ -124,11 +307,14 @@
                 } else {
                     localStorage.removeItem('remembered_user');
                 }
-                // 將 game_user_data 存到 localStorage
                 localStorage.setItem('game_user_data', JSON.stringify(data.userData));
-                window.location.href = "index_2.html";
+                
+                setTimeout(() => {
+                    window.location.href = "index_2.html";
+                }, 800);
             } else {
                 errMsg.innerText = data.message;
+                window.location.reload(); 
             }
         } catch (e) {
             errMsg.innerText = "伺服器未啟動！請檢查 Node.js (3001)";

@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>魔力寶貝經典 - 15招重製版 (Bug Fixed)</title>
+    <style>
+        body { margin: 0; background: #010103; color: #fff; font-family: monospace; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
+        canvas { border: 2px solid #2d4ea0; background: #04040f; box-shadow: 0 0 40px rgba(0, 100, 255, 0.25); border-radius: 4px; }
+        .ui-panel { margin-top: 10px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; max-width: 850px; background: rgba(15, 25, 55, 0.85); padding: 10px; border-radius: 8px; border: 1px solid #2d5aa0; }
+        button { background: #101835; color: #bfe0ff; border: 1px solid #4d70c0; padding: 6px 10px; cursor: pointer; font-weight: bold; border-radius: 4px; transition: all 0.2s; font-size: 11px; text-align: center; text-shadow: 0 0 3px rgba(190,220,255,0.5); }
+        button:hover { transform: translateY(-1px); background: #1b2a54; box-shadow: 0 0 10px rgba(0,150,255,0.4); }
+        .c-magic { border-color: #ffaa00; color: #ffddaa; text-shadow: 0 0 5px #ffaa00; }
+        .c-phys { border-color: #00ffff; color: #e0ffff; text-shadow: 0 0 5px #00ffff; }
+        .c-heal { border-color: #00ff7f; color: #a3ffa3; text-shadow: 0 0 5px #00ff7f; }
+        .c-debuff { border-color: #ff00ff; color: #ffb6c1; text-shadow: 0 0 5px #ff00ff; }
+    </style>
+</head>
+<body>
+
+    <h3 style="margin-bottom: 5px; text-shadow: 0 0 12px rgba(0,150,255,0.6); letter-spacing: 1px;">Crossgate Rework 15 Skills (Fixed)</h3>
+    <p style="color: #97b7bd; font-size: 12px; margin-top: 0; margin-bottom: 10px;">修復黑屏問題：四層頂級漸變色階與經典軌跡重構</p>
+
+    <canvas id="battleCanvas" width="800" height="440"></canvas>
+
+    <div class="ui-panel">
+        <button class="c-magic" onclick="castSkill('fire')">超強火焰魔法</button>
+        <button class="c-magic" onclick="castSkill('ice')">超強冰凍魔法</button>
+        <button class="c-magic" onclick="castSkill('earth')">超強隕石魔法</button>
+        <button class="c-magic" onclick="castSkill('wind')">超強風刃魔法</button>
+        <button class="c-magic" onclick="castSkill('drain')">吸血魔法</button>
+        
+        <button class="c-phys" onclick="castSkill('strike')">乾坤一擲</button>
+        <button class="c-phys" onclick="castSkill('arrow')">亂射</button>
+        <button class="c-phys" onclick="castSkill('force')">氣功彈</button>
+        <button class="c-phys" onclick="castSkill('combo')">連擊</button>
+        <button class="c-phys" onclick="castSkill('諸刃')">諸刃</button>
+
+        <button class="c-heal" onclick="castSkill('heal')">超強補血魔法</button>
+        <button class="c-heal" onclick="castSkill('revive')">氣絕回復</button>
+        <button class="c-heal" onclick="castSkill('clean')">潔淨魔法</button>
+
+        <button class="c-debuff" onclick="castSkill('chaos')">超強混亂魔法</button>
+        <button class="c-debuff" onclick="castSkill('curse')">超強遺忘魔法</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('battleCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let shakeTime = 0, shakeIntensity = 0;
+        let activeEffects = [];
+
+        const player = { x: 600, y: 320 };
+        const enemy = { x: 200, y: 160 };
+
+        function setShake(time, intensity) { shakeTime = time; shakeIntensity = intensity; }
+
+        // 四層漸變光暈粒子
+        class ReworkGlowParticle {
+            constructor(x, y, vx, vy, colors, maxSize, maxLife, drag = 0.95, gravity = 0) {
+                this.x = x; this.y = y; this.vx = vx; this.vy = vy; this.colors = colors;
+                this.maxSize = maxSize; this.size = maxSize; this.maxLife = maxLife; this.life = maxLife;
+                this.drag = drag; this.gravity = gravity;
+            }
+            update() {
+                this.vy += this.gravity; this.vx *= this.drag; this.vy *= this.drag;
+                this.x += this.vx; this.y += this.vy; this.life--;
+                this.size = this.maxSize * (this.life / this.maxLife);
+            }
+            draw() {
+                let alpha = this.life / this.maxLife; if (this.size <= 0) return;
+                let gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size);
+                gradient.addColorStop(0, this.colors.c1.replace('ALPHA', alpha));
+                gradient.addColorStop(0.25, this.colors.c2.replace('ALPHA', alpha * 0.9));
+                gradient.addColorStop(0.6, this.colors.c3.replace('ALPHA', alpha * 0.45));
+                gradient.addColorStop(1, this.colors.c4.replace('ALPHA', 0));
+                ctx.fillStyle = gradient; ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2); ctx.fill();
+            }
+        }
+
+        class ReworkSkillEngine {
+            constructor(type, src, dst) {
+                this.type = type; this.src = src; this.dst = dst; this.timer = 0;
+                this.particles = []; this.isDead = false; this.subData = [];
+                
+                // 部分技能初始化特殊變數
+                if (type === 'earth') { this.mx = dst.x + 170; this.my = -70; this.state = 'drop'; }
+                if (type === 'strike') { this.bx = src.x; this.by = src.y - 20; this.state = 'charge'; }
+                if (type === 'force') { this.fx = src.x; this.fy = src.y - 20; this.state = 'charge'; }
+            }
+            update() {
+                this.timer++;
+                let tc = this.dst;
+
+                switch(this.type) {
+                    case 'fire':
+                        if (this.timer < 35) {
+                            let colors = {c1:'#fff', c2:'rgba(255,200,0,ALPHA)', c3:'rgba(255,40,0,ALPHA)', c4:'rgba(40,10,5,0)'};
+                            for(let i=0;i<2;i++) this.particles.push(new ReworkGlowParticle(tc.x+(Math.random()-0.5)*70, tc.y+15, (Math.random()-0.5)*4, -Math.random()*7-3, colors, Math.random()*35+20, 25, 0.95, -0.18));
+                            if(this.timer%5===0) setShake(3,5);
+                        }
+                        break;
+
+                    case 'ice':
+                        if (this.timer < 28) {
+                            let angle = this.timer*0.45; let px = tc.x + Math.cos(angle)*(60-this.timer*1.5); let py = tc.y + 15 + Math.sin(angle)*(24-this.timer*0.5);
+                            let colors = {c1:'#fff', c2:'rgba(0,230,255,ALPHA)', c3:'rgba(0,80,255,ALPHA)', c4:'rgba(0,0,50,0)'};
+                            this.particles.push(new ReworkGlowParticle(px, py, (Math.random()-0.5)*2, -4, colors, 25, 22, 0.96));
+                        }
+                        if (this.timer === 28) {
+                            setShake(18, 9);
+                            let colors = {c1:'#fff', c2:'rgba(160,240,255,ALPHA)', c3:'rgba(30,100,255,ALPHA)', c4:'rgba(0,0,80,0)'};
+                            for(let i=0; i<45; i++) { let a = Math.random()*Math.PI*2, s = Math.random()*8+3; this.particles.push(new ReworkGlowParticle(tc.x, tc.y-10, Math.cos(a)*s, Math.sin(a)*s, colors, Math.random()*28+16, 32)); }
+                        }
+                        break;
+
+                    case 'earth':
+                        if (this.state === 'drop') {
+                            this.mx -= 12; this.my += 17;
+                            let colors = {c1:'#fff', c2:'rgba(255,180,0,ALPHA)', c3:'rgba(160,80,10,ALPHA)', c4:'rgba(40,15,0,0)'};
+                            this.particles.push(new ReworkGlowParticle(this.mx, this.my, (Math.random()-0.5)*4, (Math.random()-0.5)*4, colors, 45, 16));
+                            if (this.my >= tc.y - 10) { this.state = 'explode'; }
+                        }
+                        if (this.state === 'explode' && this.timer <= 18) {
+                            setShake(24, 14);
+                            let colors = {c1:'#fff', c2:'rgba(255,215,0,ALPHA)', c3:'rgba(120,60,5,ALPHA)', c4:'rgba(0,0,0,0)'};
+                            for(let i=0; i<50; i++) { let a = Math.random()*Math.PI*2, s = Math.random()*9+3; this.particles.push(new ReworkGlowParticle(tc.x, tc.y-10, Math.cos(a)*s, Math.sin(a)*s-2, colors, Math.random()*32+18, 38, 0.95, 0.22)); }
+                            this.state = 'done';
+                        }
+                        break;
+
+                    case 'wind':
+                        if (this.timer < 32) {
+                            let a = Math.random()*Math.PI*2;
+                            let colors = {c1:'#fff', c2:'rgba(180,255,50,ALPHA)', c3:'rgba(0,180,60,ALPHA)', c4:'rgba(0,40,20,0)'};
+                            this.particles.push(new ReworkGlowParticle(tc.x+Math.cos(a)*50, tc.y-10+Math.sin(a)*30, -Math.sin(a)*7, Math.cos(a)*5, colors, 24, 20, 0.96));
+                            if(this.timer%6===0) setShake(2,5);
+                        }
+                        break;
+
+                    case 'drain':
+                        if (this.timer < 25) {
+                            let a = Math.random()*Math.PI*2; let colors = {c1:'#fff', c2:'rgba(255,0,150,ALPHA)', c3:'rgba(200,0,30,ALPHA)', c4:'rgba(20,0,10,0)'};
+                            let px = tc.x+Math.cos(a)*40, py = tc.y-20+Math.sin(a)*40;
+                            this.particles.push(new ReworkGlowParticle(px, py, (tc.x-px)*0.12, (tc.y-20-py)*0.12, colors, 26, 15));
+                        }
+                        if (this.timer === 26) { for(let i=0;i<4;i++) this.subData.push({x:tc.x, y:tc.y-20}); }
+                        if (this.timer > 26 && this.timer < 48) {
+                            let colors = {c1:'#fff', c2:'rgba(255,0,100,ALPHA)', c3:'rgba(120,0,200,ALPHA)', c4:'rgba(0,0,0,0)'};
+                            this.subData.forEach(g => {
+                                g.x += (this.src.x - g.x)*0.16; g.y += (this.src.y-20 - g.y)*0.16;
+                                this.particles.push(new ReworkGlowParticle(g.x, g.y, 0,0, colors, 22, 14));
+                            });
+                        }
+                        break;
+
+                    case 'strike':
+                        if (this.state === 'charge') {
+                            let a = Math.random()*Math.PI*2; let colors = {c1:'#fff', c2:'rgba(0,255,255,ALPHA)', c3:'rgba(30,50,255,ALPHA)', c4:'rgba(70,0,150,0)'};
+                            this.particles.push(new ReworkGlowParticle(this.src.x+Math.cos(a)*50, this.src.y-20+Math.sin(a)*50, -Math.cos(a)*5, -Math.sin(a)*5, colors, 20, 14));
+                            if(this.timer >= 16) this.state = 'beam';
+                        } else if (this.state === 'beam') {
+                            this.bx += (tc.x - this.bx)*0.45; this.by += (tc.y-20 - this.by)*0.45;
+                            let colors = {c1:'#fff', c2:'rgba(100,200,255,ALPHA)', c3:'rgba(0,0,200,ALPHA)', c4:'rgba(0,0,40,0)'};
+                            this.particles.push(new ReworkGlowParticle(this.bx, this.by, 0, 0, colors, 32, 16));
+                            if(Math.abs(this.bx - tc.x) < 15) this.state = 'hit';
+                        } else if (this.state === 'hit') {
+                            setShake(18, 12);
+                            let colors = {c1:'#fff', c2:'rgba(200,255,255,ALPHA)', c3:'rgba(0,150,255,ALPHA)', c4:'rgba(0,0,0,0)'};
+                            for(let i=0;i<35;i++) { let a=Math.random()*Math.PI*2, s=Math.random()*11+3; this.particles.push(new ReworkGlowParticle(tc.x, tc.y-20, Math.cos(a)*s, Math.sin(a)*s, colors, Math.random()*28+16, 22)); }
+                            this.state = 'done';
+                        }
+                        break;
+
+                    case 'arrow':
+                        if (this.timer % 3 === 0 && this.timer < 24) { this.subData.push({x: this.src.x, y: this.src.y-20, tx: tc.x+(Math.random()-0.5)*60, ty: tc.y-20+(Math.random()-0.5)*50, d:false}); }
+                        this.subData.forEach(a => {
+                            let dx = a.tx - a.x, dy = a.ty - a.y, dist = Math.sqrt(dx*dx+dy*dy);
+                            let colors = {c1:'#fff', c2:'rgba(0,255,180,ALPHA)', c3:'rgba(0,120,200,ALPHA)', c4:'rgba(0,30,50,0)'};
+                            if(dist > 12) { a.x += (dx/dist)*24; a.y += (dy/dist)*24; this.particles.push(new ReworkGlowParticle(a.x, a.y, 0,0, colors, 18, 12)); }
+                            else if(!a.d) { a.d = true; setShake(3,3); for(let i=0;i<10;i++) this.particles.push(new ReworkGlowParticle(a.tx, a.ty, (Math.random()-0.5)*5, (Math.random()-0.5)*5, colors, 20, 15)); }
+                        });
+                        break;
+
+                    case 'force':
+                        if (this.state === 'charge') {
+                            let a = Math.random()*Math.PI*2; let colors = {c1:'#fff', c2:'rgba(255,215,0,ALPHA)', c3:'rgba(255,100,0,ALPHA)', c4:'rgba(100,20,0,0)'};
+                            this.particles.push(new ReworkGlowParticle(this.src.x+Math.cos(a)*40, this.src.y-20+Math.sin(a)*40, 0, 0, colors, 18, 12));
+                            if(this.timer >= 16) this.state = 'beam';
+                        } else if (this.state === 'beam') {
+                            this.fx += (tc.x - this.fx)*0.28; this.fy += (tc.y-20 - this.fy)*0.28;
+                            let colors = {c1:'#fff', c2:'rgba(255,180,0,ALPHA)', c3:'rgba(230,50,0,ALPHA)', c4:'rgba(0,0,0,0)'};
+                            this.particles.push(new ReworkGlowParticle(this.fx, this.fy, 0, 0, colors, 30, 16));
+                            if(Math.abs(this.fx - tc.x) < 20) this.state = 'hit';
+                        } else if (this.state === 'hit') {
+                            setShake(12,7);
+                            let colors = {c1:'#fff', c2:'rgba(255,230,50,ALPHA)', c3:'rgba(255,69,0,ALPHA)', c4:'rgba(0,0,0,0)'};
+                            for(let i=0;i<35;i++) { let a=Math.random()*Math.PI*2, s=Math.random()*7+3; this.particles.push(new ReworkGlowParticle(tc.x, tc.y-20, Math.cos(a)*s, Math.sin(a)*s, colors, Math.random()*26+16, 22)); }
+                            this.state = 'done';
+                        }
+                        break;
+
+                    case 'combo':
+                        if (this.timer === 5 || this.timer === 13 || this.timer === 21) {
+                            setShake(5, 6);
+                            let colors = {c1:'#fff', c2:'rgba(255,0,127,ALPHA)', c3:'rgba(130,0,255,ALPHA)', c4:'rgba(0,0,40,0)'};
+                            for(let i=0; i<18; i++) this.particles.push(new ReworkGlowParticle(tc.x+(Math.random()-0.5)*20, tc.y-20+(Math.random()-0.5)*20, (Math.random()-0.5)*9, (Math.random()-0.5)*9, colors, 22, 16));
+                        }
+                        break;
+
+                    case '諸刃':
+                        if (this.timer === 10) {
+                            setShake(14, 10);
+                            let colors = {c1:'#fff', c2:'rgba(255,0,0,ALPHA)', c3:'rgba(100,0,150,ALPHA)', c4:'rgba(15,0,30,ALPHA)'};
+                            for(let i=0;i<30;i++) this.particles.push(new ReworkGlowParticle(tc.x, tc.y-20, (Math.random()-0.5)*14, (Math.random()-0.5)*3, colors, 32, 22, 0.93));
+                            for(let i=0;i<30;i++) this.particles.push(new ReworkGlowParticle(tc.x, tc.y-20, (Math.random()-0.5)*3, (Math.random()-0.5)*14, colors, 32, 22, 0.93));
+                        }
+                        break;
+
+                    case 'heal':
+                        if (this.timer < 36) {
+                            let colors = {c1:'#fff', c2:'rgba(0,255,127,ALPHA)', c3:'rgba(0,255,200,ALPHA)', c4:'rgba(0,50,50,0)'};
+                            if(this.timer%2===0) this.particles.push(new ReworkGlowParticle(this.src.x+(Math.random()-0.5)*50, this.src.y+15, (Math.random()-0.5)*1.5, -Math.random()*4-4, colors, Math.random()*26+16, 32, 0.97, -0.06));
+                        }
+                        break;
+
+                    case 'revive':
+                        if (this.timer < 25) {
+                            let colors = {c1:'#fff', c2:'rgba(255,215,0,ALPHA)', c3:'rgba(255,140,0,ALPHA)', c4:'rgba(100,50,0,0)'};
+                            this.particles.push(new ReworkGlowParticle(this.src.x, this.src.y-65+this.timer*2.2, 0, 0, colors, 36, 16, 1));
+                            this.particles.push(new ReworkGlowParticle(this.src.x-30+this.timer*1.2, this.src.y-20, 0, 0, colors, 36, 16, 1));
+                        }
+                        break;
+
+                    case 'clean':
+                        if (this.timer < 32) {
+                            let a = (this.timer * 0.22);
+                            let colors = {c1:'#fff', c2:'rgba(0,255,220,ALPHA)', c3:'rgba(0,150,255,ALPHA)', c4:'rgba(0,30,100,0)'};
+                            this.particles.push(new ReworkGlowParticle(this.src.x+Math.cos(a)*35, this.src.y-20+Math.sin(a)*35, 0, -1.2, colors, 26, 22));
+                            this.particles.push(new ReworkGlowParticle(this.src.x-Math.cos(a)*35, this.src.y-20-Math.sin(a)*35, 0, -1.2, colors, 26, 22));
+                        }
+                        break;
+
+                    case 'chaos':
+                        if (this.timer < 38) {
+                            let ox = Math.sin(this.timer*0.32)*40;
+                            let colors = {c1:'#fff', c2:'rgba(255,0,150,ALPHA)', c3:'rgba(120,0,200,ALPHA)', c4:'rgba(20,0,40,0)'};
+                            this.particles.push(new ReworkGlowParticle(tc.x+ox, tc.y-45+(Math.random()-0.5)*12, (Math.random()-0.5)*1.5, -Math.random()*1.8, colors, Math.random()*22+16, 26));
+                        }
+                        break;
+
+                    case 'curse':
+                        if (this.timer < 38) {
+                            let a = Math.random()*Math.PI*2, d = Math.random()*45;
+                            let colors = {c1:'rgba(160,0,200,ALPHA)', c2:'rgba(30,20,120,ALPHA)', c3:'rgba(80,80,90,ALPHA)', c4:'rgba(0,0,0,0)'};
+                            this.particles.push(new ReworkGlowParticle(tc.x+Math.cos(a)*d, tc.y-35+Math.sin(a)*d, 0, 0.6, colors, Math.random()*36+20, 36));
+                        }
+                        break;
+                }
+
+                this.particles.forEach(p => p.update());
+                this.particles = this.particles.filter(p => p.life > 0);
+                if (this.timer > 85 && this.particles.length === 0) this.isDead = true;
+            }
+            draw() {
+                ctx.save(); ctx.filter = 'blur(2px)'; ctx.globalCompositeOperation = 'lighter';
+                this.particles.forEach(p => p.draw()); ctx.restore();
+            }
+        }
+
+        function castSkill(key) {
+            let src = player, dst = enemy;
+            if(['heal', 'revive', 'clean'].includes(key)) { src = player; dst = player; }
+            activeEffects.push(new ReworkSkillEngine(key, src, dst));
+        }
+
+        function drawScene() {
+            ctx.strokeStyle = '#101c3a'; ctx.lineWidth = 1;
+            for(let i=0; i<canvas.width; i+=40){ ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,canvas.height);ctx.stroke(); }
+            for(let j=0; j<canvas.height; j+=40){ ctx.beginPath();ctx.moveTo(0,j);ctx.lineTo(canvas.width,j);ctx.stroke(); }
+            ctx.fillStyle = '#182040'; ctx.fillRect(player.x-15, player.y-45, 30, 45);
+            ctx.strokeStyle = '#3b53a0'; ctx.strokeRect(player.x-15, player.y-45, 30, 45);
+            ctx.fillStyle = '#351820'; ctx.fillRect(enemy.x-15, enemy.y-45, 30, 45);
+            ctx.strokeStyle = '#a03b53'; ctx.strokeRect(enemy.x-15, enemy.y-45, 30, 45);
+        }
+
+        function mainLoop() {
+            activeEffects.forEach(e => e.update()); activeEffects = activeEffects.filter(e => !e.isDead);
+            if (shakeTime > 0) { shakeTime--; if (shakeTime === 0) shakeIntensity = 0; }
+            ctx.fillStyle = '#020207'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            if (shakeTime > 0) ctx.translate((Math.random()-0.5)*shakeIntensity, (Math.random()-0.5)*shakeIntensity);
+            drawScene(); activeEffects.forEach(e => e.draw()); ctx.restore();
+            requestAnimationFrame(mainLoop);
+        }
+        mainLoop();
+    </script>
+</body>

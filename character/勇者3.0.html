@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <title>魔力風 8方向角色移動 + 正面眨眼待機測試</title>
+    <style>
+        body { margin: 0; background-color: #1a1a1a; color: white; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
+        #gameCanvas { border: 3px solid #00eeff; background-color: #262626; border-radius: 8px; }
+        .controls-info { margin-top: 15px; padding: 15px; background: #333; border-radius: 5px; text-align: center; }
+        button { padding: 10px 20px; cursor: pointer; background: #00eeff; border: none; border-radius: 4px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <h1>拍檔 RPG 雙速動態動畫測試</h1>
+    <canvas id="gameCanvas" width="600" height="450"></canvas>
+
+    <div class="controls-info">
+        <button onclick="changeModel()">切換角色模型 (Model 1-10)</button><br><br>
+        <strong>目前移動模型：</strong> <span id="model-name">player_model01.webp</span><br>
+        <strong>狀態：</strong> <span id="status-debug">IDLE</span><br>
+        <strong>方向：</strong> <span id="dir-debug">DOWN</span>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- 1. 定義模型資源 ---
+        const modelNames = ['player_model01.webp', 'player_model02.webp', 'player_model03.webp', 'player_model04.webp', 'player_model05.webp', 'player_model06.webp','player_model07.webp','player_model08.webp','player_model09.webp','player_model10.webp'];
+        const idleNames = ['player_idle01.webp', 'player_idle02.webp', 'player_idle03.webp', 'player_idle04.webp', 'player_idle05.webp', 'player_idle06.webp', 'player_idle07.webp', 'player_idle08.webp', 'player_idle09.webp', 'player_idle10.webp'];
+        
+        let playerImages = []; 
+        let idleImages = [];   
+        let currentModelIndex = 0;
+
+        const player = {
+            x: 300, y: 225, speed: 3,
+            width: 128, height: 128,
+            currentFrame: 0, frameTimer: 0,
+            isMoving: false, currentDir: 'DOWN',
+            
+            // 行路圖 (player_model) 的 5 行矩陣對應
+            dirRowMap: {
+                'UP': { row: 0, flip: false }, 'DOWN_RIGHT': { row: 1, flip: false },
+                'DOWN_LEFT': { row: 1, flip: true }, 'DOWN': { row: 2, flip: false },
+                'UP_RIGHT': { row: 3, flip: false }, 'UP_LEFT': { row: 3, flip: true },
+                'RIGHT': { row: 4, flip: false }, 'LEFT': { row: 4, flip: true }
+            }
+        };
+
+        // --- 2. 資源載入 ---
+        async function loadAssets() {
+            const loadImage = (src) => new Promise((resolve) => {
+                const img = new Image();
+                img.src = src;
+                img.onload = () => resolve(img);
+                img.onerror = () => { console.error("無法載入圖片:", src); resolve(null); };
+            });
+
+            playerImages = await Promise.all(modelNames.map(src => loadImage(src)));
+            idleImages = await Promise.all(idleNames.map(src => loadImage(src)));
+
+            gameLoop();
+        }
+
+        function changeModel() {
+            currentModelIndex = (currentModelIndex + 1) % 10;
+            document.getElementById('model-name').innerText = modelNames[currentModelIndex];
+        }
+
+        // --- 3. 鍵盤監聽 ---
+        const keys = {};
+        window.addEventListener('keydown', e => { keys[e.code] = true; });
+        window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+        // --- 4. 邏輯更新 ---
+        function update() {
+            let dx = 0, dy = 0;
+            if (keys['ArrowUp'] || keys['KeyW']) dy -= 1;
+            if (keys['ArrowDown'] || keys['KeyS']) dy += 1;
+            if (keys['ArrowLeft'] || keys['KeyA']) dx -= 1;
+            if (keys['ArrowRight'] || keys['KeyD']) dx += 1;
+
+            // 備份上一次的狀態，用作狀態切換監測
+            const wasMoving = player.isMoving;
+            player.isMoving = (dx !== 0 || dy !== 0);
+
+            // ✨【超級優化】：如果狀態剛剛發生切換，立即重置計時器
+            // 避免跑步的快節奏殘留到待機動畫，或者待機的慢速卡到跑步起步
+            if (wasMoving !== player.isMoving) {
+                player.frameTimer = 0;
+                player.currentFrame = 0; // 狀態切換時由第 0 幀起跑，動作更乾淨
+            }
+
+            let currentFrameSpeed = 20; // 預設待機：每秒 3 幀（每 20 幀換一格）
+
+            if (player.isMoving) {
+                if (dx !== 0 && dy !== 0) { dx *= 0.7071; dy *= 0.7071; }
+                player.x += dx * player.speed;
+                player.y += dy * player.speed;
+
+                let dirStr = '';
+                if (dy < 0) dirStr += 'UP'; else if (dy > 0) dirStr += 'DOWN';
+                if (dx < 0) dirStr += (dirStr ? '_' : '') + 'LEFT'; else if (dx > 0) dirStr += (dirStr ? '_' : '') + 'RIGHT';
+                player.currentDir = dirStr;
+                
+                document.getElementById('status-debug').innerText = "MOVING";
+                
+                // ✨ 跑步速度：每秒 6 幀（每 10 幀換一格）
+                currentFrameSpeed = 10; 
+            } else {
+                document.getElementById('status-debug').innerText = "IDLE";
+                
+                // ✨ 待機速度：每秒 3 幀（每 20 幀換一格）
+                currentFrameSpeed = 20; 
+            }
+
+            // 🎬 整合動態雙速動畫計時器
+            player.frameTimer++;
+            if (player.frameTimer >= currentFrameSpeed) { 
+                player.currentFrame = (player.currentFrame + 1) % 6;
+                player.frameTimer = 0;
+            }
+
+            document.getElementById('dir-debug').innerText = player.currentDir;
+        }
+
+        // --- 5. 渲染優化段落 ---
+        function render() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            const animConfig = player.dirRowMap[player.currentDir] || player.dirRowMap['DOWN'];
+            
+            let sx = player.currentFrame * player.width;
+            let sy = 0; 
+            let activeSprite = null;
+
+            if (player.isMoving) {
+                activeSprite = playerImages[currentModelIndex];
+                sy = animConfig.row * player.height;
+            } else {
+                activeSprite = idleImages[currentModelIndex];
+                sy = 0; 
+            }
+
+            if (activeSprite) {
+                ctx.save();
+                let shouldFlip = animConfig.flip;
+                
+                if (shouldFlip) {
+                    ctx.translate(player.x, player.y);
+                    ctx.scale(-1, 1);
+                    ctx.drawImage(activeSprite, sx, sy, 128, 128, -64, -64, 128, 128);
+                } else {
+                    ctx.drawImage(activeSprite, sx, sy, 128, 128, player.x - 64, player.y - 64, 128, 128);
+                }
+                ctx.restore();
+            }
+        }
+
+        function gameLoop() {
+            update();
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        loadAssets();
+    </script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 
 // pika-online/pet/MonsterDB.js
-// This file is now in CommonJS format to be used by server.js
+// 唯一怪物資料來源（Node CommonJS；browser 經 MonsterDB.mjs 載入）
 
 const MonsterDB = {
   "monster_001": {
@@ -17,7 +17,8 @@ const MonsterDB = {
     race: "植物",
     attributes: { water: 8, fire: 2 },
     bp: { v: 25, s: 10, t: 20, q: 15, m: 45 },
-    skillSlot: 8
+    skillSlot: 8,
+    drops: [{ itemId: 201, rate: 1.0, qty: 1 }],
   },
   "monster_003": {
     id: "003",
@@ -119,7 +120,7 @@ const MonsterDB = {
     id: "015",
     name: "翠綠豌豆 shooter",
     race: "植物",
-    attributes: { wind: 7, earth: 3 },
+    attributes: { wind: 3, earth: 7 },
     bp: { v: 20, s: 30, t: 15, q: 30, m: 15 },
     skillSlot: 7
   },
@@ -151,7 +152,7 @@ const MonsterDB = {
     id: "019",
     name: "荊棘藤蔓",
     race: "植物",
-    attributes: { earth: 5, water: 5 },
+    attributes: { earth: 9, water: 1 },
     bp: { v: 32, s: 28, t: 28, q: 12, m: 10 },
     skillSlot: 7
   },

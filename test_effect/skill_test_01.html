@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>魔力寶貝正宗 - 精密緊湊版 3D 錐體集氣特效</title>
+    <style>
+        body { margin: 0; background: #010103; color: #fff; font-family: monospace; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
+        canvas { border: 2px solid #a07a2d; background: #04040f; box-shadow: 0 0 40px rgba(255, 170, 0, 0.25); border-radius: 4px; }
+        .control-panel { margin-top: 15px; display: flex; flex-direction: column; gap: 10px; background: rgba(20, 20, 45, 0.85); padding: 15px; border-radius: 8px; border: 1px solid #a07a2d; width: 770px; box-sizing: border-box; }
+        .row { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+        .btn-zone { display: flex; gap: 10px; }
+        button { background: #101030; color: #ccddff; border: 1px solid #444488; padding: 10px 20px; cursor: pointer; font-weight: bold; border-radius: 4px; transition: all 0.2s; font-size: 13px; }
+        button:hover, .active-btn { background: #1c1c55; box-shadow: 0 0 10px rgba(0,255,255,0.5); border-color: #ffd700; color: #fff; }
+        .slider-zone { display: flex; align-items: center; gap: 10px; font-weight: bold; color: #ffd700; }
+        input[type=range] { width: 150px; cursor: pointer; accent-color: #ffd700; }
+    </style>
+</head>
+<body>
+
+    <h3 style="margin-bottom: 5px; text-shadow: 0 0 12px rgba(255,150,0,0.6); letter-spacing: 1px;">Crossgate Compact 3D Cast Engine</h3>
+    <p style="color: #97b7bd; font-size: 12px; margin-top: 0; margin-bottom: 10px;">細節優化：調緊 1LV - 10LV 特效半徑範圍，能量星梭更加緊湊凝聚</p>
+
+    <canvas id="battleCanvas" width="800" height="440"></canvas>
+
+    <div class="control-panel">
+        <div class="row">
+            <div class="btn-zone">
+                <button id="btn1" onclick="switchMode('gather')">1. 戰職集氣 (緊湊型極幼 3D 錐體)</button>
+                <button id="btn2" onclick="switchMode('chant')">2. 魔法唱吟 (法陣線條溢光升騰)</button>
+            </div>
+            <div class="slider-zone">
+                <span>技能等級: <span id="lvDisplay">Lv.5</span></span>
+                <input type="range" id="skillLevel" min="1" max="10" value="5" oninput="updateLevel(this.value)">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('battleCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let currentMode = 'gather'; 
+        let skillLevel = 5;
+
+        const player = { x: 600, y: 320 };
+        const enemy = { x: 200, y: 160 };
+
+        function switchMode(mode) {
+            currentMode = mode;
+            if(auraEngine) auraEngine.clearAll();
+            
+            document.getElementById('btn1').classList.remove('active-btn');
+            document.getElementById('btn2').classList.remove('active-btn');
+            if(mode === 'gather') document.getElementById('btn1').classList.add('active-btn');
+            else document.getElementById('btn2').classList.add('active-btn');
+        }
+
+        function updateLevel(val) {
+            skillLevel = parseInt(val);
+            document.getElementById('lvDisplay').innerText = 'Lv.' + val;
+        }
+
+        // ==================== 極修長幼細 真 3D 三角錐體 ====================
+        class True3DPrism {
+            constructor(targetX, targetY, orbitAngle, startRadius) {
+                this.tx = targetX;
+                this.ty = targetY;
+                
+                this.orbitAngle = orbitAngle; 
+                this.radius = startRadius;    
+                this.selfRotAngle = Math.random() * Math.PI * 2; 
+                
+                this.life = 55; 
+                this.maxLife = 55;
+                
+                // 配合緊湊半徑，微調修長三角錐嘅比例
+                this.length = 75 + skillLevel * 10; 
+                this.width = 6 + skillLevel * 0.7;  
+                this.depth = 6 + skillLevel * 0.7;  
+                
+                // 因應範圍縮小，稍微調低 pullSpeed 確保錐體有足夠時間展示公轉自轉軌跡
+                this.pullSpeed = 2.4 + (skillLevel * 0.22); 
+                this.orbitSpeed = 0.02 + (skillLevel * 0.002); 
+                this.spinSpeed = 0.18 + (Math.random() * 0.06); 
+            }
+
+            update() {
+                this.radius -= this.pullSpeed;       
+                this.orbitAngle += this.orbitSpeed;  
+                this.selfRotAngle += this.spinSpeed; 
+                this.life--;
+            }
+
+            draw() {
+                let alpha = this.life / this.maxLife;
+                if (this.radius <= 2) return;
+
+                let cx = this.tx + Math.cos(this.orbitAngle) * this.radius;
+                let cy = this.ty + Math.sin(this.orbitAngle) * (this.radius * 0.5); 
+
+                let vertices = [
+                    {x: 0,           y: 0,              z: 0},                                       
+                    {x: this.length, y: -this.width/2,  z: -this.depth/(2*Math.sqrt(3))},            
+                    {x: this.length, y: this.width/2,   z: -this.depth/(2*Math.sqrt(3))},             
+                    {x: this.length, y: 0,              z: this.depth/Math.sqrt(3)}                  
+                ];
+
+                let projected = [];
+                let cosA = Math.cos(this.selfRotAngle);
+                let sinA = Math.sin(this.selfRotAngle);
+                let facingAngle = this.orbitAngle + Math.PI; 
+
+                vertices.forEach(v => {
+                    let x1 = v.x;
+                    let y1 = v.y * cosA - v.z * sinA;
+                    let z1 = v.y * sinA + v.z * cosA;
+
+                    let rx = x1 * Math.cos(facingAngle) - y1 * Math.sin(facingAngle);
+                    let ry = x1 * Math.sin(facingAngle) + y1 * Math.cos(facingAngle);
+                    
+                    projected.push({ x: cx + rx, y: cy + ry * 0.5 });
+                });
+
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+
+                let gradient = ctx.createRadialGradient(projected[0].x, projected[0].y, 2, projected[0].x, projected[0].y, this.length);
+                gradient.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);       
+                gradient.addColorStop(0.2, `rgba(0, 215, 255, ${alpha * 0.95})`); 
+                gradient.addColorStop(0.55, `rgba(0, 255, 120, ${alpha * 0.8})`);  
+                gradient.addColorStop(0.85, `rgba(255, 200, 0, ${alpha * 0.55})`);  
+                gradient.addColorStop(1, 'rgba(255, 150, 0, 0)');
+
+                ctx.fillStyle = gradient;
+
+                ctx.beginPath(); ctx.moveTo(projected[0].x, projected[0].y); ctx.lineTo(projected[1].x, projected[1].y); ctx.lineTo(projected[2].x, projected[2].y); ctx.closePath(); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(projected[0].x, projected[0].y); ctx.lineTo(projected[2].x, projected[2].y); ctx.lineTo(projected[3].x, projected[3].y); ctx.closePath(); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(projected[0].x, projected[0].y); ctx.lineTo(projected[3].x, projected[3].y); ctx.lineTo(projected[1].x, projected[1].y); ctx.closePath(); ctx.fill();
+
+                ctx.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.2})`;
+                ctx.lineWidth = 0.6;
+                ctx.beginPath(); ctx.moveTo(projected[0].x, projected[0].y); ctx.lineTo(projected[1].x, projected[1].y); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(projected[0].x, projected[0].y); ctx.lineTo(projected[2].x, projected[2].y); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(projected[0].x, projected[0].y); ctx.lineTo(projected[3].x, projected[3].y); ctx.stroke();
+
+                ctx.restore();
+            }
+        }
+
+        // ==================== 魔法陣線條溢出微粒 ====================
+        class LineGlowParticle {
+            constructor(x, y, vx, vy, size) {
+                this.x = x; this.y = y; this.vx = vx; this.vy = vy; 
+                this.maxSize = size; this.size = size;
+                this.life = 30 + Math.random() * 20; 
+                this.maxLife = this.life;
+                this.angleOffset = Math.random() * Math.PI * 2;
+            }
+            update() {
+                this.x += this.vx + Math.sin(this.life * 0.1 + this.angleOffset) * 0.25; 
+                this.y += this.vy; 
+                this.life--;
+                this.size = this.maxSize * (this.life / this.maxLife);
+            }
+            draw() {
+                let alpha = this.life / this.maxLife; if (this.size <= 0) return;
+                let gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size);
+                gradient.addColorStop(0, `rgba(255, 255, 255, ${alpha})`); 
+                gradient.addColorStop(0.3, `rgba(135, 206, 250, ${alpha * 0.65})`); 
+                gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                
+                ctx.fillStyle = gradient; ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2); ctx.fill();
+            }
+        }
+
+        class AuthenticAuraEngine {
+            constructor(target) {
+                this.target = target; this.timer = 0;
+                this.prisms = []; this.lineParticles = [];
+                this.matrixRotation = 0;
+            }
+            clearAll() { this.prisms = []; this.lineParticles = []; }
+            update() {
+                this.timer++;
+                let tx = this.target.x; let ty = this.target.y - 20; 
+                
+                // 【優化核心】將最大半徑縮小約 25%，令 1LV - 10LV 嘅生成包圍圈全部更窄、更聚攏身軀
+                let maxRadius = 45 + skillLevel * 10;
+
+                // 1. 戰職集氣
+                if (currentMode === 'gather') {
+                    let interval = Math.max(1, 5 - Math.floor(skillLevel / 2));
+                    if (this.timer % interval === 0) {
+                        let count = skillLevel >= 6 ? 4 : 2;
+                        for(let i=0; i<count; i++) {
+                            let baseAngle = Math.random() * Math.PI * 2;
+                            // 在緊湊嘅半徑外圍生成
+                            this.prisms.push(new True3DPrism(tx, ty, baseAngle, maxRadius + 20));
+                        }
+                    }
+                    this.prisms.forEach(p => p.update());
+                    this.prisms = this.prisms.filter(p => p.life > 0 && p.radius > 2);
+                }
+                
+                // 2. 魔法唱吟
+                else if (currentMode === 'chant') {
+                    this.matrixRotation += 0.015;
+                    let currentRadius = 25 + skillLevel * 10; // 魔法陣範圍同步微調緊湊
+                    let spawnCount = Math.floor(skillLevel / 3) + 2;
+                    let tyGround = this.target.y + 5; 
+
+                    for(let i=0; i<spawnCount; i++) {
+                        let px = tx, py = tyGround;
+                        let randLine = Math.random();
+                        
+                        if (randLine < 0.35) {
+                            let a = Math.random() * Math.PI * 2 + this.matrixRotation;
+                            let r = Math.random() > 0.5 ? currentRadius : currentRadius - 4;
+                            px = tx + Math.cos(a) * r; py = tyGround + Math.sin(a) * r * 0.4;
+                        } 
+                        else if (randLine < 0.65) {
+                            let a = Math.random() > 0.5 ? this.matrixRotation : this.matrixRotation + Math.PI/2;
+                            let distOnLine = (Math.random() - 0.5) * currentRadius * 2;
+                            px = tx + Math.cos(a) * distOnLine; py = tyGround + Math.sin(a) * distOnLine * 0.4;
+                        } 
+                        else {
+                            let a = Math.random() * Math.PI * 2 + this.matrixRotation;
+                            let r = currentRadius * 0.55;
+                            px = tx + Math.cos(a) * r; py = tyGround + Math.sin(a) * r * 0.4;
+                        }
+
+                        let vx = (Math.random() - 0.5) * 0.15;
+                        let vy = -Math.random() * 1.8 - 1.2; 
+                        let pSize = Math.random() * 3 + 2.5; 
+
+                        this.lineParticles.push(new LineGlowParticle(px, py, vx, vy, pSize));
+                    }
+
+                    this.lineParticles.forEach(p => p.update());
+                    this.lineParticles = this.lineParticles.filter(p => p.life > 0);
+                }
+            }
+
+            draw() {
+                let tx = this.target.x; let ty = this.target.y + 5; 
+                let currentRadius = 25 + skillLevel * 10; 
+
+                if (currentMode === 'chant') {
+                    ctx.save(); ctx.filter = 'blur(1px)'; ctx.globalCompositeOperation = 'lighter';
+                    ctx.translate(tx, ty); ctx.scale(1, 0.4); ctx.rotate(this.matrixRotation);
+                    let pulse = 0.4 + Math.sin(this.timer * 0.07) * 0.15;
+                    ctx.strokeStyle = `rgba(255, 255, 255, ${pulse})`; ctx.lineWidth = 1.8;
+                    
+                    ctx.beginPath(); ctx.arc(0, 0, currentRadius, 0, Math.PI * 2); ctx.stroke();
+                    ctx.beginPath(); ctx.arc(0, 0, currentRadius - 4, 0, Math.PI * 2); ctx.stroke();
+                    ctx.beginPath(); ctx.arc(0, 0, currentRadius * 0.55, 0, Math.PI * 2); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(-currentRadius, 0); ctx.lineTo(currentRadius, 0); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, -currentRadius); ctx.lineTo(0, currentRadius); ctx.stroke();
+                    let boxSize = currentRadius * 0.4; ctx.strokeRect(-boxSize, -boxSize, boxSize * 2, boxSize * 2);
+                    ctx.restore();
+
+                    ctx.save(); ctx.filter = 'blur(1px)'; this.lineParticles.forEach(p => p.draw()); ctx.restore();
+                }
+
+                if (currentMode === 'gather') {
+                    let tyCenter = this.target.y - 20;
+                    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.filter = 'blur(10px)';
+                    let coreGrad = ctx.createRadialGradient(tx, tyCenter, 0, tx, tyCenter, 22 + skillLevel * 2.5);
+                    coreGrad.addColorStop(0, 'rgba(255,255,255,0.45)'); coreGrad.addColorStop(0.4, 'rgba(0,215,255,0.2)'); coreGrad.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = coreGrad; ctx.beginPath(); ctx.arc(tx, tyCenter, 22 + skillLevel * 2.5, 0, Math.PI*2); ctx.fill(); ctx.restore();
+
+                    this.prisms.forEach(p => p.draw());
+                }
+            }
+        }
+
+        const auraEngine = new AuthenticAuraEngine(player);
+
+        function drawScene() {
+            ctx.strokeStyle = '#151530'; ctx.lineWidth = 1;
+            for(let i=0; i<canvas.width; i+=40){ ctx.beginPath();ctx.moveTo(i, 0);ctx.lineTo(i, canvas.height);ctx.stroke(); }
+            for(let j=0; j<canvas.height; j+=40){ ctx.beginPath();ctx.moveTo(0, j);ctx.lineTo(canvas.width, j);ctx.stroke(); }
+            ctx.fillStyle = '#182040'; ctx.fillRect(player.x-15, player.y-45, 30, 45);
+            ctx.strokeStyle = '#3b53a0'; ctx.strokeRect(player.x-15, player.y-45, 30, 45);
+            ctx.fillStyle = '#351820'; ctx.fillRect(enemy.x-15, enemy.y-45, 30, 45);
+            ctx.strokeStyle = '#a03b53'; ctx.strokeRect(enemy.x-15, enemy.y-45, 30, 45);
+        }
+
+        function mainLoop() {
+            auraEngine.update();
+            ctx.fillStyle = '#020205'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.save(); drawScene(); auraEngine.draw(); ctx.restore();
+            requestAnimationFrame(mainLoop);
+        }
+
+        document.getElementById('btn1').classList.add('active-btn');
+        mainLoop();
+    </script>
+</body>
+</html>

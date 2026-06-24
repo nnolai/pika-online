@@ -6,6 +6,8 @@ class AttackEffects {
         this.particles = [];
         this.damageTexts = [];
         this.screenShake = 0;
+        this.lootGlows = [];
+        this.lootStars = [];
     }
 
     // --- 粒子類別 (擊中火花) ---
@@ -44,6 +46,27 @@ class AttackEffects {
         };
     }
 
+    // --- 閃避 / MISS 文字 ---
+    _createMissText(x, y) {
+        return {
+            x, y,
+            life: 1.0,
+            vy: -4,
+            type: 'missText'
+        };
+    }
+
+    // --- 閃避殘影線 ---
+    _createDodgeTrail(x, y) {
+        return {
+            x, y,
+            life: 1.0,
+            angle: (Math.random() - 0.5) * 0.6,
+            offset: (Math.random() > 0.5 ? 1 : -1) * (40 + Math.random() * 30),
+            type: 'dodgeTrail'
+        };
+    }
+
     handleAttack(x, y, amount) {
         this.screenShake = 15;
         this.damageTexts.push(this._createDamageText(x, y - 50, amount));
@@ -51,7 +74,124 @@ class AttackEffects {
         for (let i = 0; i < 20; i++) this.particles.push(this._createSpark(x, y));
     }
 
+    /** 技能爆點：只跳傷害數字，唔加斬擊／火花 */
+    handleDamageNumber(x, y, amount) {
+        this.screenShake = 4;
+        this.damageTexts.push(this._createDamageText(x, y - 50, amount));
+    }
+
+    handleMiss(x, y) {
+        this.screenShake = 4;
+        this.damageTexts.push(this._createMissText(x, y - 50));
+        for (let i = 0; i < 3; i++) this.particles.push(this._createDodgeTrail(x, y));
+        for (let i = 0; i < 8; i++) {
+            const p = this._createSpark(x, y);
+            p.color = '#88ccff';
+            p.vx *= 0.6;
+            p.vy *= 0.6;
+            this.particles.push(p);
+        }
+    }
+
+    _parabolicPoint(fromX, fromY, toX, toY, t, arcHeight) {
+        const ease = t * (2 - t);
+        const cx = fromX + (toX - fromX) * 0.5;
+        const cy = Math.min(fromY, toY) - arcHeight;
+        const u = 1 - ease;
+        return {
+            x: u * u * fromX + 2 * u * ease * cx + ease * ease * toX,
+            y: u * u * fromY + 2 * u * ease * cy + ease * ease * toY,
+        };
+    }
+
+    _drawLootStar(ctx, x, y, size, rotation, life, hueShift) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rotation);
+
+        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 3.2);
+        glow.addColorStop(0, `hsla(${48 + hueShift * 24}, 100%, 88%, ${0.95 * life})`);
+        glow.addColorStop(0.35, `hsla(${44 + hueShift * 20}, 100%, 72%, ${0.55 * life})`);
+        glow.addColorStop(1, 'rgba(255, 210, 80, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = `hsla(${50 + hueShift * 18}, 100%, 93%, ${life})`;
+        ctx.beginPath();
+        const spikes = 4;
+        const outer = size;
+        const inner = size * 0.32;
+        for (let i = 0; i < spikes * 2; i++) {
+            const r = i % 2 === 0 ? outer : inner;
+            const a = (Math.PI / spikes) * i - Math.PI / 2;
+            const px = Math.cos(a) * r;
+            const py = Math.sin(a) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.9 * life})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    /** 敵人死亡掉落：3–5 粒發光細星沿拋物線飛向主人 */
+    playLootDrop(fromX, fromY, toX, toY, _itemId) {
+        return new Promise(resolve => {
+            const count = 3 + Math.floor(Math.random() * 3);
+            const spawnDelay = 90;
+            const flyDuration = 500;
+            const now = performance.now();
+
+            for (let i = 0; i < count; i++) {
+                const scatter = 10;
+                this.lootStars.push({
+                    fromX: fromX + (Math.random() - 0.5) * scatter,
+                    fromY: fromY + (Math.random() - 0.5) * scatter,
+                    toX: toX + (Math.random() - 0.5) * 6,
+                    toY: toY + (Math.random() - 0.5) * 6,
+                    spawnAt: now + spawnDelay + i * 42,
+                    flyDuration: flyDuration + i * 28,
+                    arcHeight: 48 + Math.random() * 38,
+                    size: 3.2 + Math.random() * 2.2,
+                    rotation: Math.random() * Math.PI * 2,
+                    rotSpeed: (Math.random() - 0.5) * 0.18,
+                    hueShift: Math.random(),
+                });
+            }
+
+            const totalMs = spawnDelay + (count - 1) * 42 + flyDuration + (count - 1) * 28 + 60;
+            setTimeout(resolve, totalMs);
+        });
+    }
+
     update() {
+        const now = performance.now();
+
+        // Update loot stars
+        this.lootStars = this.lootStars.filter(s => {
+            if (now < s.spawnAt) return true;
+            s.rotation += s.rotSpeed;
+            const t = (now - s.spawnAt) / s.flyDuration;
+            return t < 1;
+        });
+
+        // Update loot glow
+        this.lootGlows = this.lootGlows.filter(g => {
+            g.x += g.vx;
+            g.y += g.vy;
+            g.vx *= 0.92;
+            g.vy *= 0.92;
+            g.life -= 0.06;
+            return g.life > 0;
+        });
+
         // Update particles
         this.particles = this.particles.filter(p => {
             if (p.type === 'spark') {
@@ -60,6 +200,8 @@ class AttackEffects {
                 p.life -= 0.04;
             } else if (p.type === 'slashLine') {
                 p.life -= 0.15;
+            } else if (p.type === 'dodgeTrail') {
+                p.life -= 0.12;
             }
             return p.life > 0;
         });
@@ -67,7 +209,7 @@ class AttackEffects {
         // Update damage texts
         this.damageTexts = this.damageTexts.filter(d => {
             d.y += d.vy;
-            d.vy += 0.4;
+            d.vy += d.type === 'missText' ? 0.15 : 0.4;
             d.life -= 0.02;
             return d.life > 0;
         });
@@ -85,6 +227,31 @@ class AttackEffects {
 
         ctx.save();
         ctx.translate(ox, oy);
+
+        // Draw loot stars (glowing parabolic particles)
+        const starNow = performance.now();
+        this.lootStars.forEach(s => {
+            if (starNow < s.spawnAt) return;
+            const tRaw = Math.min(1, (starNow - s.spawnAt) / s.flyDuration);
+            const pos = this._parabolicPoint(s.fromX, s.fromY, s.toX, s.toY, tRaw, s.arcHeight);
+            const life = 1 - tRaw * 0.4;
+            const size = s.size * (1 - tRaw * 0.15);
+            this._drawLootStar(ctx, pos.x, pos.y, size, s.rotation, life, s.hueShift);
+        });
+
+        // Draw loot glow
+        this.lootGlows.forEach(g => {
+            ctx.globalAlpha = g.life * 0.85;
+            const grad = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, 18);
+            grad.addColorStop(0, 'rgba(255, 230, 120, 0.95)');
+            grad.addColorStop(0.5, 'rgba(255, 200, 60, 0.45)');
+            grad.addColorStop(1, 'rgba(255, 180, 40, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(g.x, g.y, 18, 0, Math.PI * 2);
+            ctx.fill();
+        });
+        ctx.globalAlpha = 1.0;
 
         // Draw particles
         this.particles.forEach(p => {
@@ -118,16 +285,35 @@ class AttackEffects {
                 ctx.lineWidth = 2;
                 ctx.stroke();
                 ctx.restore();
+            } else if (p.type === 'dodgeTrail') {
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.angle);
+                ctx.strokeStyle = `rgba(160, 220, 255, ${p.life * 0.85})`;
+                ctx.lineWidth = 3;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(-p.offset * p.life, 0);
+                ctx.lineTo(p.offset * p.life, 0);
+                ctx.stroke();
+                ctx.restore();
             }
         });
         ctx.globalAlpha = 1.0;
 
         // Draw damage texts
         this.damageTexts.forEach(d => {
-            ctx.fillStyle = `rgba(255, 50, 50, ${d.life})`;
-            ctx.font = "bold 40px Arial";
-            ctx.textAlign = "center";
-            ctx.fillText("-" + d.amount, d.x, d.y);
+            if (d.type === 'missText') {
+                ctx.fillStyle = `rgba(200, 230, 255, ${d.life})`;
+                ctx.font = "bold 36px Arial";
+                ctx.textAlign = "center";
+                ctx.fillText("MISS", d.x, d.y);
+            } else {
+                ctx.fillStyle = `rgba(255, 50, 50, ${d.life})`;
+                ctx.font = "bold 40px Arial";
+                ctx.textAlign = "center";
+                ctx.fillText("-" + d.amount, d.x, d.y);
+            }
         });
 
         ctx.restore();

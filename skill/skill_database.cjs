@@ -1,0 +1,103 @@
+/** 技能主資料（Node CommonJS；browser 用 skill_database.js） */
+
+const LEARN_PRICE = 100;
+const SKILL_EXP_PER_USE = 10;
+const SKILL_MAX_LEVEL = 10;
+
+const SKILL_CATALOG = {
+    ml_combo: {
+        skillKey: 'ml_combo', name: '連擊', category: 'battle', subCategory: 'physical',
+        baseMp: 5, powerMult: 0.85, isMagic: false, isHeal: false, effectId: 'ml_combo',
+    },
+    ml_power_slash: {
+        skillKey: 'ml_power_slash', name: '強力斬', category: 'battle', subCategory: 'physical',
+        baseMp: 10, powerMult: 1.25, isMagic: false, isHeal: false, effectId: 'ml_power_slash',
+    },
+    ml_arrow_volley: {
+        skillKey: 'ml_arrow_volley', name: '亂射', category: 'battle', subCategory: 'physical',
+        baseMp: 15, powerMult: 1.10, isMagic: false, isHeal: false, effectId: 'ml_arrow_volley',
+    },
+    ml_qi_bullet: {
+        skillKey: 'ml_qi_bullet', name: '氣功彈', category: 'battle', subCategory: 'magic',
+        baseMp: 12, powerMult: 1.00, isMagic: true, isHeal: false, effectId: 'ml_qi_bullet',
+    },
+    ml_fire_bolt: {
+        skillKey: 'ml_fire_bolt', name: '火焰箭', category: 'battle', subCategory: 'magic',
+        baseMp: 18, powerMult: 1.15, isMagic: true, isHeal: false, effectId: 'ml_fire_bolt',
+    },
+    ml_ice_bolt: {
+        skillKey: 'ml_ice_bolt', name: '冰凍箭', category: 'battle', subCategory: 'magic',
+        baseMp: 18, powerMult: 1.15, isMagic: true, isHeal: false, effectId: 'ml_ice_bolt',
+    },
+    ml_thunder_bolt: {
+        skillKey: 'ml_thunder_bolt', name: '雷電', category: 'battle', subCategory: 'magic',
+        baseMp: 20, powerMult: 1.20, isMagic: true, isHeal: false, effectId: 'ml_thunder_bolt',
+    },
+    ml_recover: {
+        skillKey: 'ml_recover', name: '單體治療', category: 'battle', subCategory: 'support',
+        baseMp: 25, powerMult: 0, isMagic: true, isHeal: true, effectId: 'ml_recover',
+    },
+    life_appraise: {
+        skillKey: 'life_appraise', name: '鑑定', category: 'life', subCategory: 'craft',
+        baseMp: 5, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+    },
+    life_meditate: {
+        skillKey: 'life_meditate', name: '冥想', category: 'life', subCategory: 'support',
+        baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+    },
+    ml_v2_combo: {
+        skillKey: 'ml_v2_combo', name: '連擊', category: 'battle', subCategory: 'physical',
+        baseMp: 10, mpPerLevel: 10, powerMult: 0.7, isMagic: false, isHeal: false, effectId: 'ml_v2_combo',
+        skillKind: 'v2_combo',
+    },
+    ml_v2_power_slash: {
+        skillKey: 'ml_v2_power_slash', name: '強力斬', category: 'battle', subCategory: 'physical',
+        baseMp: 10, mpPerLevel: 10, powerMult: 1.4, isMagic: false, isHeal: false, effectId: 'ml_v2_power_slash',
+        skillKind: 'v2_power_slash',
+    },
+    ml_v2_magic_earth: {
+        skillKey: 'ml_v2_magic_earth', name: '落石魔法', category: 'battle', subCategory: 'magic',
+        baseMp: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_earth',
+        skillKind: 'v2_magic', element: 'earth',
+    },
+    ml_v2_magic_water: {
+        skillKey: 'ml_v2_magic_water', name: '水螺旋魔法', category: 'battle', subCategory: 'magic',
+        baseMp: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_water',
+        skillKind: 'v2_magic', element: 'water',
+    },
+    ml_v2_magic_fire: {
+        skillKey: 'ml_v2_magic_fire', name: '火焰魔法', category: 'battle', subCategory: 'magic',
+        baseMp: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_fire',
+        skillKind: 'v2_magic', element: 'fire',
+    },
+    ml_v2_magic_wind: {
+        skillKey: 'ml_v2_magic_wind', name: '閃電魔法', category: 'battle', subCategory: 'magic',
+        baseMp: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_wind',
+        skillKind: 'v2_magic', element: 'wind',
+    },
+};
+
+const WEAPON_SHOP_SKILL_KEYS = [
+    'ml_v2_combo',
+    'ml_v2_power_slash',
+    'ml_v2_magic_earth',
+    'ml_v2_magic_water',
+    'ml_v2_magic_fire',
+    'ml_v2_magic_wind',
+];
+
+const SHOP_SKILL_KEYS = Object.keys(SKILL_CATALOG);
+
+function getSkillMeta(skillKey) {
+    return SKILL_CATALOG[skillKey] || null;
+}
+
+module.exports = {
+    LEARN_PRICE,
+    SKILL_EXP_PER_USE,
+    SKILL_MAX_LEVEL,
+    SKILL_CATALOG,
+    SHOP_SKILL_KEYS,
+    WEAPON_SHOP_SKILL_KEYS,
+    getSkillMeta,
+};

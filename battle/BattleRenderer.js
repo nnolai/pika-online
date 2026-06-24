@@ -141,6 +141,12 @@ export class BattleRenderer {
 
     drawDynamicBackground() {
         const { ctx, canvas } = this;
+        const snap = window.battleSceneSnapshot;
+        if (snap) {
+            ctx.drawImage(snap, 0, 0, canvas.width, canvas.height);
+            return;
+        }
+
         const p = window.player;
         if (!p) {
              ctx.fillStyle = "#1a1a1a";
@@ -221,8 +227,13 @@ export class BattleRenderer {
 
     drawUnit(u) {
         const { ctx } = this;
-        const sx = (u.shake > 0 ? (Math.random() * 6 - 3) : 0) + (u.knockback || 0);
+        let sx = (u.shake > 0 ? (Math.random() * 6 - 3) : 0) + (u.knockback || 0);
         if (u.shake > 0) u.shake--;
+        if (u.evadeShift > 0) {
+            sx += (u.evadeDir || 1) * u.evadeShift;
+            u.evadeShift -= 1.2;
+            if (u.evadeShift < 0) u.evadeShift = 0;
+        }
 
         ctx.fillStyle = u.isHero ? "rgba(33,150,243,0.35)" : "rgba(255,0,0,0.25)";
         ctx.beginPath();

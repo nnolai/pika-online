@@ -1,0 +1,6 @@
+{"sessionId":"a38a26","location":"network.js:connectToServer","message":"connect attempt","data":{"ioDefined":false,"ioType":"undefined"},"timestamp":1780882082239,"hypothesisId":"H-A"}
+{"sessionId":"a38a26","location":"network.js:connectToServer","message":"io is not defined - abort","data":{},"timestamp":1780882082239,"hypothesisId":"H-A"}
+{"sessionId":"a38a26","location":"network.js:connectToServer","message":"connect attempt","data":{"ioDefined":false,"ioType":"undefined"},"timestamp":1780882194938,"hypothesisId":"H-A"}
+{"sessionId":"a38a26","location":"network.js:connectToServer","message":"io is not defined - abort","data":{},"timestamp":1780882194938,"hypothesisId":"H-A"}
+{"sessionId":"a38a26","location":"network.js:connectToServer","message":"connect attempt","data":{"ioDefined":false,"ioType":"undefined"},"timestamp":1780882271639,"hypothesisId":"H-A"}
+{"sessionId":"a38a26","location":"network.js:connectToServer","message":"io is not defined - abort","data":{},"timestamp":1780882271640,"hypothesisId":"H-A"}

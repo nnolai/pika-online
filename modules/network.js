@@ -1,4 +1,32 @@
-import { player } from './player.js'; 
+import { player } from './player.js';
+import { MOVE_DURATION } from './config.js';
+
+const MAP004_MOVE_STRAIGHT_MS = 500;
+const MAP004_MOVE_DIAG_MS = 707;
+export const REMOTE_IDLE_DELAY_MS = 300;
+
+function getMap004MoveDuration(fromX, fromY, toX, toY) {
+    const dx = Math.abs(toX - fromX);
+    const dy = Math.abs(toY - fromY);
+    return (dx && dy) ? MAP004_MOVE_DIAG_MS : MAP004_MOVE_STRAIGHT_MS;
+}
+
+function smoothstep(t) {
+    t = Math.max(0, Math.min(1, t));
+    return t * t * (3 - 2 * t);
+}
+
+function viewFromGridDelta(dx, dy, fallbackFace = 1) {
+    const map = {
+        "0,-1": "UP", "1,-1": "UP_RIGHT", "-1,-1": "UP_LEFT",
+        "0,1": "DOWN", "1,1": "DOWN_RIGHT", "-1,1": "DOWN_LEFT",
+        "1,0": "RIGHT", "-1,0": "LEFT"
+    };
+    const key = `${Math.sign(dx) || 0},${Math.sign(dy) || 0}`;
+    const currentView = map[key] || "DOWN";
+    const face = dx !== 0 ? (dx > 0 ? 1 : -1) : fallbackFace;
+    return { currentView, face };
+}
 
 // --- Socket.io Global Variables ---
 let socket = null;
@@ -12,6 +40,15 @@ let onChatMessage = null;
 let onPlayerUpdate = null;
 let onDisconnect = null;
 let onPlayerLeft = null;
+let onPartyUpdateCb = null;
+let onPartyErrorCb = null;
+let onPartyMapSyncCb = null;
+let onPartyEncounterStartCb = null;
+let onBattleTimelineCb = null;
+let onPartyBattleEndCb = null;
+let onPvpBattleStartCb = null;
+let onPvpErrorCb = null;
+let onPvpNotifyCb = null;
 
 // --- UI Update Functions ---
 function updateOnlineCountUI(count) {
@@ -29,10 +66,11 @@ export function connectToServer() {
         return;
     }
 
-    socket = io(); 
+    socket = io('https://molai.mycloudnas.com:3001');
 
     socket.on('connect', () => {
         myId = socket.id;
+        window.myId = myId;
         console.log(`[Socket.io] Successfully connected to the game server! ID: ${myId}`);
         document.getElementById('st').innerText = "Connected";
     });
@@ -43,7 +81,15 @@ export function connectToServer() {
 
     socket.on('welcome', (data) => {
         myId = data.clientId;
+        window.myId = myId;
         allPlayers = data.allPlayers || {};
+        for (const id in allPlayers) {
+            const p = allPlayers[id];
+            normalizePlayerView(p);
+            if (!Array.isArray(p.positionHistory) || p.positionHistory.length === 0) {
+                p.positionHistory = Array.from({ length: 10 }, () => [p.gridX, p.gridY]);
+            }
+        }
         console.log(`[Socket.io] Server assigned ID: ${myId}`);
         console.log("[Socket.io] Current online players:", allPlayers);
         
@@ -55,30 +101,88 @@ export function connectToServer() {
 
     socket.on('player_update', (data) => {
         const incomingPlayer = data.player;
+        if (!incomingPlayer || !incomingPlayer.id) return;
         const playerId = incomingPlayer.id;
 
         const oldP = allPlayers[playerId];
-        
-        // ✨ 平滑移動：記錄本地時間戳記
-        if (playerId !== myId && incomingPlayer.isMoving) {
-            const isNewMove = !oldP || !oldP.isMoving || 
-                              oldP.targetGridX !== incomingPlayer.targetGridX || 
-                              oldP.targetGridY !== incomingPlayer.targetGridY;
-            
-            if (isNewMove) {
-                incomingPlayer.localMoveStartTime = performance.now(); // 記錄接收時間
-            } else if (oldP && oldP.localMoveStartTime) {
-                // 延用之前的本地時間，避免動畫中途跳轉
-                incomingPlayer.localMoveStartTime = oldP.localMoveStartTime;
+
+        if (playerId !== myId) {
+            normalizePlayerView(incomingPlayer);
+            incomingPlayer._clientReceivedAt = Date.now();
+            ensurePlayerPositionHistory(incomingPlayer, oldP);
+
+            if (incomingPlayer.isMoving) {
+                const isNewMove = !oldP || !oldP.isMoving ||
+                    oldP.targetGridX !== incomingPlayer.targetGridX ||
+                    oldP.targetGridY !== incomingPlayer.targetGridY;
+
+                if (isNewMove) {
+                    incomingPlayer.localMoveStartTime = performance.now();
+                    incomingPlayer._visualMoving = false;
+                    delete incomingPlayer._interpFromX;
+                    delete incomingPlayer._interpFromY;
+                    delete incomingPlayer._interpToX;
+                    delete incomingPlayer._interpToY;
+                    if (incomingPlayer.currentMapId === 'map004') {
+                        incomingPlayer._moveDuration3D = getMap004MoveDuration(
+                            incomingPlayer.gridX,
+                            incomingPlayer.gridY,
+                            incomingPlayer.targetGridX,
+                            incomingPlayer.targetGridY
+                        );
+                        const mdx = (incomingPlayer.targetGridX ?? incomingPlayer.gridX) - incomingPlayer.gridX;
+                        const mdy = (incomingPlayer.targetGridY ?? incomingPlayer.gridY) - incomingPlayer.gridY;
+                        if (mdx !== 0 || mdy !== 0) {
+                            const stepView = viewFromGridDelta(mdx, mdy, incomingPlayer.face || oldP?.face || 1);
+                            incomingPlayer.currentView = stepView.currentView;
+                            incomingPlayer.face = stepView.face;
+                        }
+                    }
+                }
+                 else if (oldP && oldP.localMoveStartTime) {
+                    incomingPlayer.localMoveStartTime = oldP.localMoveStartTime;
+                    if (incomingPlayer.currentMapId === 'map004' && oldP._moveDuration3D) {
+                        incomingPlayer._moveDuration3D = oldP._moveDuration3D;
+                    }
+                }
+                incomingPlayer.lastMoveTime = Date.now();
+            }
+            else if (oldP && (oldP.isMoving || oldP._visualMoving)) {
+                incomingPlayer.lastMoveTime = Date.now();
+                const mapId = incomingPlayer.currentMapId || oldP.currentMapId;
+                if (mapId === 'map004') {
+                    incomingPlayer._interpFromX = oldP.isMoving ? oldP.gridX : (oldP._interpFromX ?? oldP.gridX);
+                    incomingPlayer._interpFromY = oldP.isMoving ? oldP.gridY : (oldP._interpFromY ?? oldP.gridY);
+                    incomingPlayer._interpToX = incomingPlayer.gridX;
+                    incomingPlayer._interpToY = incomingPlayer.gridY;
+                    incomingPlayer.localMoveStartTime = performance.now();
+                    incomingPlayer._visualMoving = true;
+                    incomingPlayer._moveDuration3D = getMap004MoveDuration(
+                        incomingPlayer._interpFromX,
+                        incomingPlayer._interpFromY,
+                        incomingPlayer._interpToX,
+                        incomingPlayer._interpToY
+                    );
+                } else {
+                    // 2D：isMoving 插值已到目標格，唔再做收尾 slide（避免最後一步/單步行兩次）
+                    incomingPlayer._visualMoving = false;
+                    incomingPlayer.localMoveStartTime = 0;
+                    delete incomingPlayer._interpFromX;
+                    delete incomingPlayer._interpFromY;
+                    delete incomingPlayer._interpToX;
+                    delete incomingPlayer._interpToY;
+                }
             }
         }
 
-        if (oldP) {
-            Object.assign(oldP, incomingPlayer);
-        } else {
-            allPlayers[playerId] = incomingPlayer;
+        if (playerId !== myId) {
+            if (oldP) {
+                Object.assign(oldP, incomingPlayer);
+            } else {
+                allPlayers[playerId] = incomingPlayer;
+            }
         }
-        
+
         if (playerId === myId) {
             if (player) { 
                 if (incomingPlayer.active_pet !== undefined) player.active_pet = incomingPlayer.active_pet;
@@ -87,7 +191,14 @@ export function connectToServer() {
                 if (incomingPlayer.hp) player.hp = incomingPlayer.hp;
                 if (incomingPlayer.mp) player.mp = incomingPlayer.mp;
                 if (incomingPlayer.skin_id !== undefined) player.skin_id = incomingPlayer.skin_id;
+                if (incomingPlayer.disablePetStroll !== undefined) player.disablePetStroll = incomingPlayer.disablePetStroll;
+                if (incomingPlayer.partyMembers) player.partyMembers = incomingPlayer.partyMembers;
+                if (incomingPlayer.partyChain) player.partyChain = incomingPlayer.partyChain;
             }
+        }
+
+        if (typeof window.onPartyFrontPlayerUpdate === 'function') {
+            window.onPartyFrontPlayerUpdate(playerId);
         }
         
         if (onPlayerUpdate) onPlayerUpdate();
@@ -106,9 +217,70 @@ export function connectToServer() {
         if (onChatMessage) onChatMessage(data.player, data.text);
     });
 
+    socket.on('party_update', (data) => {
+        if (onPartyUpdateCb) onPartyUpdateCb(data.party);
+    });
+
+    socket.on('party_error', (data) => {
+        if (onPartyErrorCb) onPartyErrorCb(data.message || '隊伍操作失敗');
+    });
+
+    socket.on('party_map_sync', (data) => {
+        if (onPartyMapSyncCb && data) onPartyMapSyncCb(data);
+    });
+
+    socket.on('party_encounter_start', (data) => {
+        if (onPartyEncounterStartCb && data && data.payload) {
+            onPartyEncounterStartCb(data.payload);
+        }
+    });
+
+    socket.on('battle_timeline', (data) => {
+        if (onBattleTimelineCb && data && data.payload) {
+            onBattleTimelineCb(data.payload);
+        }
+    });
+
+    socket.on('party_battle_end', (data) => {
+        if (onPartyBattleEndCb && data && data.payload) {
+            onPartyBattleEndCb(data.payload);
+        }
+    });
+
+    socket.on('pvp_battle_start', (data) => {
+        if (onPvpBattleStartCb && data && data.payload) {
+            onPvpBattleStartCb(data.payload);
+        }
+    });
+
+    socket.on('pvp_error', (data) => {
+        if (onPvpErrorCb) onPvpErrorCb(data?.message || '切磋發起失敗');
+    });
+
+    socket.on('pvp_notify', (data) => {
+        if (onPvpNotifyCb) onPvpNotifyCb(data);
+    });
+
+    socket.on('friend_message', async (data) => {
+        const preview = (data.body || '').slice(0, 20);
+        const suffix = (data.body || '').length > 20 ? '…' : '';
+        const { addSystemChatMessage } = await import('./chat.js');
+        addSystemChatMessage(`【${data.fromName || '好友'}】寄嚟一封信：${preview}${suffix}`);
+        const { dispatchFriendMessage } = await import('./friends.js');
+        dispatchFriendMessage(data);
+    });
+
+    socket.on('friend_added', async (data) => {
+        const { addSystemChatMessage } = await import('./chat.js');
+        addSystemChatMessage(`【${data.fromName || '玩家'}】已將你加為好友`);
+        const { dispatchFriendAdded } = await import('./friends.js');
+        dispatchFriendAdded(data);
+    });
+
     socket.on('disconnect', (reason) => {
         console.warn(`[Socket.io] Disconnected from server. Reason: ${reason}`);
         myId = null;
+        window.myId = null;
         allPlayers = {};
         updateOnlineCountUI(0);
         if (onDisconnect) onDisconnect();
@@ -121,11 +293,175 @@ export function connectToServer() {
     });
 }
 
+function normalizePlayerView(p) {
+    if (p.view && !p.currentView) p.currentView = p.view;
+    if (!p.currentView) p.currentView = 'front';
+}
+
+function ensurePlayerPositionHistory(incomingPlayer, oldP) {
+    const currentPos = [incomingPlayer.gridX, incomingPlayer.gridY];
+    const oldPos = oldP ? [oldP.gridX, oldP.gridY] : currentPos;
+    const historyFromOld = Array.isArray(oldP?.positionHistory) ? oldP.positionHistory.slice(0, 9) : [oldPos];
+    let history = historyFromOld.length > 0 ? historyFromOld.slice() : [oldPos];
+
+    const lastPos = history[0] || oldPos;
+    if (lastPos[0] !== currentPos[0] || lastPos[1] !== currentPos[1]) {
+        history.unshift(currentPos);
+    }
+
+    if (history.length === 1 && oldP) {
+        history.push(oldPos);
+    }
+
+    incomingPlayer.positionHistory = history.slice(0, 10);
+}
+
+function remoteActivityScore(p) {
+    const moveTime = p.lastMoveTime || 0;
+    const recvTime = p._clientReceivedAt || 0;
+    return moveTime * 1e6 + recvTime;
+}
+
+/** 每個 char_id 只返回一個遠端玩家（揀最近活動嗰個 socket，避免重影同凍結） */
+export function getRemotePlayersForRender(mapId) {
+    const buckets = new Map();
+
+    for (const id in allPlayers) {
+        if (id === myId) continue;
+        const p = allPlayers[id];
+        if (!p || p.currentMapId !== mapId) continue;
+        if (p.char_id && player.char_id && p.char_id === player.char_id) continue;
+
+        const key = p.char_id != null ? String(p.char_id) : id;
+        const existing = buckets.get(key);
+        if (!existing || remoteActivityScore(p) >= remoteActivityScore(existing)) {
+            buckets.set(key, p);
+        }
+    }
+
+    return Array.from(buckets.values());
+}
+
+/** 其他玩家：依本地時間戳完成插值，避免用遠端 moveStartTime 造成跳格 */
+export function updateRemotePlayers(timestamp) {
+    const now = timestamp || performance.now();
+    for (const id in allPlayers) {
+        if (id === myId) continue;
+        const p = allPlayers[id];
+        if (!p._visualMoving || !p.localMoveStartTime) continue;
+        const duration = p.currentMapId === 'map004'
+            ? (p._moveDuration3D || MAP004_MOVE_STRAIGHT_MS)
+            : MOVE_DURATION;
+        const prog = Math.min((now - p.localMoveStartTime) / duration, 1);
+        if (prog >= 1) {
+            p._visualMoving = false;
+            p.localMoveStartTime = 0;
+            delete p._interpFromX;
+            delete p._interpFromY;
+            delete p._interpToX;
+            delete p._interpToY;
+            delete p._moveDuration3D;
+        }
+    }
+}
+
+export function isRemotePlayerVisuallyMoving(p, now) {
+    if (!p || p.id === myId) return false;
+    const moveStart = p.localMoveStartTime || 0;
+    if (moveStart <= 0) {
+        return !!(p.lastMoveTime && (Date.now() - p.lastMoveTime) < REMOTE_IDLE_DELAY_MS);
+    }
+    const duration = p.currentMapId === 'map004'
+        ? (p._moveDuration3D || MAP004_MOVE_STRAIGHT_MS)
+        : MOVE_DURATION;
+    const prog = Math.min((now - moveStart) / duration, 1);
+    if (p.isMoving || p._visualMoving) {
+        if (prog < 1) return true;
+        // 插值已完成但 server 尚未確認停步：保持行路狀態，避免 snap 回起點
+        if (p.isMoving) return true;
+    }
+    return !!(p.lastMoveTime && (Date.now() - p.lastMoveTime) < REMOTE_IDLE_DELAY_MS);
+}
+
+// 👑 終極修復 2：重寫動畫計算，為 2D/3D 各設其道
+export function getRemotePlayerInterpolation(p, now) {
+    const moveStart = p.localMoveStartTime || 0;
+    if (moveStart <= 0) return null;
+
+    if (p.currentMapId === 'map004') {
+        if (p.isMoving && p.targetGridX !== undefined && p.targetGridY !== undefined) {
+            const duration = p._moveDuration3D || getMap004MoveDuration(p.gridX, p.gridY, p.targetGridX, p.targetGridY);
+            const prog = Math.min((now - moveStart) / duration, 1);
+            const toX = p.targetGridX;
+            const toY = p.targetGridY;
+
+            return {
+                fromX: p.gridX,
+                fromY: p.gridY,
+                toX,
+                toY,
+                prog: prog >= 1 ? 1 : prog
+            };
+        }
+
+        if (p._visualMoving && p._interpFromX !== undefined) {
+            const duration = p._moveDuration3D || MAP004_MOVE_STRAIGHT_MS;
+            const prog = Math.min((now - moveStart) / duration, 1);
+            const toX = p._interpToX;
+            const toY = p._interpToY;
+
+            return {
+                fromX: p._interpFromX,
+                fromY: p._interpFromY,
+                toX,
+                toY,
+                prog: prog >= 1 ? 1 : prog
+            };
+        }
+
+        return null;
+    }
+
+    if (p._visualMoving && p._interpFromX !== undefined) {
+        const prog = Math.min((now - moveStart) / MOVE_DURATION, 1);
+        return {
+            fromX: p._interpFromX,
+            fromY: p._interpFromY,
+            toX: p._interpToX,
+            toY: p._interpToY,
+            prog: prog >= 1 ? 1 : prog
+        };
+    }
+
+    if (p.isMoving && p.targetGridX !== undefined && p.targetGridY !== undefined) {
+        const prog = Math.min((now - moveStart) / MOVE_DURATION, 1);
+        return {
+            fromX: p.gridX,
+            fromY: p.gridY,
+            toX: p.targetGridX,
+            toY: p.targetGridY,
+            prog: prog >= 1 ? 1 : prog
+        };
+    }
+
+    return null;
+}
+
+
 // --- Callback Registration ---
 export function onChat(callback) { onChatMessage = callback; }
 export function onPlayersUpdated(callback) { onPlayerUpdate = callback; }
 export function onPlayerDisconnected(callback) { onPlayerLeft = callback; }
 export function onConnectionLost(callback) { onDisconnect = callback; }
+export function onPartyUpdate(callback) { onPartyUpdateCb = callback; }
+export function onPartyError(callback) { onPartyErrorCb = callback; }
+export function onPartyMapSync(callback) { onPartyMapSyncCb = callback; }
+export function onPartyEncounterStart(callback) { onPartyEncounterStartCb = callback; }
+export function onBattleTimeline(callback) { onBattleTimelineCb = callback; }
+export function onPartyBattleEnd(callback) { onPartyBattleEndCb = callback; }
+export function onPvpBattleStart(callback) { onPvpBattleStartCb = callback; }
+export function onPvpError(callback) { onPvpErrorCb = callback; }
+export function onPvpNotify(callback) { onPvpNotifyCb = callback; }
 
 // --- Sending Messages to the Server ---
 
@@ -143,8 +479,22 @@ function injectCurrentState(state) {
     }
     if (!state.name && player.name) state.name = player.name;
     if (state.skin_id === undefined && player.skin_id !== undefined) state.skin_id = player.skin_id;
+    if (!state.char_id && player.char_id) state.char_id = player.char_id;
+    if (!state.char_id) {
+        try {
+            const ud = JSON.parse(localStorage.getItem('game_user_data') || '{}');
+            if (ud.char_id) state.char_id = ud.char_id;
+        } catch (_) {}
+    }
+    state.isBattling = !!window.isBattling;
     
     return state;
+}
+
+export function sendBattleStatus(isBattling) {
+    if (socket && socket.connected) {
+        socket.emit('battle_status', { isBattling: !!isBattling });
+    }
 }
 
 export function sendPlayerState(state) { 
@@ -165,4 +515,114 @@ export function sendChat(text) {
     if (socket && socket.connected) { 
         socket.emit('chat', { text: text }); 
     }
+}
+
+export function sendPartyJoin(targetId) {
+    if (socket && socket.connected) {
+        socket.emit('party_join', { targetId });
+    }
+}
+
+export function sendPartyLeave() {
+    if (socket && socket.connected) {
+        socket.emit('party_leave');
+    }
+}
+
+export function sendPartyDisband() {
+    if (socket && socket.connected) {
+        socket.emit('party_disband');
+    }
+}
+
+export function sendPartyEncounter(tierInfo) {
+    if (socket && socket.connected) {
+        socket.emit('party_encounter', { tierInfo });
+    }
+}
+
+export function sendBattleCommand(battleId, command) {
+    if (socket && socket.connected && battleId && command) {
+        socket.emit('battle_command', { battleId, command });
+    }
+}
+
+export function sendPvpStart(targetId) {
+    if (socket && socket.connected && targetId) {
+        socket.emit('pvp_start', { targetId });
+    }
+}
+
+export function sendTradeStart(targetId, targetCharId) {
+    if (socket && socket.connected && (targetId || targetCharId)) {
+        socket.emit('trade_start', { targetId, targetCharId });
+    }
+}
+
+export function sendTradeUpdate(payload) {
+    if (socket && socket.connected) {
+        socket.emit('trade_update', payload);
+    }
+}
+
+export function sendTradeLock() {
+    if (socket && socket.connected) socket.emit('trade_lock');
+}
+
+export function sendTradeUnlock() {
+    if (socket && socket.connected) socket.emit('trade_unlock');
+}
+
+export function sendTradeConfirm() {
+    if (socket && socket.connected) socket.emit('trade_confirm');
+}
+
+export function sendTradeCancel() {
+    if (socket && socket.connected) socket.emit('trade_cancel');
+}
+
+export function onTradeOpen(cb) {
+    if (socket) socket.on('trade_open', cb);
+}
+
+export function onTradeState(cb) {
+    if (socket) socket.on('trade_state', cb);
+}
+
+export function onTradeComplete(cb) {
+    if (socket) socket.on('trade_complete', cb);
+}
+
+export function onTradeCancel(cb) {
+    if (socket) socket.on('trade_cancel', cb);
+}
+
+export function onTradeError(cb) {
+    if (socket) socket.on('trade_error', cb);
+}
+
+export function bindTradeHandlers(handlers) {
+    if (!socket) return;
+    socket.off('trade_open');
+    socket.off('trade_state');
+    socket.off('trade_complete');
+    socket.off('trade_cancel');
+    socket.off('trade_error');
+    if (handlers.onOpen) socket.on('trade_open', handlers.onOpen);
+    if (handlers.onState) socket.on('trade_state', handlers.onState);
+    if (handlers.onComplete) socket.on('trade_complete', handlers.onComplete);
+    if (handlers.onCancel) socket.on('trade_cancel', handlers.onCancel);
+    if (handlers.onError) socket.on('trade_error', handlers.onError);
+}
+
+if (typeof window !== 'undefined') {
+    window.sendPartyEncounter = sendPartyEncounter;
+    window.sendBattleCommand = sendBattleCommand;
+    window.sendPvpStart = sendPvpStart;
+    window.sendTradeStart = sendTradeStart;
+    window.sendTradeUpdate = sendTradeUpdate;
+    window.sendTradeLock = sendTradeLock;
+    window.sendTradeUnlock = sendTradeUnlock;
+    window.sendTradeConfirm = sendTradeConfirm;
+    window.sendTradeCancel = sendTradeCancel;
 }

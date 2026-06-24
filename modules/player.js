@@ -1,7 +1,19 @@
-
-import { MOVE_DURATION, GRID_SIZE } from './config.js';
+import { MOVE_DURATION, PARTY_FOLLOW_DURATION, GRID_SIZE } from './config.js';
 import { sendMove } from './network.js';
-import { startBattle } from './game.js'; 
+
+function shouldShowPetLocal() {
+    const p = player;
+    if (!p.active_pet?.monster_id) return false;
+    if (Number(p.active_pet.hp) <= 0) return false;
+    const party = window.myCurrentParty;
+    if (!party || !party.members) return true;
+    return party.members.length === 0;
+}
+
+function isPartyMember() {
+    const party = window.myCurrentParty;
+    return !!(party && party.leader && party.leader !== window.myId);
+} 
 
 export let player = {
     name: "Hero",
@@ -59,7 +71,7 @@ export function initInput() {
 }
 
 function canMove(gx, gy) {
-    if (window.isBattling) return false;
+    if (window.isBattling || window.isInTrade) return false;
     let cfg = window.currentMapConfig;
     if (!cfg || !cfg.collisionMapData || cfg.collisionMapData.length === 0) return true;
     if (gx < 0 || gx >= cfg.width || gy < 0 || gy >= cfg.height) return false;
@@ -74,8 +86,122 @@ function canMove(gx, gy) {
     return true;
 }
 
+export function snapPlayerToGrid(gx, gy) {
+    const gs = window.currentMapConfig?.mapId === 'map004' ? 32 : GRID_SIZE;
+    player.isMoving = false;
+    player._fromPartyFollow = false;
+    player._moveDuration = MOVE_DURATION;
+    player.gridX = gx;
+    player.gridY = gy;
+    player.targetGridX = gx;
+    player.targetGridY = gy;
+    player.pixelX = gx * gs + gs / 2;
+    player.pixelY = gy * gs + gs / 2;
+    player.x = player.pixelX;
+    player.y = player.pixelY;
+    sendMove({
+        isMoving: false,
+        gridX: gx,
+        gridY: gy,
+        face: player.face,
+        currentView: player.currentView,
+        view: player.currentView,
+        lastMoveTime: Date.now(),
+    });
+}
+
+// player.js — 升級版 tryStepMove（精準捕捉八方向）
+
+export function tryStepMove(dx, dy, timestamp, opts = {}) {
+    if (window.isInTrade) return false;
+    if (window.hospitalEntryLock || window.isInHospital) return false;
+    if (window.weaponShopEntryLock || window.isInWeaponShop) return false;
+    if (window.adventureShopEntryLock || window.isInAdventureShop) return false;
+    if (window.isInWellShop) return false;
+    if (player.isMoving || (dx === 0 && dy === 0)) return false;
+
+    const newTargetX = player.gridX + dx;
+    const newTargetY = player.gridY + dy;
+
+    if (!canMove(newTargetX, newTargetY)) return false;
+
+    player._fromPartyFollow = !!opts.fromParty;
+    if (opts.fromParty && opts.syncStartTime != null) {
+        player.moveStartTime = opts.syncStartTime;
+        player._moveDuration = opts.syncDuration || MOVE_DURATION;
+    } else {
+        player.moveStartTime = timestamp;
+        player._moveDuration = opts.fromParty ? (opts.syncDuration || PARTY_FOLLOW_DURATION) : MOVE_DURATION;
+    }
+    player.isMoving = true;
+    player.targetGridX = newTargetX;
+    player.targetGridY = newTargetY;
+    player.lastMoveTime = Date.now();
+
+    // 👑 萬能解算：根據 dx, dy 的組合，精準判定魔力寶貝正宗 8 個方向！
+    if (dx === 0 && dy > 0)  player.currentView = "front";       // 正面向下
+    if (dx > 0  && dy > 0)  player.currentView = "down-right";  // 斜向右下
+    if (dx > 0  && dy === 0) player.currentView = "right";       // 正面向右
+    if (dx > 0  && dy < 0)  player.currentView = "up-right";    // 斜向右上
+    if (dx === 0 && dy < 0)  player.currentView = "up";          // 正面向上
+    if (dx < 0  && dy < 0)  player.currentView = "up-left";     // 斜向左上
+    if (dx < 0  && dy === 0) player.currentView = "left";       // 正面向左
+    if (dx < 0  && dy > 0)  player.currentView = "down-left";   // 斜向左下
+
+    // 💡 左右鏡像大鎖（因為我哋大圖用左鏡像工法，向左轉時自動控制畫布反轉）
+    player.face = dx !== 0 ? (dx > 0 ? 1 : -1) : player.face;
+
+    sendMove({
+        isMoving: true,
+        gridX: player.gridX,
+        gridY: player.gridY,
+        targetGridX: newTargetX,
+        targetGridY: newTargetY,
+        moveStartTime: timestamp,
+        face: player.face,
+        currentView: player.currentView,
+        view: player.currentView,
+        lastMoveTime: player.lastMoveTime,
+    });
+    return true;
+}
+
 export function updatePlayerMovement(timestamp) {
-    if (player.isMoving) return;
+    if (player.isMoving || isPartyMember()) return;
+
+    if (window.hospitalEntryLock || window.weaponShopEntryLock || window.adventureShopEntryLock) return;
+
+    if (window.isInWellShop) {
+        const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
+        if (down && typeof window.exitWellShop === 'function') {
+            window.exitWellShop();
+        }
+        return;
+    }
+
+    if (window.isInHospital) {
+        const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
+        if (down && typeof window.exitHospital === 'function') {
+            window.exitHospital();
+        }
+        return;
+    }
+
+    if (window.isInWeaponShop) {
+        const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
+        if (down && typeof window.exitWeaponShop === 'function') {
+            window.exitWeaponShop();
+        }
+        return;
+    }
+
+    if (window.isInAdventureShop) {
+        const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
+        if (down && typeof window.exitAdventureShop === 'function') {
+            window.exitAdventureShop();
+        }
+        return;
+    }
 
     let dx = 0, dy = 0;
     if (keys['ArrowUp'] || keys['KeyW'] || (joyInput.isTouching && joyInput.y < -0.3)) dy = -1;
@@ -85,34 +211,12 @@ export function updatePlayerMovement(timestamp) {
     else if (keys['ArrowRight'] || keys['KeyD'] || (joyInput.isTouching && joyInput.x > 0.3)) dx = 1;
 
     if (dx !== 0 || dy !== 0) {
-        const newTargetX = player.gridX + dx;
-        const newTargetY = player.gridY + dy;
-
-        if (canMove(newTargetX, newTargetY)) {
-            player.isMoving = true;
-            player.targetGridX = newTargetX;
-            player.targetGridY = newTargetY;
-            player.moveStartTime = timestamp;
-            player.lastMoveTime = Date.now();
-            player.currentView = dx !== 0 ? "side" : (dy < 0 ? "back" : "front");
-            player.face = dx !== 0 ? (dx > 0 ? 1 : -1) : player.face;
-
-            sendMove({
-                isMoving: true,
-                gridX: player.gridX,
-                gridY: player.gridY,
-                targetGridX: newTargetX,
-                targetGridY: newTargetY,
-                moveStartTime: timestamp, 
-                face: player.face,
-                view: player.currentView,
-            });
-        }
+        tryStepMove(dx, dy, timestamp);
     }
 }
 
 // 🚀【第二階段】升級「觸發器」：一個能讀懂設計文檔的「情報官」
-function checkEncounter() {
+export function checkEncounter() {
     const mapConfig = window.currentMapConfig;
     if (!mapConfig || mapConfig.mapId !== 'map004' || !mapConfig.encounterTiers) return;
 
@@ -143,9 +247,18 @@ function checkEncounter() {
 
     // 2. 根據情報中的「遇敵率」，擲出命運的骰子
     if (Math.random() < tierInfo.rate) {
-        // 3. 觸發戰鬥！打包「作戰指令」，傳送給戰鬥執行者
-        console.log(`%c✨ 遭遇戰！觸發了 ${tierInfo.rate * 100}% 的機率，作戰指令已發送。`, 'color: #00ffea');
-        startBattle(tierInfo);
+        // 3. 遭遇戰：如果是隊長隊伍模式則由後台統一發起，否則直接本地進入戰鬥。
+        console.log(`%c✨ 遭遇戰！觸發了 ${tierInfo.rate * 100}% 的機率。`, 'color: #00ffea');
+        if (window.myCurrentParty && window.myCurrentParty.leader && window.myCurrentParty.leader !== window.myId) {
+            return;
+        }
+        if (window.myCurrentParty && window.myCurrentParty.leader === window.myId && typeof window.sendPartyEncounter === 'function') {
+            window.sendPartyEncounter(tierInfo);
+            return;
+        }
+        if (typeof window.startEncounterBattle === 'function') {
+            window.startEncounterBattle(tierInfo);
+        }
     }
 }
 
@@ -153,7 +266,8 @@ export function interpolatePlayerPosition(timestamp) {
     if (!player.isMoving) return;
     const currentGridSize = window.currentMapConfig.mapId === 'map004' ? 32 : GRID_SIZE;
 
-    let prog = Math.min((timestamp - player.moveStartTime) / MOVE_DURATION, 1);
+    const moveDur = player._moveDuration || MOVE_DURATION;
+    let prog = Math.min((timestamp - player.moveStartTime) / moveDur, 1);
     
     const newPixelX = (player.gridX * currentGridSize + (currentGridSize / 2)) + (player.targetGridX - player.gridX) * currentGridSize * prog;
     const newPixelY = (player.gridY * currentGridSize + (currentGridSize / 2)) + (player.targetGridY - player.gridY) * currentGridSize * prog;
@@ -164,10 +278,10 @@ export function interpolatePlayerPosition(timestamp) {
 
     if (prog === 1) {
         player.isMoving = false;
+        player.lastMoveTime = Date.now(); // 💡 關鍵：移動結束的一瞬間立刻更新時間戳
         player.gridX = player.targetGridX;
         player.gridY = player.targetGridY;
         
-        // Push the new position to the history for the pet
         player.positionHistory.unshift([player.gridX, player.gridY]);
         if (player.positionHistory.length > 10) {
             player.positionHistory.pop();
@@ -178,19 +292,43 @@ export function interpolatePlayerPosition(timestamp) {
             gridX: player.gridX,
             gridY: player.gridY,
             face: player.face,
+            currentView: player.currentView,
             view: player.currentView,
+            lastMoveTime: player.lastMoveTime,
         });
 
-        // 呼叫全新的「情報官」
-        checkEncounter();
+        const fromParty = player._fromPartyFollow;
+        player._fromPartyFollow = false;
+        player._moveDuration = MOVE_DURATION;
 
-        // Data-driven trigger check
-        if (mapTransitionCallback && window.currentMapConfig && window.currentMapConfig.triggers) {
+        if (!fromParty) {
+            checkEncounter();
+        }
+
+        if (!fromParty && mapTransitionCallback && window.currentMapConfig && window.currentMapConfig.triggers) {
             const triggers = window.currentMapConfig.triggers;
             for (const trigger of triggers) {
                 if (trigger.type === 'teleport' && player.gridX === trigger.x && player.gridY === trigger.y) {
                     mapTransitionCallback(trigger.targetMap, trigger.targetX, trigger.targetY);
-                    break; 
+                    break;
+                }
+                if (trigger.type === 'hospital' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInHospital && !window.hospitalEntryLock && typeof window.startHospitalEntry === 'function') {
+                        window.startHospitalEntry(player.gridX, player.gridY);
+                    }
+                    break;
+                }
+                if (trigger.type === 'weapon_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInWeaponShop && !window.weaponShopEntryLock && typeof window.startWeaponShopEntry === 'function') {
+                        window.startWeaponShopEntry(player.gridX, player.gridY);
+                    }
+                    break;
+                }
+                if (trigger.type === 'adventure_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInAdventureShop && !window.adventureShopEntryLock && typeof window.startAdventureShopEntry === 'function') {
+                        window.startAdventureShopEntry(player.gridX, player.gridY);
+                    }
+                    break;
                 }
             }
         }

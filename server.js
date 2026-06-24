@@ -1,21 +1,200 @@
 // server.js
-// v45.1: ✨【修復】修正玩家不可見問題與線上人數統計邏輯。
+// v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 const express = require('express');
-const http = require('http');
+const https = require('https'); 
 const { Server } = require('socket.io');
-const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const cors = require('cors');
 const fs = require('fs');
+const mysql = require('mysql2'); 
 
+const { pathToFileURL } = require('url');
 const { MonsterDB } = require('./pet/MonsterDB.js');
+
+let BE = null;
+let SkillDB = null;
+
+async function loadBattleEngine() {
+    if (!BE) BE = await import(pathToFileURL(path.join(__dirname, 'battle', 'BattleEngine.js')).href);
+    return BE;
+}
+
+async function loadSkillDB() {
+    if (!SkillDB) SkillDB = require('./skill/skill_database.cjs');
+    return SkillDB;
+}
+
+async function loadCharSkillRows(charId, txDb = null) {
+    const all = txDb?.all || dbAll;
+    return all(
+        `SELECT ps.player_skill_id, ps.char_id, ps.skill_id, ps.level, ps.exp, ps.hotbar_slot,
+                sd.skill_key, sd.name, sd.category, sd.sub_category, sd.max_level,
+                sd.base_mp_cost, sd.effect_id, sd.description
+         FROM Player_Skills ps
+         JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+         WHERE ps.char_id = ?
+         ORDER BY sd.category, ps.hotbar_slot IS NULL, ps.hotbar_slot, sd.name`,
+        [charId]
+    );
+}
+
+async function formatSkillRow(row, be, skillDb) {
+    const meta = skillDb.getSkillMeta(row.skill_key);
+    const level = row.level || 1;
+    const exp = row.exp || 0;
+    const maxLevel = row.max_level || skillDb.SKILL_MAX_LEVEL;
+    return {
+        playerSkillId: row.player_skill_id,
+        skillId: row.skill_id,
+        skillKey: row.skill_key,
+        name: row.name,
+        category: row.category,
+        subCategory: row.sub_category,
+        level,
+        exp,
+        maxLevel,
+        hotbarSlot: row.hotbar_slot,
+        effectId: row.effect_id || meta?.effectId || null,
+        description: row.description,
+        expProgress: be.calcSkillExpProgress(level, exp, maxLevel),
+        computedStats: be.buildSkillComputedStats(meta, level),
+        meta: meta ? {
+            isMagic: meta.isMagic,
+            isHeal: meta.isHeal,
+            powerMult: meta.powerMult,
+            baseMp: meta.baseMp,
+        } : null,
+    };
+}
+
+async function formatCharSkills(charId, txDb = null) {
+    const be = await loadBattleEngine();
+    const skillDb = await loadSkillDB();
+    const rows = await loadCharSkillRows(charId, txDb);
+    return Promise.all(rows.map(r => formatSkillRow(r, be, skillDb)));
+}
+
+async function applySkillUsesToDb(charId, skillUses, tx) {
+    if (!skillUses?.length) return [];
+    const be = await loadBattleEngine();
+    const skillDb = await loadSkillDB();
+    const report = [];
+    for (const { skillKey, count } of skillUses) {
+        const useCount = Math.max(0, parseInt(count, 10) || 0);
+        if (!skillKey || useCount <= 0) continue;
+        const rows = await tx.all(
+            `SELECT ps.level, ps.exp, ps.skill_id, sd.skill_key, sd.name, sd.max_level
+             FROM Player_Skills ps
+             JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+             WHERE ps.char_id = ? AND sd.skill_key = ?`,
+            [charId, skillKey]
+        );
+        if (rows.length === 0) continue;
+        const row = rows[0];
+        const gained = useCount * skillDb.SKILL_EXP_PER_USE;
+        const applied = be.applySkillExpGain(row.level, row.exp, gained, row.max_level || skillDb.SKILL_MAX_LEVEL);
+        await tx.run(
+            'UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
+            [applied.level, applied.exp, charId, row.skill_id]
+        );
+        const meta = skillDb.getSkillMeta(skillKey);
+        report.push({
+            skillKey,
+            name: row.name,
+            gained,
+            level: applied.level,
+            exp: applied.exp,
+            leveledUp: applied.leveledUp,
+            expProgress: be.calcSkillExpProgress(applied.level, applied.exp, row.max_level || skillDb.SKILL_MAX_LEVEL),
+            computedStats: be.buildSkillComputedStats(meta, applied.level),
+        });
+    }
+    return report;
+}
+
+function getSkillMetaFromCache(skillKey, skillCache) {
+    if (!skillCache) return null;
+    return skillCache.find(s => s.skillKey === skillKey) || null;
+}
+
+function resolveSkillMpCost(skillMeta, level, be) {
+    if (!skillMeta) return 0;
+    if (skillMeta.skillKind === 'v2_combo' || skillMeta.skillKind === 'v2_power_slash') {
+        if (be && typeof be.computeV2TechniqueMpCost === 'function') {
+            return be.computeV2TechniqueMpCost(level || 1);
+        }
+        return 10 * Math.max(1, level || 1);
+    }
+    if (be && typeof be.computeSkillMpCost === 'function') {
+        return be.computeSkillMpCost(skillMeta.baseMp ?? skillMeta.base_mp_cost ?? 0, level || 1, skillMeta);
+    }
+    return skillMeta.baseMp ?? skillMeta.base_mp_cost ?? 0;
+}
+
+function techniqueMpLabel(meta) {
+    const step = meta?.mpPerLevel ?? meta?.baseMp ?? 10;
+    return `${step}（每升Lv +${step}）`;
+}
+
+async function dbUserGoldAndSlots(charId, query = dbAll) {
+    try {
+        const rows = await query('SELECT gold, skill_slot_max FROM users WHERE id = ?', [charId]);
+        if (!rows.length) return null;
+        return { gold: rows[0].gold ?? 0, skillSlotMax: rows[0].skill_slot_max ?? 10 };
+    } catch (err) {
+        if (err.code === 'ER_BAD_FIELD_ERROR') {
+            const rows = await query('SELECT gold FROM users WHERE id = ?', [charId]);
+            if (!rows.length) return null;
+            return { gold: rows[0].gold ?? 0, skillSlotMax: 10 };
+        }
+        throw err;
+    }
+}
+
+async function dbLearnedSkillKeys(charId, query = dbAll) {
+    try {
+        const rows = await query(
+            'SELECT sd.skill_key FROM Player_Skills ps JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id WHERE ps.char_id = ?',
+            [charId]
+        );
+        return new Set(rows.map(r => r.skill_key));
+    } catch (err) {
+        console.warn('[Skills] learned query failed:', err.message);
+        return new Set();
+    }
+}
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const DB_PATH = './pika-online/molai_game.db';
 
-const server = http.createServer(app);
+// 🐬 建立 MariaDB 連線池
+const pool = mysql.createPool({
+    host: '10.0.3.1',
+    user: 'root',
+    password: 'lai4lai5',
+    database: 'molai_game',
+    port: 3307,
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0
+});
+const dbPromise = pool.promise();
+
+// 🔒 萬能拍檔安全核心：讀取 Let's Encrypt SSL 憑證
+let sslOptions = {};
+try {
+    sslOptions = {
+        key: fs.readFileSync(path.join(__dirname, 'ssl', 'ssl.key')),
+        cert: fs.readFileSync(path.join(__dirname, 'ssl', 'ssl.crt'))
+    };
+    console.log('✅ 【安全提示】Let\'s Encrypt SSL 憑證金鑰載入成功！');
+} catch (sslErr) {
+    console.error('❌ 【安全錯誤】找不到 ssl/ssl.key 或 ssl/ssl.crt！請檢查檔案是否擺對位置！', sslErr.message);
+    process.exit(1);
+}
+
+const server = https.createServer(sslOptions, app);
 const io = new Server(server, {
     cors: {
         origin: "*",
@@ -23,20 +202,37 @@ const io = new Server(server, {
     }
 });
 
+// ⚔️ 魔力寶貝角色／寵物屬性公式（Lv1 補底 + 線性 BP）
 const calculateCombatStats = (bp) => {
     const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
+    const f = Math.floor;
+    const maxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
+    const maxMp = f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20);
+    const atk = f(20 + v + s * 3 + t * 0.5 + a * 0.5 + m * 1.5);
+    const def = f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75);
+    const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75);
+    const minDmg = Math.max(1, f(atk * 0.1));
+    const refAgi = 40;
+    const calcHit = (att, def) => {
+        const diff = (att || 0) - (def || 0);
+        return Math.max(5, Math.min(95, Math.floor(75 + diff * 0.7)));
+    };
+    const hitVsRef = calcHit(agi, refAgi);
+    const beHitVsRef = calcHit(refAgi, agi);
     return {
-        maxHp: Math.floor(20 + v * 8 + s * 2 + t * 2 - m * 0.3),
-        maxMp: Math.floor(20 + m * 10 + v + s + t),
-        atk: Math.floor(s * 2.3 + v * 0.2 + t * 0.2 - m * 0.1),
-        def: Math.floor(t * 2.3 + v * 0.2 + s * 0.2 - m * 0.1),
-        agi: Math.floor(a * 2 + v * 0.2 + s * 0.2 + t * 0.2),
-        hit: Math.min(100, 90 + (a * 0.1)).toFixed(1),
-        avd: (5 + (a * 0.15)).toFixed(1)
+        maxHp,
+        maxMp,
+        atk,
+        def,
+        agi,
+        minDmg,
+        hitVsRef,
+        beHitVsRef,
+        dodgeVsRef: 100 - beHitVsRef,
     };
 };
 
-// ❤️【寵物AI系統-BugFix】生成 AI 指令集的輔助函式
+// ❤️【寵物AI系統】生成 AI 指令集的輔助函式
 function generateAndShuffleAICommands() {
     let commands = [
         ...Array(8).fill('attack'), ...Array(4).fill('defense'), ...Array(2).fill('standby'),
@@ -49,28 +245,431 @@ function generateAndShuffleAICommands() {
     return commands;
 }
 
-const db = new sqlite3.Database(DB_PATH, (err) => { if (err) { console.error("DB Error:", err.message); process.exit(1); } else { console.log(`✅ DB Connected: ${DB_PATH}`); } });
-function dbAll(sql, params = []) { return new Promise((resolve, reject) => { db.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows)); }); }
-function dbRun(sql, params = []) { return new Promise((resolve, reject) => { db.run(sql, params, function(err) { err ? reject(err) : resolve({ lastID: this.lastID, changes: this.changes }); }); }); }
+// 🛠️ MySQL 查詢封裝（mysql2 pool，唔支援 SQLite）
+async function dbAll(sql, params = []) {
+    const [rows] = await dbPromise.execute(sql, params);
+    return rows;
+}
 
-async function initializeDatabase() {
+async function dbRun(sql, params = []) {
+    const [result] = await dbPromise.execute(sql, params);
+    return {
+        lastID: result.insertId,
+        changes: result.affectedRows
+    };
+}
+
+// MySQL 連線池必須用同一條 connection 做 transaction
+async function withTransaction(work) {
+    const conn = await dbPromise.getConnection();
+    const tx = {
+        all: async (sql, params = []) => {
+            const [rows] = await conn.execute(sql, params);
+            return rows;
+        },
+        run: async (sql, params = []) => {
+            const [result] = await conn.execute(sql, params);
+            return { lastID: result.insertId, changes: result.affectedRows };
+        }
+    };
     try {
-        await dbRun("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT UNIQUE, password TEXT, char_name TEXT, skin_id INTEGER, bp_data TEXT, ele_data TEXT, level INTEGER, hp INTEGER, mp INTEGER, bp_points INTEGER, exp INTEGER, battle_pos INTEGER DEFAULT 1)");
-        await dbRun("CREATE TABLE IF NOT EXISTS Player_Inventory (instance_id INTEGER PRIMARY KEY, username TEXT, item_id TEXT, slot_id INTEGER, quantity INTEGER)");
-        await dbRun("CREATE TABLE IF NOT EXISTS Player_Pets (pet_id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER NOT NULL, monster_id INTEGER NOT NULL, pet_name TEXT, creator_name TEXT, level INTEGER DEFAULT 1, hp INTEGER, mp INTEGER, exp INTEGER, bp TEXT, is_active INTEGER DEFAULT 0, ai_commands TEXT)");
-        console.log('--- DB Init OK ---');
+        await conn.beginTransaction();
+        const result = await work(tx);
+        await conn.commit();
+        return result;
     } catch (err) {
-        console.error('❌ DB Init Fail:', err.message); process.exit(1);
+        await conn.rollback();
+        throw err;
+    } finally {
+        conn.release();
     }
 }
 
+function parseJsonField(value, fallback = {}) {
+    if (value == null || value === '') return fallback;
+    if (typeof value === 'object') return value;
+    try { return JSON.parse(value); } catch { return fallback; }
+}
+
+const ITEM_STACK_META = {
+    0: { maxStack: 20, name: '回血藥', iconID: 0, price: 10, stackable: true },
+    2: { maxStack: 1, name: '新手劍', iconID: 84, price: 10, stackable: false },
+    3: { maxStack: 20, name: '犘拉村井水', iconID: 758, price: 5, stackable: true },
+    201: { maxStack: 100, name: '妖嬈曼陀羅印証', iconID: 298, price: 10, stackable: true },
+    501: { maxStack: 50, name: '紅色藥水', iconID: 18, price: 10, stackable: true },
+};
+
+const ITEM_SHOP_BUY_PRICES = {
+    2: 50,
+    3: 5,
+};
+
+const ITEM_USE_EFFECTS = {
+    0: { hp: 100 },
+    3: { hp: 10 },
+    501: { hp: 50 },
+};
+
+const DAILY_RESET_HOUR = 6;
+const QUEST_TZ_OFFSET_MIN = 8 * 60;
+
+const GUARD_WATER_QUEST_KEYS = new Set(['guard_north', 'guard_east', 'guard_south']);
+const GUARD_WATER_REWARD = 100;
+const GUARD_WATER_ITEM_ID = 3;
+
+function getDailyPeriodKey(now = new Date()) {
+    const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+    const local = new Date(utcMs + QUEST_TZ_OFFSET_MIN * 60000);
+    let y = local.getFullYear();
+    let m = local.getMonth();
+    let d = local.getDate();
+    if (local.getHours() < DAILY_RESET_HOUR) {
+        const prev = new Date(local);
+        prev.setDate(prev.getDate() - 1);
+        y = prev.getFullYear();
+        m = prev.getMonth();
+        d = prev.getDate();
+    }
+    return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+async function findBagStack(all, username, itemId) {
+    const rows = await all(
+        'SELECT * FROM Player_Inventory WHERE username = ? AND item_id = ? AND slot_id >= 0 AND slot_id <= 19 ORDER BY slot_id ASC',
+        [username, itemId]
+    );
+    return rows.find((r) => (Number(r.quantity) || 1) > 0) || null;
+}
+
+async function deductBagItem(all, run, username, itemId, qty = 1) {
+    const row = await findBagStack(all, username, itemId);
+    if (!row) return { success: false, message: '背包沒有摩拉村井水' };
+    const have = Number(row.quantity) || 1;
+    if (have < qty) return { success: false, message: '井水數量不足' };
+    const instId = row.instance_id;
+    if (have <= qty) {
+        await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
+    } else {
+        await run(
+            'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
+            [qty, instId, username]
+        );
+    }
+    return { success: true, instanceId: instId, quantity: qty };
+}
+
+function getItemSellPrice(itemId) {
+    const meta = ITEM_STACK_META[itemId];
+    if (!meta || meta.price == null) return null;
+    return meta.price;
+}
+
+async function findEmptyBagSlot(all, username) {
+    const invRows = await all('SELECT slot_id FROM Player_Inventory WHERE username = ?', [username]);
+    const used = new Set(invRows.map(r => Number(r.slot_id)));
+    for (let s = 0; s < 20; s++) {
+        if (!used.has(s)) return s;
+    }
+    return null;
+}
+
+async function grantShopItem(username, itemId, qty, tx) {
+    const { all, run } = tx;
+    const meta = ITEM_STACK_META[itemId] || { maxStack: 99, stackable: true };
+    let remaining = Math.max(1, qty || 1);
+    let grantedQty = 0;
+
+    if (meta.stackable !== false) {
+        const invRows = await all('SELECT * FROM Player_Inventory WHERE username = ? ORDER BY slot_id ASC', [username]);
+        const existing = invRows.find(r =>
+            Number(r.item_id) === Number(itemId) && Number(r.quantity) < (meta.maxStack || 99)
+        );
+        if (existing && remaining > 0) {
+            const add = Math.min(remaining, (meta.maxStack || 99) - Number(existing.quantity));
+            await run('UPDATE Player_Inventory SET quantity = quantity + ? WHERE instance_id = ?', [add, existing.instance_id]);
+            remaining -= add;
+            grantedQty += add;
+        }
+        while (remaining > 0) {
+            const slot = await findEmptyBagSlot(all, username);
+            if (slot == null) throw new Error('背包已滿');
+            const stackQty = Math.min(remaining, meta.maxStack || 99);
+            await run(
+                'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity) VALUES (?, ?, ?, ?)',
+                [username, itemId, slot, stackQty]
+            );
+            remaining -= stackQty;
+            grantedQty += stackQty;
+        }
+        return { itemId, qty: grantedQty };
+    }
+
+    for (let i = 0; i < remaining; i++) {
+        const slot = await findEmptyBagSlot(all, username);
+        if (slot == null) throw new Error('背包已滿');
+        const maxDur = itemId === 2 ? 120 : 100;
+        await run(
+            'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity, current_dur, max_dur) VALUES (?, ?, ?, 1, ?, ?)',
+            [username, itemId, slot, maxDur, maxDur]
+        );
+        grantedQty++;
+    }
+    return { itemId, qty: grantedQty };
+}
+
+function mergeLootGrants(grantMap, drops) {
+    for (const d of drops) {
+        grantMap[d.itemId] = (grantMap[d.itemId] || 0) + (d.qty ?? 1);
+    }
+}
+
+function formatLootGranted(grantMap) {
+    return Object.entries(grantMap).map(([itemId, qty]) => {
+        const id = parseInt(itemId, 10);
+        const meta = ITEM_STACK_META[id] || {};
+        return { itemId: id, qty, name: meta.name || `物品${id}`, iconID: meta.iconID ?? id };
+    });
+}
+
+async function grantStackableItems(username, grants, tx) {
+    if (!grants?.length) return [];
+    const { all, run } = tx;
+    const invRows = await all('SELECT * FROM Player_Inventory WHERE username = ? ORDER BY slot_id ASC', [username]);
+    const usedSlots = new Set(invRows.map(r => Number(r.slot_id)));
+    const grantedMap = {};
+
+    for (const { itemId, qty } of grants) {
+        if (!itemId || qty <= 0) continue;
+        const meta = ITEM_STACK_META[itemId] || { maxStack: 99 };
+        let remaining = qty;
+
+        const existing = invRows.find(r =>
+            Number(r.item_id) === Number(itemId) && Number(r.quantity) < meta.maxStack
+        );
+        if (existing && remaining > 0) {
+            const add = Math.min(remaining, meta.maxStack - Number(existing.quantity));
+            await run('UPDATE Player_Inventory SET quantity = quantity + ? WHERE instance_id = ?', [add, existing.instance_id]);
+            existing.quantity = Number(existing.quantity) + add;
+            remaining -= add;
+            grantedMap[itemId] = (grantedMap[itemId] || 0) + add;
+        }
+
+        while (remaining > 0) {
+            let slot = null;
+            for (let s = 0; s < 20; s++) {
+                if (!usedSlots.has(s)) { slot = s; break; }
+            }
+            if (slot == null) {
+                console.warn('[grantStackableItems] inventory full:', username);
+                break;
+            }
+            const stackQty = Math.min(remaining, meta.maxStack);
+            const ins = await run(
+                'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity) VALUES (?, ?, ?, ?)',
+                [username, itemId, slot, stackQty]
+            );
+            invRows.push({ instance_id: ins.lastID, item_id: itemId, slot_id: slot, quantity: stackQty });
+            usedSlots.add(slot);
+            remaining -= stackQty;
+            grantedMap[itemId] = (grantedMap[itemId] || 0) + stackQty;
+        }
+    }
+    return formatLootGranted(grantedMap);
+}
+
+function buildSoloLootGrantList(kills, monsterDb, be) {
+    const grantMap = {};
+    for (const k of kills || []) {
+        if (!k?.monsterKey) continue;
+        mergeLootGrants(grantMap, be.rollMonsterDrops(k.monsterKey, monsterDb));
+    }
+    return Object.entries(grantMap).map(([itemId, qty]) => ({ itemId: parseInt(itemId, 10), qty }));
+}
+
+function buildPartyLootByUsername(session, monsterDb, be) {
+    const byUsername = new Map();
+    for (const k of session.kills || []) {
+        const victim = session.unitState?.find(u => u.unitId === k.victimUnitId);
+        const killer = session.unitState?.find(u => u.unitId === k.killerUnitId);
+        const monsterKey = victim?.monsterKey;
+        if (!monsterKey || !killer?.ownerSocketId) continue;
+        const partyMeta = session.partyUnits?.find(p => p.socketId === killer.ownerSocketId);
+        const username = partyMeta?.username;
+        if (!username) continue;
+        const grantMap = byUsername.get(username) || {};
+        mergeLootGrants(grantMap, be.rollMonsterDrops(monsterKey, monsterDb));
+        byUsername.set(username, grantMap);
+    }
+    return byUsername;
+}
+
+function petHpDeployable(hp) {
+    return Number(hp) > 0;
+}
+
+async function autoRestPetIfDead(petId, charId, hp, run) {
+    if (!petId || !charId || petHpDeployable(hp)) return false;
+    await run('UPDATE Player_Pets SET is_active = 0 WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+    return true;
+}
+
+function formatActivePet(petRow, { persistMissingAi = false } = {}) {
+    if (!petRow) return null;
+    let commands = [];
+    try {
+        if (!petRow.ai_commands || petRow.ai_commands === '[]' || petRow.ai_commands === '') {
+            commands = generateAndShuffleAICommands();
+            if (persistMissingAi) {
+                dbRun('UPDATE Player_Pets SET ai_commands = ? WHERE pet_id = ?', [JSON.stringify(commands), petRow.pet_id])
+                    .catch(err => console.error('[formatActivePet] ai_commands update failed:', err.message));
+            }
+        } else {
+            commands = parseJsonField(petRow.ai_commands, []);
+            if (!Array.isArray(commands)) throw new Error('ai_commands not array');
+        }
+    } catch {
+        commands = generateAndShuffleAICommands();
+    }
+    const monsterBase = MonsterDB[petRow.monster_id] || {};
+    const petName = petRow.pet_name || monsterBase.name || `魔物(${petRow.monster_id})`;
+    return {
+        pet_id: petRow.pet_id,
+        monster_id: petRow.monster_id,
+        name: petName,
+        pet_name: petName,
+        level: petRow.level,
+        hp: petRow.hp,
+        mp: petRow.mp,
+        exp: petRow.exp,
+        bp: parseJsonField(petRow.bp, {}),
+        ai_commands: commands,
+    };
+}
+
+// 🐬 檢查 MariaDB 連線狀態
+async function initializeDatabase() {
+    try {
+        await dbPromise.query("SELECT 1");
+        await dbPromise.query(`
+            CREATE TABLE IF NOT EXISTS Player_Daily_Quests (
+                id INT NOT NULL AUTO_INCREMENT,
+                char_id INT NOT NULL,
+                quest_key VARCHAR(64) NOT NULL,
+                period_key VARCHAR(16) NOT NULL,
+                completed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_char_quest_period (char_id, quest_key, period_key),
+                KEY idx_char_period (char_id, period_key)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        `);
+        console.log('--- 🐬 MariaDB Connected & Link OK ---');
+        await ensureSkillSchema();
+        await ensureSkillDefinitionsSeed();
+    } catch (err) {
+        console.error('❌ MariaDB 連線失敗！請檢查密碼或 phpMyAdmin 是否開啟:', err.message); 
+        process.exit(1);
+    }
+}
+
+const SKILL_SEED_DESCRIPTIONS = {
+    ml_combo: '物理連擊',
+    ml_power_slash: '單體高傷物理',
+    ml_arrow_volley: '多箭散射',
+    ml_qi_bullet: '遠程魔法',
+    ml_fire_bolt: '火屬性魔法',
+    ml_ice_bolt: '冰屬性魔法',
+    ml_thunder_bolt: '雷屬性魔法',
+    ml_recover: '回復友方 HP',
+    life_appraise: '鑑定物品等級',
+    life_meditate: '非戰鬥回復 MP',
+    ml_v2_combo: 'V2 連擊：每段 70% 傷害，隨機多段',
+    ml_v2_power_slash: 'V2 強力斬：高傷低命中',
+    ml_v2_magic_earth: 'V2 地屬性固定傷害',
+    ml_v2_magic_water: 'V2 水屬性固定傷害',
+    ml_v2_magic_fire: 'V2 火屬性固定傷害',
+    ml_v2_magic_wind: 'V2 風/雷屬性固定傷害',
+};
+
+async function ensureSkillSchema() {
+    await dbPromise.query(`
+        CREATE TABLE IF NOT EXISTS Skill_Definitions (
+            skill_id int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+            skill_key varchar(64) NOT NULL,
+            name varchar(64) NOT NULL,
+            category enum('battle','life') NOT NULL,
+            sub_category varchar(32) DEFAULT NULL,
+            max_level tinyint(3) UNSIGNED NOT NULL DEFAULT 10,
+            base_mp_cost smallint(5) UNSIGNED NOT NULL DEFAULT 0,
+            effect_id varchar(64) DEFAULT NULL,
+            description varchar(255) DEFAULT NULL,
+            is_enabled tinyint(1) NOT NULL DEFAULT 1,
+            PRIMARY KEY (skill_id),
+            UNIQUE KEY uq_skill_key (skill_key)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+    await dbPromise.query(`
+        CREATE TABLE IF NOT EXISTS Player_Skills (
+            player_skill_id int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+            char_id int(11) NOT NULL,
+            skill_id int(10) UNSIGNED NOT NULL,
+            level tinyint(3) UNSIGNED NOT NULL DEFAULT 1,
+            exp int(10) UNSIGNED NOT NULL DEFAULT 0,
+            hotbar_slot tinyint(3) UNSIGNED DEFAULT NULL,
+            PRIMARY KEY (player_skill_id),
+            KEY idx_char (char_id),
+            KEY idx_skill (skill_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+    try {
+        await dbPromise.query(
+            'ALTER TABLE users ADD COLUMN skill_slot_max tinyint(3) UNSIGNED NOT NULL DEFAULT 10'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
+}
+
+async function upsertSkillDefinition(skillKey, run = dbRun) {
+    const skillDb = await loadSkillDB();
+    const meta = skillDb.getSkillMeta(skillKey);
+    if (!meta) return false;
+    const desc = SKILL_SEED_DESCRIPTIONS[skillKey] || meta.name;
+    await run(
+        `INSERT INTO Skill_Definitions
+            (skill_key, name, category, sub_category, max_level, base_mp_cost, effect_id, description)
+         VALUES (?, ?, ?, ?, 10, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+            name = VALUES(name),
+            category = VALUES(category),
+            sub_category = VALUES(sub_category),
+            base_mp_cost = VALUES(base_mp_cost),
+            effect_id = VALUES(effect_id),
+            description = VALUES(description)`,
+        [skillKey, meta.name, meta.category, meta.subCategory || null, meta.baseMp ?? 0, meta.effectId || null, desc]
+    );
+    return true;
+}
+
+async function ensureSkillDefinitionsSeed() {
+    try {
+        const skillDb = await loadSkillDB();
+        for (const key of skillDb.SHOP_SKILL_KEYS) {
+            await upsertSkillDefinition(key);
+        }
+        console.log(`[SkillSeed] 已同步 ${skillDb.SHOP_SKILL_KEYS.length} 項技能至 Skill_Definitions`);
+    } catch (err) {
+        console.error('[SkillSeed] 同步失敗:', err.message);
+    }
+}
+
+// 🐾 給予玩家寵物系統
 async function givePetToPlayer(ownerId, monsterId, creatorName, petName = null) {
     const monsterTemplate = MonsterDB[monsterId];
     if (!monsterTemplate) return { success: false, error: "Invalid monsterId." };
 
     const baseGrowth = monsterTemplate.bp;
     const droppedGrowthRates = { vit: Math.max(0, (baseGrowth.v || 0) - 5), str: Math.max(0, (baseGrowth.s || 0) - 5), tgh: Math.max(0, (baseGrowth.t || 0) - 5), agi: Math.max(0, (baseGrowth.q || 0) - 5), mag: Math.max(0, (baseGrowth.m || 0) - 5) };
-    const absoluteBP_lvl1 = { vit: 8, str: 8, tgh: 8, agi: 8, mag: 8 }; // Example, can be refined
+    const absoluteBP_lvl1 = { vit: 8, str: 8, tgh: 8, agi: 8, mag: 8 }; 
     const initialStats = calculateCombatStats(absoluteBP_lvl1);
     const finalPetName = petName || monsterTemplate.name;
     const aiCommands = generateAndShuffleAICommands();
@@ -97,84 +696,1195 @@ app.post('/check-character', async (req, res) => { const { username } = req.body
 app.post('/create-character', async (req, res) => { const { username, charData } = req.body; try { const r = await dbRun(`UPDATE users SET char_name = ?, skin_id = ?, bp_data = ?, ele_data = ?, level = 1, hp = 100, mp = 50, bp_points = 0 WHERE username = ? AND (char_name IS NULL OR char_name = 'null')`, [charData.name, charData.skin_id, JSON.stringify(charData.bp), JSON.stringify(charData.ele), username]); res.json({ success: r.changes > 0 }); } catch (err) { res.json({ success: false, message: err.message }); } });
 app.get(['/get-ability', '/get-ability/:id'], async (req, res) => { try { let rows; const id = req.params.id; if (id) rows = await dbAll('SELECT * FROM users WHERE id = ?', [id]); else if (req.query.username) rows = await dbAll('SELECT * FROM users WHERE username = ?', [req.query.username]); else return res.status(400).json({ success: false, message: "No identifier" }); if (rows.length > 0 && rows[0].char_name) { const u = rows[0]; res.json({ success: true, ability: { ...u, bp: JSON.parse(u.bp_data || '{}'), ele: JSON.parse(u.ele_data || '{}') } }); } else { res.status(404).json({ success: false, message: "找不到角色" }); } } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
 app.post('/save-ability', async (req, res) => { const { char_id, bp, exp, level, bp_points } = req.body; try { await dbRun('UPDATE users SET bp_data = ?, exp = ?, level = ?, bp_points = ? WHERE id = ?', [JSON.stringify(bp), exp, level, bp_points || 0, char_id]); res.json({ success: true, message: "存檔成功！" }); } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
-const calcPlayerStats = (bp) => ({ max_hp: Math.floor(20 + (bp.vit||0)*8 + (bp.str||0)*2 + (bp.tgh||0)*2 - (bp.mag||0)*0.3), max_mp: Math.floor(20 + (bp.mag||0)*10 + (bp.vit||0) + (bp.str||0) + (bp.tgh||0)) });
-app.post('/add-point', async (req, res) => { const { charId, attr } = req.body; try { await dbRun('BEGIN'); const rows = await dbAll('SELECT bp_data, bp_points FROM users WHERE id = ?', [charId]); if (rows.length === 0) { await dbRun('ROLLBACK'); return res.json({ success: false, message: "找不到冒險者" }); } let { bp_data, bp_points } = rows[0]; let bp = bp_data ? JSON.parse(bp_data) : {}; if (bp_points <= 0) { await dbRun('ROLLBACK'); return res.json({ success: false, message: "點數不足！" }); } bp[attr] = (bp[attr] || 0) + 1; const stats = calcPlayerStats(bp); await dbRun('UPDATE users SET bp_data = ?, bp_points = ?, max_hp = ?, max_mp = ? WHERE id = ?', [JSON.stringify(bp), bp_points - 1, stats.max_hp, stats.max_mp, charId]); await dbRun('COMMIT'); res.json({ success: true, new_bp: bp, new_points: bp_points - 1, ...stats }); } catch (err) { await dbRun('ROLLBACK'); res.status(500).json({ success: false, message: "伺服器通訊錯誤" }); } });
-app.post('/update-battle-result', async (req, res) => { const { username, expGained, currentHp, currentMp } = req.body; try { await dbRun('BEGIN'); const r = await dbAll('SELECT level, exp, bp_points FROM users WHERE username = ?', [username]); if (r.length === 0) { await dbRun('ROLLBACK'); return res.status(404).json({ success: false, message: "找不到角色" }); } let { level, exp, bp_points } = r[0]; let newExp = exp + expGained, newLvl = level, newBp = bp_points, expN = Math.pow(newLvl, 4), lvlUp = false; while (newExp >= expN) { newExp -= expN; newLvl++; newBp += 5; expN = Math.pow(newLvl, 4); lvlUp = true; } await dbRun(`UPDATE users SET exp = ?, level = ?, bp_points = ?, hp = ?, mp = ? WHERE username = ?`, [newExp, newLvl, newBp, currentHp, currentMp, username]); await dbRun('COMMIT'); res.json({ success: true, leveledUp: lvlUp, newLevel: newLvl, newBpPoints: newBp, message: lvlUp ? `恭喜升到 ${newLvl} 級！` : "戰鬥完成" }); } catch (err) { await dbRun('ROLLBACK'); res.status(500).json({ success: false, message: "DB error" }); } });
-app.post('/set-battle-position', async (req, res) => { const { charId, position } = req.body; if (!charId || !position || ![1, 2, 3].includes(position)) { return res.status(400).json({ success: false, message: '無效的參數' }); } try { const result = await dbRun('UPDATE users SET battle_pos = ? WHERE id = ?', [position, charId]); if (result.changes === 0) { return res.status(404).json({ success: false, message: '找不到該角色' }); } res.json({ success: true, message: '戰鬥位置已更新' }); } catch (err) { console.error("[API /set-battle-position] Error:", err); res.status(500).json({ success: false, message: '資料庫錯誤' }); } });
+const calcPlayerStats = (bp) => {
+    const s = calculateCombatStats(bp);
+    return { max_hp: s.maxHp, max_mp: s.maxMp };
+};
+app.post('/add-point', async (req, res) => {
+    const { charId, attr } = req.body;
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const rows = await all('SELECT bp_data, bp_points FROM users WHERE id = ?', [charId]);
+            if (rows.length === 0) return { success: false, message: "找不到冒險者" };
+            const { bp_data, bp_points } = rows[0];
+            const bp = parseJsonField(bp_data, {});
+            if (bp_points <= 0) return { success: false, message: "點數不足！" };
+            bp[attr] = (bp[attr] || 0) + 1;
+            const stats = calcPlayerStats(bp);
+            await run('UPDATE users SET bp_data = ?, bp_points = ?, max_hp = ?, max_mp = ? WHERE id = ?',
+                [JSON.stringify(bp), bp_points - 1, stats.max_hp, stats.max_mp, charId]);
+            return { success: true, new_bp: bp, new_points: bp_points - 1, ...stats };
+        });
+        res.json(result);
+    } catch (err) {
+        res.status(500).json({ success: false, message: "伺服器通訊錯誤" });
+    }
+});
+app.post('/update-battle-result', async (req, res) => {
+    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses } = req.body;
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const r = await all('SELECT id, level, exp, bp_points, bp_data FROM users WHERE username = ?', [username]);
+            if (r.length === 0) return { notFound: true };
+            const charId = r[0].id;
+            let { level, exp, bp_points, bp_data } = r[0];
+            const bp = parseJsonField(bp_data, {});
+            const be = await loadBattleEngine();
+            const mdb = MonsterDB;
+            let stats = be.resolvePersistentStats(bp, currentHp, currentMp);
+            let leveledUp = false;
+
+            if (!fled && (expGained || 0) > 0) {
+                const applied = be.applyExpLevelUp(level, exp, expGained);
+                level = applied.level;
+                exp = applied.exp;
+                bp_points += applied.bpGained;
+                leveledUp = applied.leveledUp;
+                if (leveledUp) {
+                    stats = be.resolvePersistentStats(bp, stats.hp, stats.mp);
+                }
+            }
+
+            await run(
+                'UPDATE users SET exp = ?, level = ?, bp_points = ?, hp = ?, mp = ?, max_hp = ?, max_mp = ? WHERE username = ?',
+                [exp, level, bp_points, stats.hp, stats.mp, stats.maxHp, stats.maxMp, username]
+            );
+
+            let lootGranted = [];
+            if (win && !fled) {
+                const grants = buildSoloLootGrantList(kills, mdb, be);
+                if (grants.length) lootGranted = await grantStackableItems(username, grants, { all, run });
+            }
+
+            let skillExpReport = [];
+            if (!fled && Array.isArray(skillUses) && skillUses.length) {
+                skillExpReport = await applySkillUsesToDb(charId, skillUses, { all, run });
+            }
+
+            return {
+                success: true,
+                leveledUp,
+                newLevel: level,
+                newBpPoints: bp_points,
+                hp: stats.hp,
+                mp: stats.mp,
+                maxHp: stats.maxHp,
+                maxMp: stats.maxMp,
+                lootGranted,
+                skillExpReport,
+                message: leveledUp ? `恭喜升到 ${level} 級！` : (fled ? '已保存 HP/MP' : '戰鬥完成'),
+            };
+        });
+        if (result.notFound) return res.status(404).json({ success: false, message: "找不到角色" });
+        res.json(result);
+    } catch (err) {
+        res.status(500).json({ success: false, message: "DB error" });
+    }
+});
+
+app.post('/update-pet-battle-result', async (req, res) => {
+    const { charId, petId, expGained, currentHp } = req.body;
+    if (!charId || petId == null) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const rows = await all('SELECT level, exp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            if (rows.length === 0) return { notFound: true };
+            const be = await loadBattleEngine();
+            const hpVal = Math.max(0, Number(currentHp) || 0);
+            const applied = be.applyExpLevelUp(rows[0].level, rows[0].exp, expGained || 0, { isPet: true });
+            await run('UPDATE Player_Pets SET exp = ?, level = ?, hp = ? WHERE pet_id = ? AND owner_id = ?',
+                [applied.exp, applied.level, hpVal, petId, charId]);
+            const autoRest = await autoRestPetIfDead(petId, charId, hpVal, run);
+            return { success: true, leveledUp: applied.leveledUp, newLevel: applied.level, hp: hpVal, autoRest };
+        });
+        if (result.notFound) return res.status(404).json({ success: false, message: '找不到寵物' });
+        await broadcastPlayerUpdate(charId);
+        res.json(result);
+    } catch (err) {
+        res.status(500).json({ success: false, message: 'DB error' });
+    }
+});
+
+function calcPetAbsoluteBP(petRow) {
+    const petLevel = petRow.level || 1;
+    const totalBP = 40 + (petLevel - 1) * 5;
+    const growthRates = parseJsonField(petRow.bp, { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 });
+    const sumOfRates = Object.values(growthRates).reduce((a, b) => a + b, 0) || 1;
+    const absoluteBP = {};
+    for (const stat in growthRates) {
+        absoluteBP[stat] = (totalBP * growthRates[stat]) / sumOfRates;
+    }
+    return absoluteBP;
+}
+
+function calcPetMaxStats(petRow) {
+    const stats = calculateCombatStats(calcPetAbsoluteBP(petRow));
+    return { maxHp: stats.maxHp, maxMp: stats.maxMp };
+}
+
+app.post('/hospital-heal', async (req, res) => {
+    const { charId, healType, petId } = req.body;
+    if (!charId || !['mp_hp', 'hp', 'pet'].includes(healType)) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id, level, hp, mp, max_hp, max_mp, gold, bp_data FROM users WHERE id = ?', [charId]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            const u = userRows[0];
+            const bp = parseJsonField(u.bp_data, {});
+            const stats = calculateCombatStats(bp);
+            const maxHp = stats.maxHp;
+            const maxMp = stats.maxMp;
+            let hp = Math.max(0, Math.min(maxHp, Number(u.hp ?? maxHp)));
+            let mp = Math.max(0, Math.min(maxMp, Number(u.mp ?? maxMp)));
+            let gold = u.gold ?? 0;
+            let cost = 0;
+
+            if (healType === 'mp_hp') {
+                const missingMp = Math.max(0, maxMp - mp);
+                if (missingMp <= 0 && hp >= maxHp) return { success: false, message: '無需治療' };
+                if (missingMp <= 0) return { success: false, message: 'MP 已滿，請選擇回復 HP' };
+                cost = missingMp;
+                if (gold < cost) return { success: false, message: `金幣不足，需要 ${cost}G` };
+                mp = maxMp;
+                hp = Math.min(maxHp, hp + missingMp * 4);
+                gold -= cost;
+                await run('UPDATE users SET hp = ?, mp = ?, max_hp = ?, max_mp = ?, gold = ? WHERE id = ?',
+                    [hp, mp, maxHp, maxMp, gold, charId]);
+                return { success: true, cost, hp, mp, maxHp, maxMp, gold, healType };
+            }
+
+            if (healType === 'hp') {
+                const missingHp = Math.max(0, maxHp - hp);
+                if (missingHp <= 0) return { success: false, message: 'HP 已滿' };
+                if (u.level > 10) cost = Math.ceil(missingHp / 10);
+                if (gold < cost) return { success: false, message: `金幣不足，需要 ${cost}G` };
+                hp = maxHp;
+                gold -= cost;
+                await run('UPDATE users SET hp = ?, max_hp = ?, max_mp = ?, gold = ? WHERE id = ?',
+                    [hp, maxHp, maxMp, gold, charId]);
+                return { success: true, cost, hp, mp, maxHp, maxMp, gold, healType };
+            }
+
+            const petRows = await all('SELECT * FROM Player_Pets WHERE owner_id = ?', [charId]);
+            if (petRows.length === 0) return { success: false, message: '沒有寵物' };
+
+            let anyNeedsHeal = false;
+            const healedPets = [];
+            for (const petRow of petRows) {
+                const { maxHp: petMaxHp, maxMp: petMaxMp } = calcPetMaxStats(petRow);
+                const curPetHp = Math.max(0, Number(petRow.hp ?? petMaxHp));
+                const curPetMp = Math.max(0, Number(petRow.mp ?? petMaxMp));
+                if (curPetHp < petMaxHp || curPetMp < petMaxMp) anyNeedsHeal = true;
+                await run('UPDATE Player_Pets SET hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
+                    [petMaxHp, petMaxMp, petRow.pet_id, charId]);
+                healedPets.push({
+                    petId: petRow.pet_id,
+                    hp: petMaxHp,
+                    mp: petMaxMp,
+                    maxHp: petMaxHp,
+                    maxMp: petMaxMp,
+                    name: petRow.pet_name,
+                });
+            }
+            if (!anyNeedsHeal) return { success: false, message: '所有寵物已滿狀態' };
+            return {
+                success: true, cost: 0, hp, mp, maxHp, maxMp, gold, healType,
+                pets: healedPets,
+                petsHealed: healedPets.length,
+            };
+        });
+        if (!result.success && result.message) {
+            const status = result.message.includes('找不到') ? 404 : 400;
+            return res.status(status).json(result);
+        }
+        await broadcastPlayerUpdate(charId);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /hospital-heal]', err);
+        res.status(500).json({ success: false, message: 'DB error' });
+    }
+});
+
+app.post('/shop-buy', async (req, res) => {
+    const { charId, username, itemId, price, quantity } = req.body;
+    const id = parseInt(itemId, 10);
+    const qty = Math.max(1, parseInt(quantity, 10) || 1);
+    const expectedPrice = ITEM_SHOP_BUY_PRICES[id];
+    if (!charId || !username || !id || expectedPrice == null) {
+        return res.status(400).json({ success: false, message: '參數不全或商品不存在' });
+    }
+    if (Number(price) !== expectedPrice) {
+        return res.status(400).json({ success: false, message: '價格不符' });
+    }
+    const totalPrice = expectedPrice * qty;
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id, gold FROM users WHERE id = ? AND username = ?', [charId, username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            let gold = userRows[0].gold ?? 0;
+            if (gold < totalPrice) return { success: false, message: `金幣不足，需要 ${totalPrice}G` };
+            gold -= totalPrice;
+            await run('UPDATE users SET gold = ? WHERE id = ?', [gold, charId]);
+            const granted = await grantShopItem(username, id, qty, { all, run });
+            return { success: true, gold, itemId: id, quantity: qty, totalPrice, granted };
+        });
+        if (!result.success) {
+            const status = result.message?.includes('背包') ? 400 : 400;
+            return res.status(status).json(result);
+        }
+        await broadcastPlayerUpdate(charId);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /shop-buy]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.get('/guard-water-status', async (req, res) => {
+    const charId = parseInt(req.query.charId, 10);
+    const { username } = req.query;
+    if (!charId || !username) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const periodKey = getDailyPeriodKey();
+        const rows = await dbAll(
+            'SELECT quest_key FROM Player_Daily_Quests WHERE char_id = ? AND period_key = ?',
+            [charId, periodKey]
+        );
+        const completedSet = new Set(rows.map((r) => r.quest_key));
+        const guards = {};
+        for (const key of GUARD_WATER_QUEST_KEYS) {
+            guards[key] = { completed: completedSet.has(key) };
+        }
+        const waterRows = await dbAll(
+            'SELECT quantity FROM Player_Inventory WHERE username = ? AND item_id = ? AND slot_id >= 0 AND slot_id <= 19',
+            [username, GUARD_WATER_ITEM_ID]
+        );
+        let waterQty = 0;
+        waterRows.forEach((r) => { waterQty += Number(r.quantity) || 1; });
+        res.json({
+            success: true,
+            periodKey,
+            guards,
+            hasWater: waterQty > 0,
+            waterQty,
+        });
+    } catch (err) {
+        console.error('[API /guard-water-status]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/guard-water-deliver', async (req, res) => {
+    const { charId, username, questKey } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || !username || !questKey) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    if (!GUARD_WATER_QUEST_KEYS.has(questKey)) {
+        return res.status(400).json({ success: false, message: '無效的守衛任務' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const periodKey = getDailyPeriodKey();
+        const result = await withTransaction(async ({ all, run }) => {
+            const doneRows = await all(
+                'SELECT id FROM Player_Daily_Quests WHERE char_id = ? AND quest_key = ? AND period_key = ?',
+                [cid, questKey, periodKey]
+            );
+            if (doneRows.length > 0) {
+                return { success: false, message: '今日已經完成這個送水任務（朝早六點後重置）' };
+            }
+            const userRows = await all('SELECT id, gold FROM users WHERE id = ? AND username = ?', [cid, username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+
+            const deducted = await deductBagItem(all, run, username, GUARD_WATER_ITEM_ID, 1);
+            if (!deducted.success) return deducted;
+
+            let gold = userRows[0].gold ?? 0;
+            gold += GUARD_WATER_REWARD;
+            await run('UPDATE users SET gold = ? WHERE id = ?', [gold, cid]);
+            await run(
+                'INSERT INTO Player_Daily_Quests (char_id, quest_key, period_key) VALUES (?, ?, ?)',
+                [cid, questKey, periodKey]
+            );
+
+            return {
+                success: true,
+                gold,
+                reward: GUARD_WATER_REWARD,
+                questKey,
+                periodKey,
+            };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /guard-water-deliver]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/shop-sell', async (req, res) => {
+    const { username, instanceId, quantity } = req.body;
+    const qty = parseInt(quantity, 10);
+    const instId = parseInt(instanceId, 10);
+    if (!username || !instId || !qty || qty < 1) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const rows = await all(
+                'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                [instId, username]
+            );
+            if (rows.length === 0) return { success: false, message: '找不到物品' };
+            const row = rows[0];
+            const slot = Number(row.slot_id);
+            if (slot < 0 || slot > 19) return { success: false, message: '請先卸下裝備再出售' };
+            const itemId = Number(row.item_id);
+            const unitPrice = getItemSellPrice(itemId);
+            if (unitPrice == null) return { success: false, message: '此物品無法出售' };
+            const have = Number(row.quantity) || 1;
+            if (qty > have) return { success: false, message: '數量不足' };
+            const meta = ITEM_STACK_META[itemId] || {};
+            if (meta.stackable === false && qty !== 1) {
+                return { success: false, message: '此物品只能整件出售' };
+            }
+            const earned = unitPrice * qty;
+            const userRows = await all('SELECT gold FROM users WHERE username = ?', [username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            let gold = (userRows[0].gold ?? 0) + earned;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+            if (qty >= have) {
+                await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
+            } else {
+                await run(
+                    'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
+                    [qty, instId, username]
+                );
+            }
+            return { success: true, gold, earned, itemId, quantity: qty };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        res.json(result);
+    } catch (err) {
+        console.error('[API /shop-sell]', err);
+        res.status(500).json({ success: false, message: 'DB error' });
+    }
+});
+
+// --- 技能系統 API ---
+app.get('/get-skills/:charId', async (req, res) => {
+    const charId = parseInt(req.params.charId, 10);
+    if (!charId) return res.status(400).json({ success: false, message: '無效角色 ID' });
+    try {
+        const userInfo = await dbUserGoldAndSlots(charId);
+        if (!userInfo) return res.status(404).json({ success: false, message: '找不到角色' });
+        const skills = await formatCharSkills(charId);
+        res.json({
+            success: true,
+            skillSlotMax: userInfo.skillSlotMax,
+            learnedCount: skills.length,
+            skills,
+        });
+    } catch (err) {
+        console.error('[API /get-skills]', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.get('/shop-skills/:charId', async (req, res) => {
+    const charId = parseInt(req.params.charId, 10);
+    if (!charId) return res.status(400).json({ success: false, message: '無效角色 ID' });
+    try {
+        const skillDb = await loadSkillDB();
+        const shopKeys = skillDb.WEAPON_SHOP_SKILL_KEYS
+            || skillDb.SHOP_SKILL_KEYS.filter(k => k.startsWith('ml_v2_'));
+        for (const key of shopKeys) {
+            await upsertSkillDefinition(key);
+        }
+        const userInfo = await dbUserGoldAndSlots(charId);
+        if (!userInfo) return res.status(404).json({ success: false, message: '找不到角色' });
+        const learned = await dbLearnedSkillKeys(charId);
+        const catalog = shopKeys.map(key => {
+            const meta = skillDb.getSkillMeta(key) || {};
+            const isTechnique = meta.skillKind === 'v2_combo' || meta.skillKind === 'v2_power_slash';
+            return {
+                skillKey: key,
+                name: meta.name || key,
+                category: meta.category || 'battle',
+                baseMp: meta.baseMp ?? 0,
+                mpLabel: isTechnique ? techniqueMpLabel(meta) : String(meta.baseMp ?? 0),
+                price: skillDb.LEARN_PRICE,
+                learned: learned.has(key),
+            };
+        });
+        res.json({
+            success: true,
+            gold: userInfo.gold,
+            skillSlotMax: userInfo.skillSlotMax,
+            learnedCount: learned.size,
+            canLearnMore: learned.size < userInfo.skillSlotMax,
+            catalog,
+        });
+    } catch (err) {
+        console.error('[API /shop-skills]', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/learn-skill', async (req, res) => {
+    const { charId, skillKey } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || !skillKey) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        const skillDb = await loadSkillDB();
+        const meta = skillDb.getSkillMeta(skillKey);
+        if (!meta) return res.status(400).json({ success: false, message: '未知技能' });
+        const shopKeys = skillDb.WEAPON_SHOP_SKILL_KEYS
+            || skillDb.SHOP_SKILL_KEYS.filter(k => k.startsWith('ml_v2_'));
+        if (shopKeys.length && !shopKeys.includes(skillKey)) {
+            return res.status(400).json({ success: false, message: '此技能不在武器店販售' });
+        }
+        await upsertSkillDefinition(skillKey);
+        const result = await withTransaction(async ({ all, run }) => {
+            const userInfo = await dbUserGoldAndSlots(cid, all);
+            if (!userInfo) return { success: false, message: '找不到角色' };
+            const slotMax = userInfo.skillSlotMax;
+            let gold = userInfo.gold;
+            const countRows = await all('SELECT COUNT(*) AS cnt FROM Player_Skills WHERE char_id = ?', [cid]);
+            const learnedCount = countRows[0]?.cnt ?? 0;
+            if (learnedCount >= slotMax) return { success: false, message: `技能格已滿（${slotMax}）` };
+            const existing = await all(
+                'SELECT ps.player_skill_id FROM Player_Skills ps JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id WHERE ps.char_id = ? AND sd.skill_key = ?',
+                [cid, skillKey]
+            );
+            if (existing.length > 0) return { success: false, message: '已學過此技能' };
+            if (gold < skillDb.LEARN_PRICE) return { success: false, message: `金幣不足，需要 ${skillDb.LEARN_PRICE}G` };
+            let defRows = await all('SELECT skill_id FROM Skill_Definitions WHERE skill_key = ?', [skillKey]);
+            if (defRows.length === 0) {
+                await upsertSkillDefinition(skillKey, run);
+                defRows = await all('SELECT skill_id FROM Skill_Definitions WHERE skill_key = ?', [skillKey]);
+            }
+            if (defRows.length === 0) return { success: false, message: `技能「${meta.name}」資料同步失敗` };
+            gold -= skillDb.LEARN_PRICE;
+            await run('UPDATE users SET gold = ? WHERE id = ?', [gold, cid]);
+            let hotbarSlot = null;
+            if (meta.category === 'battle') {
+                const slotRows = await all(
+                    'SELECT hotbar_slot FROM Player_Skills WHERE char_id = ? AND hotbar_slot IS NOT NULL',
+                    [cid]
+                );
+                const used = new Set(slotRows.map(r => r.hotbar_slot));
+                for (let s = 1; s <= slotMax; s++) {
+                    if (!used.has(s)) { hotbarSlot = s; break; }
+                }
+            }
+            await run(
+                'INSERT INTO Player_Skills (char_id, skill_id, level, exp, hotbar_slot) VALUES (?, ?, 1, 0, ?)',
+                [cid, defRows[0].skill_id, hotbarSlot]
+            );
+            return { success: true, gold, skillKey, name: meta.name, price: skillDb.LEARN_PRICE, hotbarSlot };
+        });
+        if (!result.success) return res.status(400).json(result);
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /learn-skill]', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/forget-skill', async (req, res) => {
+    const { charId, skillKey } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || !skillKey) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        const skillDb = await loadSkillDB();
+        const meta = skillDb.getSkillMeta(skillKey);
+        if (!meta) return res.status(400).json({ success: false, message: '未知技能' });
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id FROM users WHERE id = ?', [cid]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            const existing = await all(
+                `SELECT ps.player_skill_id, sd.name
+                 FROM Player_Skills ps
+                 JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                 WHERE ps.char_id = ? AND sd.skill_key = ?`,
+                [cid, skillKey]
+            );
+            if (existing.length === 0) return { success: false, message: '尚未學習此技能' };
+            await run(
+                `DELETE ps FROM Player_Skills ps
+                 JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                 WHERE ps.char_id = ? AND sd.skill_key = ?`,
+                [cid, skillKey]
+            );
+            return { success: true, skillKey, name: existing[0].name };
+        });
+        if (!result.success) return res.status(400).json(result);
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /forget-skill]', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/reorder-skills', async (req, res) => {
+    const { charId, skillKeys } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || !Array.isArray(skillKeys)) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const rows = await all(
+                `SELECT sd.skill_key, sd.category
+                 FROM Player_Skills ps
+                 JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                 WHERE ps.char_id = ?`,
+                [cid]
+            );
+            const battleKeys = rows.filter(r => r.category === 'battle').map(r => r.skill_key);
+            if (skillKeys.length !== battleKeys.length) {
+                return { success: false, message: '技能列表不完整' };
+            }
+            const battleSet = new Set(battleKeys);
+            for (const key of skillKeys) {
+                if (!battleSet.has(key)) return { success: false, message: `無效的戰鬥技能：${key}` };
+            }
+            await run('UPDATE Player_Skills SET hotbar_slot = NULL WHERE char_id = ?', [cid]);
+            for (let i = 0; i < skillKeys.length; i++) {
+                await run(
+                    `UPDATE Player_Skills ps
+                     INNER JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                     SET ps.hotbar_slot = ?
+                     WHERE ps.char_id = ? AND sd.skill_key = ?`,
+                    [i + 1, cid, skillKeys[i]]
+                );
+            }
+            return { success: true };
+        });
+        if (!result.success) return res.status(400).json(result);
+        await broadcastPlayerUpdate(cid);
+        const skills = await formatCharSkills(cid);
+        res.json({ success: true, skills });
+    } catch (err) {
+        console.error('[API /reorder-skills]', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/use-life-skill', async (req, res) => {
+    const { charId, skillKey } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || !skillKey) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        const be = await loadBattleEngine();
+        const skillDb = await loadSkillDB();
+        const meta = skillDb.getSkillMeta(skillKey);
+        if (!meta || meta.category !== 'life') {
+            return res.status(400).json({ success: false, message: '此技能無法在此使用' });
+        }
+        const result = await withTransaction(async ({ all, run }) => {
+            const rows = await all(
+                `SELECT ps.level, ps.exp, ps.skill_id, sd.max_level, u.hp, u.mp, u.max_hp, u.max_mp, u.bp_data
+                 FROM Player_Skills ps
+                 JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                 JOIN users u ON u.id = ps.char_id
+                 WHERE ps.char_id = ? AND sd.skill_key = ?`,
+                [cid, skillKey]
+            );
+            if (rows.length === 0) return { success: false, message: '尚未學習此技能' };
+            const row = rows[0];
+            const mpCost = be.computeSkillMpCost(meta.baseMp, row.level, meta);
+            let hp = Math.max(0, Number(row.hp ?? row.max_hp));
+            let mp = Math.max(0, Number(row.mp ?? row.max_mp));
+            const maxHp = row.max_hp || 100;
+            const maxMp = row.max_mp || 50;
+            if (mpCost > 0 && mp < mpCost) return { success: false, message: `MP 不足，需要 ${mpCost}` };
+            mp -= mpCost;
+            let message = '';
+            if (skillKey === 'life_meditate') {
+                const restore = be.computeMeditateMp(row.level);
+                mp = Math.min(maxMp, mp + restore);
+                message = `冥想回復 ${restore} MP`;
+            } else if (skillKey === 'life_appraise') {
+                message = `鑑定等級 Lv${be.computeAppraiseMaxLevel(row.level)}`;
+            } else {
+                return { success: false, message: '生活技能未實装' };
+            }
+            const applied = be.applySkillExpGain(row.level, row.exp, skillDb.SKILL_EXP_PER_USE, row.max_level || skillDb.SKILL_MAX_LEVEL);
+            await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
+                [applied.level, applied.exp, cid, row.skill_id]);
+            await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
+            return {
+                success: true,
+                message,
+                hp, mp, maxHp, maxMp,
+                skillKey,
+                level: applied.level,
+                exp: applied.exp,
+                leveledUp: applied.leveledUp,
+                expProgress: be.calcSkillExpProgress(applied.level, applied.exp, row.max_level || skillDb.SKILL_MAX_LEVEL),
+                computedStats: be.buildSkillComputedStats(meta, applied.level),
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /use-life-skill]', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/set-battle-position', async (req, res) => { const { charId, position } = req.body; if (!charId || !position || ![1, 2, 3, 4].includes(position)) { return res.status(400).json({ success: false, message: '無效的參數' }); } try { const result = await dbRun('UPDATE users SET battle_pos = ? WHERE id = ?', [position, charId]); if (result.changes === 0) { return res.status(404).json({ success: false, message: '找不到該角色' }); } res.json({ success: true, message: '戰鬥位置已更新' }); } catch (err) { console.error("[API /set-battle-position] Error:", err); res.status(500).json({ success: false, message: '資料庫錯誤' }); } });
 
 // 🎒 Inventory API Endpoints
 app.get('/get-inventory', async (req, res) => { const { username } = req.query; if (!username) return res.status(400).json({ success: false, message: "未提供用戶名" }); try { const items = await dbAll("SELECT * FROM Player_Inventory WHERE username = ? ORDER BY slot_id ASC", [username]); res.json(items); } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
-app.post('/equip-item', async (req, res) => { const { instance_id, target_slot } = req.body; try { await dbRun('UPDATE Player_Inventory SET slot_id = ? WHERE instance_id = ?', [target_slot, instance_id]); res.json({ success: true, message: "裝備成功" }); } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
-app.post('/update-inventory-slots', async (req, res) => { const { username, swaps } = req.body; if (!username || !swaps) return res.status(400).json({ success: false, message: "Invalid request" }); try { await dbRun('BEGIN'); await Promise.all(swaps.map(i => dbRun("UPDATE Player_Inventory SET slot_id = ? WHERE instance_id = ? AND username = ?", [i.newSlot, i.instanceId, username]))); await dbRun('COMMIT'); res.json({ success: true, message: "位置已儲存到雲端！" }); } catch (err) { await dbRun('ROLLBACK'); res.status(500).json({ success: false, message: "DB error" }); } });
+
+app.post('/equip-item', async (req, res) => {
+    const { username, instance_id, target_slot, swap_instance_id } = req.body;
+    const instId = parseInt(instance_id, 10);
+    const targetSlot = parseInt(target_slot, 10);
+    const swapId = swap_instance_id != null ? parseInt(swap_instance_id, 10) : null;
+    if (!username || !instId || Number.isNaN(targetSlot)) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfUsernameInTrade(username, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const rows = await all(
+                'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                [instId, username]
+            );
+            if (rows.length === 0) return { success: false, message: '找不到物品' };
+            const sourceRow = rows[0];
+            const sourceSlot = Number(sourceRow.slot_id);
+
+            let swapRow = null;
+            if (swapId) {
+                const swapRows = await all(
+                    'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                    [swapId, username]
+                );
+                if (swapRows.length === 0) return { success: false, message: '找不到要交換的物品' };
+                swapRow = swapRows[0];
+            } else {
+                const occupied = await all(
+                    'SELECT * FROM Player_Inventory WHERE username = ? AND slot_id = ? AND instance_id != ?',
+                    [username, targetSlot, instId]
+                );
+                if (occupied.length > 0) swapRow = occupied[0];
+            }
+
+            await run(
+                'UPDATE Player_Inventory SET slot_id = ? WHERE instance_id = ? AND username = ?',
+                [targetSlot, instId, username]
+            );
+            if (swapRow) {
+                await run(
+                    'UPDATE Player_Inventory SET slot_id = ? WHERE instance_id = ? AND username = ?',
+                    [sourceSlot, swapRow.instance_id, username]
+                );
+            }
+            return { success: true, message: '裝備成功' };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        res.json(result);
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/use-item', async (req, res) => {
+    const { username, charId, instanceId, quantity } = req.body;
+    const instId = parseInt(instanceId, 10);
+    const qty = Math.max(1, parseInt(quantity, 10) || 1);
+    const cid = parseInt(charId, 10);
+    if (!username || !instId || !cid) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const rows = await all(
+                'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                [instId, username]
+            );
+            if (rows.length === 0) return { success: false, message: '找不到物品' };
+            const row = rows[0];
+            const slot = Number(row.slot_id);
+            if (slot < 0 || slot > 19) return { success: false, message: '只能使用背包內的物品' };
+
+            const itemId = Number(row.item_id);
+            const effect = ITEM_USE_EFFECTS[itemId];
+            if (!effect) return { success: false, message: '此物品無法使用' };
+
+            const have = Number(row.quantity) || 1;
+            if (qty > have) return { success: false, message: '數量不足' };
+
+            const userRows = await all('SELECT hp, mp, max_hp, max_mp FROM users WHERE id = ? AND username = ?', [cid, username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            const u = userRows[0];
+            const maxHp = u.max_hp || 100;
+            const maxMp = u.max_mp || 50;
+            let hp = u.hp ?? maxHp;
+            let mp = u.mp ?? maxMp;
+
+            if (effect.hp) hp = Math.min(maxHp, hp + effect.hp * qty);
+            if (effect.mp) mp = Math.min(maxMp, mp + effect.mp * qty);
+
+            await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
+
+            const remainingQty = have - qty;
+            if (remainingQty <= 0) {
+                await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
+            } else {
+                await run(
+                    'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
+                    [qty, instId, username]
+                );
+            }
+
+            return {
+                success: true,
+                hp, mp, maxHp, maxMp,
+                remainingQty: Math.max(0, remainingQty),
+                itemId,
+                quantity: qty,
+            };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /use-item]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/discard-item', async (req, res) => {
+    const { username, instanceId, quantity } = req.body;
+    const instId = parseInt(instanceId, 10);
+    const qty = parseInt(quantity, 10);
+    if (!username || !instId || !qty || qty < 1) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfUsernameInTrade(username, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const rows = await all(
+                'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                [instId, username]
+            );
+            if (rows.length === 0) return { success: false, message: '找不到物品' };
+            const row = rows[0];
+            const slot = Number(row.slot_id);
+            if (slot < 0 || slot > 19) return { success: false, message: '只能棄掉背包內的物品' };
+
+            const itemId = Number(row.item_id);
+            const have = Number(row.quantity) || 1;
+            if (qty > have) return { success: false, message: '數量不足' };
+
+            const meta = ITEM_STACK_META[itemId] || {};
+            if (meta.stackable === false && qty !== 1) {
+                return { success: false, message: '此物品只能整件棄掉' };
+            }
+
+            if (qty >= have) {
+                await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
+            } else {
+                await run(
+                    'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
+                    [qty, instId, username]
+                );
+            }
+            return { success: true, itemId, quantity: qty };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        res.json(result);
+    } catch (err) {
+        console.error('[API /discard-item]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+app.post('/update-inventory-slots', async (req, res) => {
+    const { username, swaps } = req.body;
+    if (!username || !swaps) return res.status(400).json({ success: false, message: "Invalid request" });
+    try {
+        if (await rejectIfUsernameInTrade(username, res)) return;
+        await withTransaction(async ({ run }) => {
+            for (const i of swaps) {
+                await run("UPDATE Player_Inventory SET slot_id = ? WHERE instance_id = ? AND username = ?",
+                    [i.newSlot, i.instanceId, username]);
+            }
+        });
+        res.json({ success: true, message: "位置已儲存到雲端！" });
+    } catch (err) {
+        res.status(500).json({ success: false, message: "DB error" });
+    }
+});
 
 // --- 🐾 Pet System API Endpoints ---
 app.post('/set-active-pet', async (req, res) => {
     const { char_id, pet_id } = req.body;
     if (!char_id || pet_id === undefined) return res.status(400).json({ success: false, message: '無效的參數' });
     try {
-        await dbRun('BEGIN TRANSACTION');
-        await dbRun('UPDATE Player_Pets SET is_active = 0 WHERE owner_id = ?', [char_id]);
-        let newActivePet = null;
-        const targetPetId = parseInt(pet_id, 10);
-        if (targetPetId > 0) {
-            const updateResult = await dbRun('UPDATE Player_Pets SET is_active = 1 WHERE owner_id = ? AND pet_id = ?', [char_id, targetPetId]);
+        if (await rejectIfCharInTrade(char_id, res)) return;
+        const newActivePet = await withTransaction(async ({ all, run }) => {
+            await run('UPDATE Player_Pets SET is_active = 0 WHERE owner_id = ?', [char_id]);
+            const targetPetId = parseInt(pet_id, 10);
+            if (targetPetId <= 0) return null;
+            const petRows = await all('SELECT * FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [targetPetId, char_id]);
+            if (petRows.length === 0) throw new Error('找不到指定的寵物或權限不足。');
+            if (!petHpDeployable(petRows[0].hp)) throw new Error('寵物 HP 歸零，無法出戰！請先治療。');
+            const updateResult = await run('UPDATE Player_Pets SET is_active = 1 WHERE owner_id = ? AND pet_id = ?', [char_id, targetPetId]);
             if (updateResult.changes === 0) throw new Error('找不到指定的寵物或權限不足。');
-            const petRows = await dbAll("SELECT * FROM Player_Pets WHERE pet_id = ?", [targetPetId]);
-            if (petRows.length > 0) {
-                const pet = petRows[0];
-                let commands = [];
-                try { commands = JSON.parse(pet.ai_commands); if (!Array.isArray(commands)) throw new Error("Not an array"); } catch (e) {
-                    commands = generateAndShuffleAICommands();
-                    await dbRun('UPDATE Player_Pets SET ai_commands = ? WHERE pet_id = ?', [JSON.stringify(commands), pet.pet_id]);
-                }
-                const monsterBase = MonsterDB[pet.monster_id] || {};
-                newActivePet = { pet_id: pet.pet_id, monster_id: pet.monster_id, name: pet.pet_name || monsterBase.name, level: pet.level, hp: pet.hp, mp: pet.mp, exp: pet.exp, bp: JSON.parse(pet.bp || '{}'), ai_commands: commands };
+            const pet = petRows[0];
+            let formatted = formatActivePet(pet);
+            if (!pet.ai_commands || pet.ai_commands === '[]' || pet.ai_commands === '') {
+                await run('UPDATE Player_Pets SET ai_commands = ? WHERE pet_id = ?', [JSON.stringify(formatted.ai_commands), pet.pet_id]);
             }
-        }
-        await dbRun('COMMIT');
+            return formatted;
+        });
         await broadcastPlayerUpdate(char_id);
-        res.json({ success: true, newActivePet: newActivePet });
-    } catch (err) { await dbRun('ROLLBACK'); console.error("[API /set-active-pet] Error:", err); res.status(500).json({ success: false, message: '資料庫操作失敗: ' + err.message }); }
+        res.json({ success: true, newActivePet });
+    } catch (err) {
+        console.error("[API /set-active-pet] Error:", err);
+        res.status(500).json({ success: false, message: '資料庫操作失敗: ' + err.message });
+    }
 });
 
 app.get('/get-pets/:charId', async (req, res) => {
-    const { charId } = req.params; if (!charId) return res.status(400).json({ success: false, message: "Character ID required." });
+    const { charId } = req.params; 
+    if (!charId) return res.status(400).json({ success: false, message: "Character ID required." });
+    
     try {
         const playerPets = await dbAll("SELECT * FROM Player_Pets WHERE owner_id = ?", [charId]);
         const fullPetData = await Promise.all(playerPets.map(async (pet) => {
             let commands = [];
-            if (!pet.ai_commands || pet.ai_commands === '[]') {
-                commands = generateAndShuffleAICommands();
-                await dbRun('UPDATE Player_Pets SET ai_commands = ? WHERE pet_id = ?', [JSON.stringify(commands), pet.pet_id]);
-            } else { commands = JSON.parse(pet.ai_commands); }
-            const monsterBase = MonsterDB[pet.monster_id];
-            return { ...pet, bp: JSON.parse(pet.bp || '{}'), pet_name: pet.pet_name || monsterBase?.name, ai_commands: commands };
+            
+            try { 
+                if (!pet.ai_commands || pet.ai_commands === '[]' || pet.ai_commands === '') {
+                    commands = generateAndShuffleAICommands();
+                    await dbRun('UPDATE Player_Pets SET ai_commands = ? WHERE pet_id = ?', [JSON.stringify(commands), pet.pet_id]);
+                } else { 
+                    commands = typeof pet.ai_commands === 'string' ? JSON.parse(pet.ai_commands) : pet.ai_commands; 
+                }
+            } catch(e) { commands = generateAndShuffleAICommands(); }
+
+            const monsterBase = MonsterDB && MonsterDB[pet.monster_id] ? MonsterDB[pet.monster_id] : null;
+            const finalPetName = pet.pet_name || (monsterBase ? monsterBase.name : null) || `神秘魔物(ID:${pet.monster_id})`;
+
+            let parsedBp = {};
+            try { if (pet.bp) parsedBp = typeof pet.bp === 'string' ? JSON.parse(pet.bp) : pet.bp; } catch(e) {}
+
+            return { ...pet, bp: parsedBp, pet_name: finalPetName, ai_commands: commands };
         }));
         res.json({ success: true, pets: fullPetData });
-    } catch (err) { console.error("[API /get-pets] Error:", err); res.status(500).json({ success: false, message: "DB error" }); }
+    } catch (err) { 
+        console.error("[API /get-pets] 嚴重錯誤:", err); 
+        res.status(500).json({ success: false, message: "DB error: " + err.message }); 
+    }
 });
 
-app.post('/update-pet-status', async (req, res) => { const { charId, petId, isActive } = req.body; if (!charId || petId === undefined) return res.status(400).json({ success: false, message: "Invalid params" }); try { await dbRun('BEGIN TRANSACTION'); await dbRun('UPDATE Player_Pets SET is_active = 0 WHERE owner_id = ?', [charId]); if (isActive === true) { const r = await dbRun('UPDATE Player_Pets SET is_active = 1 WHERE owner_id = ? AND pet_id = ?', [charId, petId]); if (r.changes === 0) throw new Error("Pet not found"); } await dbRun('COMMIT'); await broadcastPlayerUpdate(charId); res.json({ success: true, message: `Active pet updated.` }); } catch (err) { await dbRun('ROLLBACK'); console.error("[API /update-pet-status] Error:", err); res.status(500).json({ success: false, message: "DB error: "+err.message }); } });
-app.post('/rename-pet', async (req, res) => { const { charId, petId, newName } = req.body; if (!charId || !petId || newName === undefined) return res.status(400).json({ success: false, message: "參數不全" }); if (newName.length > 7) return res.status(400).json({ success: false, message: "名字太長" }); try { await dbRun('UPDATE Player_Pets SET pet_name = ? WHERE pet_id = ? AND owner_id = ?', [newName, petId, charId]); res.json({ success: true }); } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
-app.post('/release-pet', async (req, res) => { const { charId, petId } = req.body; if (!charId || !petId) return res.status(400).json({ success: false, message: "參數不全" }); try { await dbRun('BEGIN TRANSACTION'); const petInfo = await dbAll('SELECT is_active FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]); if (petInfo.length === 0) { await dbRun('ROLLBACK'); return res.status(404).json({ success: false, message: '找不到寵物' }); } const wasActive = petInfo[0].is_active === 1; await dbRun('DELETE FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]); if (wasActive) { await broadcastPlayerUpdate(charId); } await dbRun('COMMIT'); res.json({ success: true }); } catch (err) { await dbRun('ROLLBACK'); res.status(500).json({ success: false, message: err.message }); } });
+app.post('/update-pet-status', async (req, res) => {
+    const { charId, petId, isActive } = req.body;
+    if (!charId || petId === undefined) return res.status(400).json({ success: false, message: "Invalid params" });
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        await withTransaction(async ({ all, run }) => {
+            await run('UPDATE Player_Pets SET is_active = 0 WHERE owner_id = ?', [charId]);
+            if (isActive === true) {
+                const rows = await all('SELECT hp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+                if (rows.length === 0) throw new Error('Pet not found');
+                if (!petHpDeployable(rows[0].hp)) throw new Error('寵物 HP 歸零，無法出戰！請先治療。');
+                const r = await run('UPDATE Player_Pets SET is_active = 1 WHERE owner_id = ? AND pet_id = ?', [charId, petId]);
+                if (r.changes === 0) throw new Error('Pet not found');
+            }
+        });
+        await broadcastPlayerUpdate(charId);
+        res.json({ success: true, message: 'Active pet updated.' });
+    } catch (err) {
+        console.error("[API /update-pet-status] Error:", err);
+        res.status(500).json({ success: false, message: "DB error: " + err.message });
+    }
+});
+app.post('/rename-pet', async (req, res) => { const { charId, petId, newName } = req.body; if (!charId || !petId || newName === undefined) return res.status(400).json({ success: false, message: "參數不全" }); if (newName.length > 7) return res.status(400).json({ success: false, message: "名字太長" }); try { if (await rejectIfCharInTrade(charId, res)) return; await dbRun('UPDATE Player_Pets SET pet_name = ? WHERE pet_id = ? AND owner_id = ?', [newName, petId, charId]); res.json({ success: true }); } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
+app.post('/release-pet', async (req, res) => {
+    const { charId, petId } = req.body;
+    if (!charId || !petId) return res.status(400).json({ success: false, message: "參數不全" });
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        const wasActive = await withTransaction(async ({ all, run }) => {
+            const petInfo = await all('SELECT is_active FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            if (petInfo.length === 0) return { notFound: true };
+            const active = Number(petInfo[0].is_active) === 1;
+            await run('DELETE FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            return { wasActive: active };
+        });
+        if (wasActive.notFound) return res.status(404).json({ success: false, message: '找不到寵物' });
+        if (wasActive.wasActive) await broadcastPlayerUpdate(charId);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
 
-// --- 🚀 Socket.io Server Logic (修復版本) ---
+// --- 👥 好友系統 ---
+const FRIEND_MAX = 30;
+const FRIEND_MSG_MAX_PER_PAIR = 10;
+
+function getOnlineCharIdSet() {
+    const online = new Set();
+    io.sockets.sockets.forEach(s => {
+        if (s.data?.char_id) online.add(s.data.char_id);
+    });
+    return online;
+}
+
+function findSocketByCharId(charId) {
+    const cid = Number(charId);
+    if (!cid) return null;
+    for (const s of io.sockets.sockets.values()) {
+        if (Number(s.data?.char_id) === cid) return s;
+    }
+    return null;
+}
+
+function emitToCharId(charId, event, data) {
+    const sock = findSocketByCharId(charId);
+    if (sock) sock.emit(event, data);
+}
+
+async function countFriends(charId) {
+    const rows = await dbAll('SELECT COUNT(*) AS cnt FROM Player_Friends WHERE char_id = ?', [charId]);
+    return rows[0]?.cnt ?? 0;
+}
+
+async function hasFriendship(charId, friendCharId) {
+    const rows = await dbAll(
+        'SELECT 1 FROM Player_Friends WHERE char_id = ? AND friend_char_id = ? LIMIT 1',
+        [charId, friendCharId]
+    );
+    return rows.length > 0;
+}
+
+async function trimFriendMessages(charA, charB) {
+    const rows = await dbAll(
+        `SELECT message_id FROM Player_Friend_Messages
+         WHERE (from_char_id = ? AND to_char_id = ?) OR (from_char_id = ? AND to_char_id = ?)
+         ORDER BY created_at DESC`,
+        [charA, charB, charB, charA]
+    );
+    if (rows.length <= FRIEND_MSG_MAX_PER_PAIR) return;
+    const excess = rows.slice(FRIEND_MSG_MAX_PER_PAIR).map(r => r.message_id);
+    const placeholders = excess.map(() => '?').join(',');
+    await dbRun(`DELETE FROM Player_Friend_Messages WHERE message_id IN (${placeholders})`, excess);
+}
+
+app.get('/friends/:charId', async (req, res) => {
+    const charId = parseInt(req.params.charId, 10);
+    if (!charId) return res.status(400).json({ success: false, message: '無效角色 ID' });
+    try {
+        const onlineSet = getOnlineCharIdSet();
+        const rows = await dbAll(
+            `SELECT u.id AS char_id, u.char_name, u.level, u.skin_id,
+                    (SELECT COUNT(*) FROM Player_Friend_Messages m
+                     WHERE m.to_char_id = ? AND m.from_char_id = u.id AND m.is_read = 0) AS unread_count
+             FROM Player_Friends pf
+             JOIN users u ON u.id = pf.friend_char_id
+             WHERE pf.char_id = ?
+             ORDER BY u.char_name`,
+            [charId, charId]
+        );
+        const friends = rows.map(r => ({
+            char_id: r.char_id,
+            char_name: r.char_name,
+            level: r.level,
+            skin_id: r.skin_id,
+            online: onlineSet.has(r.char_id),
+            unreadCount: r.unread_count ?? 0,
+        }));
+        res.json({ success: true, friends, count: friends.length, max: FRIEND_MAX });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/friends/add', async (req, res) => {
+    const charId = parseInt(req.body.charId, 10);
+    const targetCharId = parseInt(req.body.targetCharId, 10);
+    if (!charId || !targetCharId) return res.status(400).json({ success: false, message: '參數不全' });
+    if (charId === targetCharId) return res.status(400).json({ success: false, message: '無法加自己為好友' });
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const targetRows = await all('SELECT id, char_name FROM users WHERE id = ?', [targetCharId]);
+            if (targetRows.length === 0) return { success: false, message: '找不到該角色' };
+            const myCount = (await all('SELECT COUNT(*) AS cnt FROM Player_Friends WHERE char_id = ?', [charId]))[0]?.cnt ?? 0;
+            const theirCount = (await all('SELECT COUNT(*) AS cnt FROM Player_Friends WHERE char_id = ?', [targetCharId]))[0]?.cnt ?? 0;
+            if (myCount >= FRIEND_MAX) return { success: false, message: '你的好友已滿（上限 30 位）' };
+            if (theirCount >= FRIEND_MAX) return { success: false, message: '對方好友已滿（上限 30 位）' };
+            const existing = await all(
+                'SELECT 1 FROM Player_Friends WHERE char_id = ? AND friend_char_id = ?',
+                [charId, targetCharId]
+            );
+            if (existing.length > 0) return { success: false, message: '已是好友' };
+            await run('INSERT INTO Player_Friends (char_id, friend_char_id) VALUES (?, ?)', [charId, targetCharId]);
+            await run('INSERT INTO Player_Friends (char_id, friend_char_id) VALUES (?, ?)', [targetCharId, charId]);
+            const myRows = await all('SELECT char_name FROM users WHERE id = ?', [charId]);
+            return {
+                success: true,
+                targetName: targetRows[0].char_name,
+                fromName: myRows[0]?.char_name || '玩家',
+            };
+        });
+        if (result.success) {
+            emitToCharId(targetCharId, 'friend_added', {
+                fromCharId: charId,
+                fromName: result.fromName,
+            });
+        }
+        res.json(result);
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/friends/remove', async (req, res) => {
+    const charId = parseInt(req.body.charId, 10);
+    const friendCharId = parseInt(req.body.friendCharId, 10);
+    if (!charId || !friendCharId) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        await withTransaction(async ({ run }) => {
+            await run('DELETE FROM Player_Friends WHERE char_id = ? AND friend_char_id = ?', [charId, friendCharId]);
+            await run('DELETE FROM Player_Friends WHERE char_id = ? AND friend_char_id = ?', [friendCharId, charId]);
+        });
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.get('/friends/messages', async (req, res) => {
+    const charId = parseInt(req.query.charId, 10);
+    const friendCharId = parseInt(req.query.friendCharId, 10);
+    if (!charId || !friendCharId) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        const rows = await dbAll(
+            `SELECT message_id, from_char_id, to_char_id, body, is_read, created_at
+             FROM Player_Friend_Messages
+             WHERE (from_char_id = ? AND to_char_id = ?) OR (from_char_id = ? AND to_char_id = ?)
+             ORDER BY created_at ASC
+             LIMIT ?`,
+            [charId, friendCharId, friendCharId, charId, FRIEND_MSG_MAX_PER_PAIR]
+        );
+        await dbRun(
+            'UPDATE Player_Friend_Messages SET is_read = 1 WHERE to_char_id = ? AND from_char_id = ? AND is_read = 0',
+            [charId, friendCharId]
+        );
+        res.json({ success: true, messages: rows });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/friends/send', async (req, res) => {
+    const fromCharId = parseInt(req.body.fromCharId, 10);
+    const toCharId = parseInt(req.body.toCharId, 10);
+    const body = String(req.body.body || '').trim().slice(0, 100);
+    if (!fromCharId || !toCharId || !body) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const iHaveThem = (await all(
+                'SELECT 1 FROM Player_Friends WHERE char_id = ? AND friend_char_id = ?',
+                [fromCharId, toCharId]
+            )).length > 0;
+            const theyHaveMe = (await all(
+                'SELECT 1 FROM Player_Friends WHERE char_id = ? AND friend_char_id = ?',
+                [toCharId, fromCharId]
+            )).length > 0;
+            if (!iHaveThem) return { success: false, message: '對方已不是你的好友' };
+            if (!theyHaveMe) return { success: false, message: '對方已刪除你的好友' };
+            const ins = await run(
+                'INSERT INTO Player_Friend_Messages (from_char_id, to_char_id, body) VALUES (?, ?, ?)',
+                [fromCharId, toCharId, body]
+            );
+            await trimFriendMessages(fromCharId, toCharId);
+            const fromRows = await all('SELECT char_name FROM users WHERE id = ?', [fromCharId]);
+            return {
+                success: true,
+                messageId: ins.lastID,
+                fromName: fromRows[0]?.char_name || '玩家',
+                body,
+                createdAt: new Date().toISOString(),
+            };
+        });
+        if (result.success) {
+            emitToCharId(toCharId, 'friend_message', {
+                fromCharId,
+                fromName: result.fromName,
+                body: result.body,
+                createdAt: result.createdAt,
+            });
+        }
+        res.json(result);
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// --- 🚀 Socket.io Server Logic (防炸優化相容版本) ---
 
 async function getFullPlayerState(charId) {
-    const userRow = await dbAll("SELECT *, id as char_id FROM users WHERE id = ?", [charId]);
-    if (userRow.length === 0) return null;
-    const playerState = userRow[0];
-    const activePetRow = (await dbAll("SELECT * FROM Player_Pets WHERE owner_id = ? AND is_active = 1", [charId]))[0];
-    let activePet = null;
-    if (activePetRow) {
-        let commands = [];
-        if (!activePetRow.ai_commands || activePetRow.ai_commands === '[]') {
-            commands = generateAndShuffleAICommands();
-            await dbRun('UPDATE Player_Pets SET ai_commands = ? WHERE pet_id = ?', [JSON.stringify(commands), activePetRow.pet_id]);
-        } else { commands = JSON.parse(activePetRow.ai_commands); }
-        activePet = { ...activePetRow, bp: JSON.parse(activePetRow.bp || '{}'), ai_commands: commands };
+    try {
+        const userRow = await dbAll("SELECT *, id as char_id FROM users WHERE id = ?", [charId]);
+        if (userRow.length === 0) return null;
+        const playerState = userRow[0];
+        
+        const activePetRows = await dbAll("SELECT * FROM Player_Pets WHERE owner_id = ? AND is_active = 1 LIMIT 1", [charId]);
+        let activePet = null;
+        if (activePetRows.length > 0) {
+            const row = activePetRows[0];
+            if (petHpDeployable(row.hp)) {
+                activePet = formatActivePet(row, { persistMissingAi: true });
+            } else {
+                await dbRun('UPDATE Player_Pets SET is_active = 0 WHERE pet_id = ? AND owner_id = ?', [row.pet_id, charId]);
+            }
+        }
+
+        const userBp = parseJsonField(playerState.bp_data, {});
+        const userEle = parseJsonField(playerState.ele_data, {});
+        let skills = [];
+        try {
+            skills = await formatCharSkills(charId);
+        } catch (e) {
+            console.warn('[getFullPlayerState] skills load failed:', e.message);
+        }
+
+        return { ...playerState, bp: userBp, ele: userEle, active_pet: activePet, skills };
+    } catch(err) {
+        console.error("[getFullPlayerState] 嚴重防禦攔截:", err.message);
+        return null;
     }
-    return { ...playerState, bp: JSON.parse(playerState.bp_data || '{}'), ele: JSON.parse(playerState.ele_data || '{}'), active_pet: activePet };
 }
 
 async function broadcastPlayerUpdate(charId) {
@@ -189,7 +1899,6 @@ async function broadcastPlayerUpdate(charId) {
     }
 }
 
-// ✨ 修復功能：廣播線上人數
 async function broadcastOnlineCount() {
     const sockets = await io.fetchSockets();
     const count = sockets.length;
@@ -197,40 +1906,1582 @@ async function broadcastOnlineCount() {
     io.emit('online_count', { count: count });
 }
 
+// --- 隊伍系統 ---
+const MAX_PARTY_SIZE = 5;
+const playerPartyMap = new Map();
+const parties = new Map();
+
+function getSocketName(socketId) {
+    const s = io.sockets.sockets.get(socketId);
+    return (s && s.data && (s.data.name || s.data.char_name)) || '玩家';
+}
+
+function buildPartyPayload(party) {
+    return {
+        partyId: party.id,
+        leader: party.leaderId,
+        members: [...party.memberIds],
+        leaderName: getSocketName(party.leaderId),
+        memberNames: party.memberIds.map(getSocketName)
+    };
+}
+
+function clearPartyFlagsOnSocket(socketId) {
+    const s = io.sockets.sockets.get(socketId);
+    if (!s || !s.data) return;
+    delete s.data.partyLeader;
+    delete s.data.partyMembers;
+    delete s.data.partyChain;
+    s.data.disablePetStroll = false;
+    io.emit('player_update', { player: { ...s.data } });
+}
+
+function applyPartyFlagsToSockets(party) {
+    if (!party) return;
+    const chain = [party.leaderId, ...party.memberIds];
+    const inTrain = party.memberIds.length > 0;
+    for (const id of chain) {
+        const s = io.sockets.sockets.get(id);
+        if (!s || !s.data) continue;
+        s.data.partyLeader = party.leaderId;
+        s.data.partyMembers = [...party.memberIds];
+        s.data.partyChain = chain;
+        s.data.disablePetStroll = inTrain;
+        io.emit('player_update', { player: { ...s.data } });
+    }
+}
+
+function broadcastParty(party) {
+    if (!party) return;
+    const payload = buildPartyPayload(party);
+    const recipients = [party.leaderId, ...party.memberIds];
+    for (const id of recipients) {
+        io.to(id).emit('party_update', { party: payload });
+    }
+    applyPartyFlagsToSockets(party);
+}
+
+function notifyPartyMembersMapSync(party, leaderData) {
+    if (!party || party.memberIds.length === 0 || !leaderData.currentMapId) return;
+    const payload = {
+        leaderId: party.leaderId,
+        mapId: leaderData.currentMapId,
+        gridX: leaderData.gridX,
+        gridY: leaderData.gridY,
+        face: leaderData.face ?? 1,
+        view: leaderData.currentView || leaderData.view || 'front',
+    };
+    for (const memberId of party.memberIds) {
+        io.to(memberId).emit('party_map_sync', payload);
+    }
+}
+
+const partyBattleSessions = new Map();
+const partyActiveBattles = new Map();
+const pvpActiveBattles = new Map();
+
+function isSocketInPvp(socketId) {
+    return pvpActiveBattles.has(socketId);
+}
+
+function clearPvpFlags(session) {
+    for (const id of session.recipients || []) {
+        pvpActiveBattles.delete(id);
+    }
+}
+
+function buildPvpInitialUnits(challengerMeta, opponentMeta, be) {
+    const { BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId, SLOT_RED_START } = be;
+    const engine = new BattleEngine();
+    const units = [];
+
+    function addHeroAndPet(meta, heroUnitId, petUnitId, side, heroSlot) {
+        const stats = engine.calcStats(meta.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 });
+        units.push({
+            unitId: heroUnitId,
+            name: meta.name,
+            side,
+            slotNumber: heroSlot,
+            hp: meta.hp ?? stats.hp,
+            maxHp: stats.hp,
+            mp: meta.mp ?? stats.mp,
+            maxMp: stats.mp,
+            atk: stats.atk,
+            def: stats.def,
+            agi: stats.agi,
+            alive: true,
+            isHero: true,
+            isPet: false,
+            ownerSocketId: meta.socketId,
+            skin: meta.skin || 0,
+        });
+        if (meta.pet && meta.pet.monster_id != null && petHpDeployable(meta.pet.hp)) {
+            const pet = meta.pet;
+            const petStats = engine.calcStats(calcPetBP(pet));
+            units.push({
+                unitId: petUnitId,
+                name: pet.name || pet.pet_name || '寵物',
+                side,
+                slotNumber: partyPetSlot(heroSlot),
+                hp: pet.hp || petStats.hp,
+                maxHp: petStats.hp,
+                atk: petStats.atk,
+                def: petStats.def,
+                agi: petStats.agi,
+                alive: true,
+                isHero: false,
+                isPet: true,
+                ownerSocketId: meta.socketId,
+                petId: pet.pet_id,
+                petMonsterId: resolvePetMonsterId(pet.monster_id),
+                ai_commands: pet.ai_commands || [],
+            });
+        }
+    }
+
+    addHeroAndPet(challengerMeta, 'player-main', 'pet-main', 'blue', PARTY_HERO_SLOTS[0] ?? 4);
+    addHeroAndPet(opponentMeta, 'player-opponent', 'pet-opponent', 'red', SLOT_RED_START);
+    return units;
+}
+
+async function endPvpBattleOnDisconnect(socketId) {
+    for (const [battleId, session] of partyBattleSessions.entries()) {
+        if (!session.isPvp || !session.recipients.includes(socketId)) continue;
+        session.fleeLoserSocketId = socketId;
+        await endPartyBattleSession(battleId, false, true);
+        return;
+    }
+}
+
+function buildPartyBattleUnit(socket, unitId) {
+    const rawPet = socket.data.active_pet || null;
+    const pet = rawPet && petHpDeployable(rawPet.hp) ? rawPet : null;
+    return {
+        unitId,
+        socketId: socket.id,
+        char_id: socket.data.char_id || null,
+        username: socket.data.username || null,
+        name: socket.data.name || socket.data.char_name || '隊員',
+        bp: socket.data.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 },
+        hp: socket.data.hp || 100,
+        mp: socket.data.mp || 50,
+        skin: socket.data.skin_id || 0,
+        battle_pos: socket.data.battle_pos || 1,
+        skills: Array.isArray(socket.data.skills) ? socket.data.skills : [],
+        pet: pet ? {
+            pet_id: pet.pet_id,
+            monster_id: pet.monster_id,
+            name: pet.name || pet.pet_name,
+            level: pet.level,
+            hp: pet.hp,
+            mp: pet.mp,
+            bp: pet.bp,
+            ai_commands: pet.ai_commands,
+        } : null,
+    };
+}
+
+async function buildEnemyUnits(tierInfo) {
+    const be = await loadBattleEngine();
+    const { BattleEngine, resolveQuantity, calcMonsterBP, SLOT_RED_START, resolvePetMonsterId } = be;
+    const engine = new BattleEngine();
+    const enemies = [];
+    const quantity = resolveQuantity(tierInfo.quantity);
+    const monsterList = Array.isArray(tierInfo.monsters) ? tierInfo.monsters : [tierInfo.monsters];
+    const slotIndices = Array.from({ length: 15 }, (_, i) => i);
+    for (let i = slotIndices.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [slotIndices[i], slotIndices[j]] = [slotIndices[j], slotIndices[i]];
+    }
+    const level = tierInfo.level || 1;
+    for (let i = 0; i < quantity; i++) {
+        const monsterKey = monsterList[i % monsterList.length] || monsterList[0];
+        const monsterBase = MonsterDB[monsterKey] || MonsterDB['monster_001'];
+        const absoluteBP = calcMonsterBP(monsterBase, level);
+        const stats = engine.calcStats(absoluteBP);
+        const slotIndex = slotIndices[i] ?? (i % 15);
+        enemies.push({
+            unitId: `enemy-${i}`,
+            name: monsterBase.name || `怪物${i + 1}`,
+            agi: stats.agi,
+            atk: stats.atk,
+            def: stats.def,
+            maxHp: stats.hp,
+            curHp: stats.hp,
+            type: 'enemy',
+            slotIndex,
+            slotNumber: SLOT_RED_START + slotIndex,
+            monsterKey,
+            level,
+            attributes: monsterBase.attributes || null,
+            petMonsterId: resolvePetMonsterId(monsterBase.id),
+            battleData: { level, monsterKey },
+        });
+    }
+    return enemies;
+}
+
+function buildInitialUnits(partyUnits, enemies, be) {
+    const { BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId } = be;
+    const engine = new BattleEngine();
+    const units = [];
+    const leaderEntry = partyUnits.find(u => u.unitId === 'player-main') || partyUnits[0];
+    const ordered = [leaderEntry].concat(partyUnits.filter(u => u !== leaderEntry));
+
+    ordered.slice(0, 5).forEach((member, index) => {
+        const heroSlot = PARTY_HERO_SLOTS[index] ?? 4;
+        const stats = engine.calcStats(member.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 });
+        units.push({
+            unitId: member.unitId,
+            name: member.name,
+            side: 'blue',
+            slotNumber: heroSlot,
+            hp: member.hp ?? stats.hp,
+            maxHp: stats.hp,
+            mp: member.mp ?? stats.mp,
+            maxMp: stats.mp,
+            atk: stats.atk,
+            def: stats.def,
+            agi: stats.agi,
+            alive: true,
+            isHero: true,
+            isPet: false,
+            ownerSocketId: member.socketId,
+            skin: member.skin || 0,
+        });
+        if (member.pet && member.pet.monster_id != null && petHpDeployable(member.pet.hp)) {
+            const pet = member.pet;
+            const petStats = engine.calcStats(calcPetBP(pet));
+            const petUnitId = member.unitId === 'player-main' ? 'pet-main' : `pet-${member.socketId}`;
+            units.push({
+                unitId: petUnitId,
+                name: pet.name || pet.pet_name || '寵物',
+                side: 'blue',
+                slotNumber: partyPetSlot(heroSlot),
+                hp: pet.hp || petStats.hp,
+                maxHp: petStats.hp,
+                atk: petStats.atk,
+                def: petStats.def,
+                agi: petStats.agi,
+                alive: true,
+                isHero: false,
+                isPet: true,
+                ownerSocketId: member.socketId,
+                petId: pet.pet_id,
+                petMonsterId: resolvePetMonsterId(pet.monster_id),
+                ai_commands: pet.ai_commands || [],
+            });
+        }
+    });
+
+    enemies.forEach(ed => {
+        units.push({
+            unitId: ed.unitId,
+            name: ed.name,
+            side: 'red',
+            slotNumber: ed.slotNumber,
+            hp: ed.curHp,
+            maxHp: ed.maxHp,
+            atk: ed.atk,
+            def: ed.def,
+            agi: ed.agi,
+            alive: true,
+            isHero: false,
+            isPet: false,
+            monsterKey: ed.monsterKey,
+            level: ed.level,
+            attributes: ed.attributes || null,
+            petMonsterId: ed.petMonsterId,
+        });
+    });
+    return units;
+}
+
+function getSessionUnit(session, unitId) {
+    return session.unitState.find(u => u.unitId === unitId);
+}
+
+function disbandPartyRecord(partyId) {
+    const party = parties.get(partyId);
+    if (!party) return;
+    for (const mid of [...party.memberIds]) {
+        playerPartyMap.delete(mid);
+        clearPartyFlagsOnSocket(mid);
+        io.to(mid).emit('party_update', { party: null });
+    }
+    playerPartyMap.delete(party.leaderId);
+    parties.delete(partyId);
+    clearPartyFlagsOnSocket(party.leaderId);
+    io.to(party.leaderId).emit('party_update', { party: null });
+    partyActiveBattles.delete(partyId);
+}
+
+function markPartyUnitFled(session, meta) {
+    const attacker = getSessionUnit(session, meta.unitId);
+    if (attacker) attacker.alive = false;
+    let petId;
+    if (meta.unitId === 'player-main') petId = 'pet-main';
+    else if (meta.unitId === 'player-opponent') petId = 'pet-opponent';
+    else petId = `pet-${meta.socketId}`;
+    const pet = getSessionUnit(session, petId);
+    if (pet) pet.alive = false;
+}
+
+function resolveAttackTarget(attacker, targetId, session, be) {
+    let target = targetId ? getSessionUnit(session, targetId) : null;
+    if (!target || !target.alive) return null;
+    if (be.isTargetBlocked(target, session.unitState, attacker)) {
+        const blocker = be.findBlocker(target, session.unitState, attacker);
+        if (blocker) target = blocker;
+    }
+    return target;
+}
+
+function resolveSkillTarget(attacker, targetId, session, be, skillMeta) {
+    let target = targetId ? getSessionUnit(session, targetId) : null;
+    if (!target || !target.alive) return null;
+    const magicBypassBlock = skillMeta?.skillKind === 'v2_magic'
+        || (skillMeta?.isMagic && !skillMeta?.isHeal);
+    if (!magicBypassBlock && be.isTargetBlocked(target, session.unitState, attacker)) {
+        const blocker = be.findBlocker(target, session.unitState, attacker);
+        if (blocker) target = blocker;
+    }
+    return target;
+}
+
+function pickRandomEnemy(attacker, session, rng) {
+    const pool = session.unitState.filter(u => u.side !== attacker.side && u.alive);
+    if (!pool.length) return null;
+    return pool[Math.floor(rng() * pool.length)];
+}
+
+async function simulateRound(battleId) {
+    const session = partyBattleSessions.get(battleId);
+    if (!session || session.finalizing) return;
+    session.finalizing = true;
+    clearTimeout(session.timeoutId);
+
+    const be = await loadBattleEngine();
+    const skillDb = await loadSkillDB();
+    const rng = be.mulberry32(
+        [...battleId].reduce((a, c) => a + c.charCodeAt(0), 0) + (session.round || 1) * 997
+    );
+    const actions = [];
+    const partyUnits = session.partyUnits || [];
+    const commands = session.commands || {};
+
+    partyUnits.forEach(meta => {
+        const unit = getSessionUnit(session, meta.unitId);
+        if (!unit || !unit.alive) return;
+        const submitted = commands[meta.unitId];
+        const cmd = submitted || { attackerId: meta.unitId, type: 'defense' };
+        actions.push({
+            attackerId: unit.unitId,
+            attackerName: unit.name,
+            type: cmd.type,
+            targetId: cmd.targetId || null,
+            destSlot: cmd.destSlot,
+            skillKey: cmd.skillKey || null,
+            effectId: cmd.effectId || null,
+            isMagic: !!cmd.isMagic,
+            agi: unit.agi,
+        });
+    });
+
+    session.unitState.filter(u => u.isPet && u.alive).forEach(petUnit => {
+        const enemies = session.unitState.filter(u => u.side !== petUnit.side);
+        const ai = be.buildPetAiCommand(petUnit, enemies, session.unitState, rng);
+        if (ai.type === 'skip') return;
+        actions.push({
+            attackerId: petUnit.unitId,
+            attackerName: petUnit.name,
+            type: ai.type,
+            targetId: ai.targetId || null,
+            agi: petUnit.agi,
+        });
+    });
+
+    if (!session.isPvp) {
+    session.unitState.filter(u => u.side === 'red' && u.alive).forEach(enemy => {
+        const blueAlive = session.unitState.filter(u => u.side === 'blue' && u.alive);
+        if (blueAlive.length === 0) return;
+        if (rng() < 0.8) {
+            const target = be.pickAttackTarget(enemy, blueAlive, session.unitState, rng);
+            actions.push({
+                attackerId: enemy.unitId,
+                attackerName: enemy.name,
+                type: 'attack',
+                targetId: target ? target.unitId : null,
+                agi: enemy.agi,
+            });
+        } else {
+            actions.push({
+                attackerId: enemy.unitId,
+                attackerName: enemy.name,
+                type: 'defense',
+                agi: enemy.agi,
+            });
+        }
+    });
+    }
+
+    actions.sort((a, b) => (b.agi - a.agi) || a.attackerName.localeCompare(b.attackerName));
+
+    // 防禦指令先標記（同 client）；防禦中物理必中
+    actions.forEach(act => {
+        if (act.type === 'defense') {
+            const u = getSessionUnit(session, act.attackerId);
+            if (u) u.isDefending = true;
+        }
+    });
+
+    const timeline = [];
+    const fledNotifyIds = [];
+    for (const act of actions) {
+        const attacker = getSessionUnit(session, act.attackerId);
+        if (!attacker || !attacker.alive) continue;
+
+        if (act.type === 'flee') {
+            const meta = partyUnits.find(u => u.unitId === act.attackerId);
+            if (!meta) continue;
+            const fleeSuccess = rng() < be.FLEE_SUCCESS_RATE;
+            const isLeader = meta.unitId === 'player-main';
+            timeline.push({
+                attackerId: act.attackerId,
+                attackerName: act.attackerName,
+                type: 'flee',
+                agi: act.agi,
+                fleeSuccess,
+                isLeader,
+                socketId: meta.socketId,
+            });
+            if (fleeSuccess) {
+                markPartyUnitFled(session, meta);
+                if (session.isPvp) {
+                    session.fled = true;
+                    session.fleeLoserSocketId = meta.socketId;
+                } else if (isLeader) {
+                    session.fled = true;
+                    session.unitState.filter(u => u.side === 'blue' && u.alive).forEach(u => { u.alive = false; });
+                    if (session.partyId) disbandPartyRecord(session.partyId);
+                } else {
+                    session.partyUnits = session.partyUnits.filter(u => u.unitId !== meta.unitId);
+                    fledNotifyIds.push(meta.socketId);
+                    session.recipients = session.recipients.filter(id => id !== meta.socketId);
+                    removePlayerFromParty(meta.socketId);
+                }
+            }
+            continue;
+        }
+
+        if (act.type === 'defense') {
+            timeline.push({ ...act, damage: 0 });
+            continue;
+        }
+        if (act.type === 'swap' && act.destSlot != null) {
+            attacker.slotNumber = act.destSlot;
+            timeline.push({ ...act, damage: 0 });
+            continue;
+        }
+
+        if (act.type === 'skill' && act.skillKey) {
+            const partyMeta = partyUnits.find(u => u.unitId === act.attackerId);
+            const skillEntry = getSkillMetaFromCache(act.skillKey, partyMeta?.skills);
+            const skillMeta = skillDb.getSkillMeta(act.skillKey);
+            if (!skillMeta) continue;
+            const level = skillEntry?.level || 1;
+            const mpCost = be.computeSkillMpCost(skillMeta.baseMp, level, skillMeta);
+            if ((attacker.mp ?? 0) < mpCost) continue;
+            attacker.mp = Math.max(0, (attacker.mp ?? 0) - mpCost);
+
+            if (!session.skillUses) session.skillUses = {};
+            const charId = partyMeta?.char_id;
+            if (charId) {
+                if (!session.skillUses[charId]) session.skillUses[charId] = {};
+                session.skillUses[charId][act.skillKey] = (session.skillUses[charId][act.skillKey] || 0) + 1;
+            }
+
+            if (skillMeta.isHeal) {
+                let target = act.targetId ? getSessionUnit(session, act.targetId) : null;
+                const allySide = attacker.side;
+                if (!target || !target.alive || target.side !== allySide) target = attacker;
+                const healAmount = be.computeSkillHeal(level);
+                target.hp = Math.min(target.maxHp, target.hp + healAmount);
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'skill',
+                    skillKey: act.skillKey,
+                    effectId: skillMeta.effectId || act.effectId,
+                    targetId: target.unitId,
+                    agi: act.agi,
+                    healAmount,
+                    damage: 0,
+                    missed: false,
+                    isMagic: true,
+                    targetHpAfter: target.hp,
+                    targetAlive: target.alive,
+                });
+                continue;
+            }
+
+            if (skillMeta.skillKind === 'v2_combo') {
+                const hitCount = be.computeV2ComboHitCount(level);
+                for (let i = 0; i < hitCount; i++) {
+                    let target = pickRandomEnemy(attacker, session, rng);
+                    if (!target) break;
+                    target = resolveAttackTarget(attacker, target.unitId, session, be);
+                    if (!target) break;
+                    const wasAlive = target.alive;
+                    const missed = !be.rollPhysicalHit(attacker, target, rng);
+                    let dmg = 0;
+                    if (!missed) {
+                        dmg = be.computeV2ComboHitDamage(attacker, target, level, rng);
+                        target.hp = Math.max(0, target.hp - dmg);
+                        if (target.hp <= 0) target.alive = false;
+                    }
+                    if (!missed && wasAlive && !target.alive && target.side === 'red') {
+                        session.kills.push({
+                            killerUnitId: attacker.unitId,
+                            victimUnitId: target.unitId,
+                            monsterKey: target.monsterKey,
+                        });
+                    }
+                    timeline.push({
+                        attackerId: act.attackerId,
+                        attackerName: act.attackerName,
+                        type: 'skill',
+                        skillKey: act.skillKey,
+                        effectId: skillMeta.effectId || act.effectId,
+                        targetId: target.unitId,
+                        agi: act.agi,
+                        damage: dmg,
+                        missed,
+                        isMagic: false,
+                        comboHit: true,
+                        hitIndex: i,
+                        comboTotal: hitCount,
+                        level,
+                        targetHpAfter: target.hp,
+                        targetAlive: target.alive,
+                    });
+                }
+                continue;
+            }
+
+            const target = resolveSkillTarget(attacker, act.targetId, session, be, skillMeta);
+            if (!target) continue;
+
+            if (skillMeta.skillKind === 'v2_power_slash') {
+                const wasAlive = target.alive;
+                const missed = !be.rollV2PowerSlashHit(attacker, target, level, rng);
+                let dmg = 0;
+                if (!missed) {
+                    dmg = be.computeV2PowerSlashDamage(attacker, target, level, rng);
+                    target.hp = Math.max(0, target.hp - dmg);
+                    if (target.hp <= 0) target.alive = false;
+                }
+                if (!missed && wasAlive && !target.alive && target.side === 'red') {
+                    session.kills.push({
+                        killerUnitId: attacker.unitId,
+                        victimUnitId: target.unitId,
+                        monsterKey: target.monsterKey,
+                    });
+                }
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'skill',
+                    skillKey: act.skillKey,
+                    effectId: skillMeta.effectId || act.effectId,
+                    targetId: target.unitId,
+                    agi: act.agi,
+                    damage: dmg,
+                    missed,
+                    isMagic: false,
+                    level,
+                    targetHpAfter: target.hp,
+                    targetAlive: target.alive,
+                });
+                continue;
+            }
+
+            if (skillMeta.skillKind === 'v2_magic') {
+                const wasAlive = target.alive;
+                const targetAttrs = be.getUnitElementAttributes(target, MonsterDB);
+                const attackElement = skillMeta.element || null;
+                const dmg = be.computeV2MagicDamage(level, attackElement, targetAttrs);
+                const advantage = be.hasElementAdvantage(attackElement, targetAttrs);
+                target.hp = Math.max(0, target.hp - dmg);
+                if (target.hp <= 0) target.alive = false;
+                if (wasAlive && !target.alive && target.side === 'red') {
+                    session.kills.push({
+                        killerUnitId: attacker.unitId,
+                        victimUnitId: target.unitId,
+                        monsterKey: target.monsterKey,
+                    });
+                }
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'skill',
+                    skillKey: act.skillKey,
+                    effectId: skillMeta.effectId || act.effectId,
+                    targetId: target.unitId,
+                    agi: act.agi,
+                    damage: dmg,
+                    missed: false,
+                    isMagic: true,
+                    level,
+                    advantage,
+                    targetHpAfter: target.hp,
+                    targetAlive: target.alive,
+                });
+                continue;
+            }
+
+            const wasAlive = target.alive;
+            const missed = !be.rollSkillHit(attacker, target, skillMeta, level, rng);
+            let dmg = 0;
+            if (!missed) {
+                dmg = be.computeSkillDamage(attacker, target, skillMeta, level, rng);
+                target.hp = Math.max(0, target.hp - dmg);
+                if (target.hp <= 0) target.alive = false;
+            }
+            if (!missed && wasAlive && !target.alive && target.side === 'red') {
+                session.kills.push({
+                    killerUnitId: attacker.unitId,
+                    victimUnitId: target.unitId,
+                    monsterKey: target.monsterKey,
+                });
+            }
+            timeline.push({
+                attackerId: act.attackerId,
+                attackerName: act.attackerName,
+                type: 'skill',
+                skillKey: act.skillKey,
+                effectId: skillMeta.effectId || act.effectId,
+                targetId: target.unitId,
+                agi: act.agi,
+                damage: dmg,
+                missed,
+                isMagic: !!skillMeta.isMagic,
+                targetHpAfter: target.hp,
+                targetAlive: target.alive,
+            });
+            continue;
+        }
+
+        if (act.type !== 'attack') continue;
+
+        const target = resolveAttackTarget(attacker, act.targetId, session, be);
+        if (!target) continue;
+
+        const wasAlive = target.alive;
+        const isMagic = !!act.isMagic;
+        const missed = !be.rollPhysicalHit(attacker, target, rng, isMagic);
+        let dmg = 0;
+        if (!missed) {
+            dmg = be.computeDamage(attacker, target, target.isDefending, rng);
+            target.hp = Math.max(0, target.hp - dmg);
+            if (target.hp <= 0) target.alive = false;
+        }
+
+        if (!missed && wasAlive && !target.alive && target.side === 'red') {
+            session.kills.push({
+                killerUnitId: attacker.unitId,
+                victimUnitId: target.unitId,
+                monsterKey: target.monsterKey,
+            });
+        }
+
+        timeline.push({
+            attackerId: act.attackerId,
+            attackerName: act.attackerName,
+            type: 'attack',
+            targetId: target.unitId,
+            agi: act.agi,
+            damage: dmg,
+            missed,
+            isMagic,
+            targetHpAfter: target.hp,
+            targetAlive: target.alive,
+        });
+    }
+
+    session.unitState.forEach(u => { u.isDefending = false; });
+
+    const blueAlive = session.unitState.some(u => u.side === 'blue' && u.alive);
+    const redAlive = session.unitState.some(u => u.side === 'red' && u.alive);
+    const battleEnded = !redAlive || !blueAlive;
+
+    const payload = {
+        battleId,
+        timeline,
+        unitState: session.unitState,
+        battleEnded,
+        win: battleEnded ? (!redAlive && blueAlive) : undefined,
+        fled: !!session.fled,
+    };
+    const timelineRecipients = [...new Set([...session.recipients, ...fledNotifyIds])];
+    timelineRecipients.forEach(id => { io.to(id).emit('battle_timeline', { payload }); });
+
+    if (battleEnded) {
+        await endPartyBattleSession(battleId, session.fled ? false : payload.win, !!session.fled);
+        return;
+    }
+
+    session.commands = {};
+    session.round = (session.round || 1) + 1;
+    session.finalizing = false;
+    session.timeoutId = setTimeout(() => simulateRound(battleId), 25000);
+    partyBattleSessions.set(battleId, session);
+}
+
+async function settlePartyBattleExp(session, win) {
+    const be = await loadBattleEngine();
+    const mdb = MonsterDB;
+    const lootByUser = win ? buildPartyLootByUsername(session, mdb, be) : new Map();
+    const settlements = [];
+    const killCounts = {};
+
+    (session.kills || []).forEach(k => {
+        killCounts[k.killerUnitId] = (killCounts[k.killerUnitId] || 0) + 1;
+    });
+
+    for (const meta of session.partyUnits || []) {
+        const socket = io.sockets.sockets.get(meta.socketId);
+        const charId = socket?.data?.char_id || meta.char_id;
+        const username = socket?.data?.username || meta.username;
+        const heroUnit = getSessionUnit(session, meta.unitId);
+        const heroKills = killCounts[meta.unitId] || 0;
+        const petUnitId = meta.unitId === 'player-main' ? 'pet-main' : `pet-${meta.socketId}`;
+        const petKills = killCounts[petUnitId] || 0;
+        const heroExp = win ? heroKills * be.KILL_EXP_PER_MONSTER : 0;
+        const petExp = win ? petKills * be.KILL_EXP_PER_MONSTER : 0;
+
+        let heroLeveledUp = false;
+        let petLeveledUp = false;
+        let petId = meta.pet?.pet_id || null;
+        let lootItems = [];
+        let skillExpReport = [];
+
+        if (username && heroUnit) {
+            try {
+                await withTransaction(async ({ all, run }) => {
+                    const r = await all('SELECT level, exp, bp_points, bp_data FROM users WHERE username = ?', [username]);
+                    if (r.length > 0) {
+                        const bp = parseJsonField(r[0].bp_data, {});
+                        let stats = be.resolvePersistentStats(bp, heroUnit.hp, heroUnit.mp);
+                        let level = r[0].level;
+                        let exp = r[0].exp;
+                        let bpPoints = r[0].bp_points;
+
+                        if (heroExp > 0) {
+                            const applied = be.applyExpLevelUp(level, exp, heroExp);
+                            heroLeveledUp = applied.leveledUp;
+                            level = applied.level;
+                            exp = applied.exp;
+                            bpPoints += applied.bpGained;
+                            if (applied.leveledUp) {
+                                stats = be.resolvePersistentStats(bp, stats.hp, stats.mp);
+                            }
+                        }
+
+                        await run(
+                            'UPDATE users SET exp = ?, level = ?, bp_points = ?, hp = ?, mp = ?, max_hp = ?, max_mp = ? WHERE username = ?',
+                            [exp, level, bpPoints, stats.hp, stats.mp, stats.maxHp, stats.maxMp, username]
+                        );
+                    }
+
+                    if (win) {
+                        const grantMap = lootByUser.get(username);
+                        if (grantMap) {
+                            const grants = Object.entries(grantMap).map(([itemId, qty]) => ({
+                                itemId: parseInt(itemId, 10),
+                                qty,
+                            }));
+                            lootItems = await grantStackableItems(username, grants, { all, run });
+                        }
+                    }
+
+                    if (charId && session.skillUses?.[charId]) {
+                        const uses = Object.entries(session.skillUses[charId]).map(([skillKey, count]) => ({ skillKey, count }));
+                        if (uses.length) skillExpReport = await applySkillUsesToDb(charId, uses, { all, run });
+                    }
+
+                    if (petExp > 0 && charId && petId) {
+                        const pr = await all('SELECT level, exp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+                        if (pr.length > 0) {
+                            const petU = getSessionUnit(session, petUnitId);
+                            const petHpVal = Math.max(0, Number(petU?.hp ?? pr[0].hp) || 0);
+                            const applied = be.applyExpLevelUp(pr[0].level, pr[0].exp, petExp, { isPet: true });
+                            petLeveledUp = applied.leveledUp;
+                            await run('UPDATE Player_Pets SET exp = ?, level = ?, hp = ? WHERE pet_id = ? AND owner_id = ?',
+                                [applied.exp, applied.level, petHpVal, petId, charId]);
+                            await autoRestPetIfDead(petId, charId, petHpVal, run);
+                        }
+                    } else if (charId && petId) {
+                        const petU = getSessionUnit(session, petUnitId);
+                        if (petU) {
+                            const petHpVal = Math.max(0, Number(petU.hp) || 0);
+                            await run('UPDATE Player_Pets SET hp = ? WHERE pet_id = ? AND owner_id = ?', [petHpVal, petId, charId]);
+                            await autoRestPetIfDead(petId, charId, petHpVal, run);
+                        }
+                    }
+                });
+                if (charId) await broadcastPlayerUpdate(charId);
+            } catch (e) {
+                console.error('[settlePartyBattleExp]', e);
+            }
+        }
+
+        settlements.push({
+            socketId: meta.socketId,
+            heroKills,
+            heroExp,
+            petKills,
+            petExp,
+            petId,
+            heroHp: heroUnit?.hp ?? 0,
+            heroMp: heroUnit?.mp ?? 0,
+            leveledUp: heroLeveledUp,
+            petLeveledUp,
+            lootItems,
+            skillExpReport,
+        });
+    }
+    return settlements;
+}
+
+async function endPartyBattleSession(battleId, win, fled = false) {
+    const session = partyBattleSessions.get(battleId);
+    if (!session) return;
+    clearTimeout(session.timeoutId);
+    session.finalizing = true;
+
+    let settlements = [];
+    if (session.isPvp) {
+        settlements = (session.recipients || []).map(socketId => ({
+            socketId,
+            heroExp: 0,
+            petExp: 0,
+            lootItems: [],
+            pvp: true,
+        }));
+    } else if (!fled) {
+        try {
+            settlements = await settlePartyBattleExp(session, win);
+        } catch (e) {
+            console.error('[endPartyBattleSession] settlePartyBattleExp failed', e);
+        }
+    }
+
+    session.recipients.forEach(id => {
+        let personalWin = fled ? false : win;
+        if (session.isPvp) {
+            if (session.fled && session.fleeLoserSocketId) {
+                personalWin = id !== session.fleeLoserSocketId;
+            } else if (!fled) {
+                personalWin = id === session.challengerSocketId ? win : !win;
+            }
+        }
+        io.to(id).emit('party_battle_end', {
+            payload: {
+                battleId,
+                win: personalWin,
+                fled,
+                finalUnits: session.unitState,
+                settlements: settlements.filter(s => s.socketId === id),
+                pvp: !!session.isPvp,
+            },
+        });
+    });
+
+    if (session.isPvp) clearPvpFlags(session);
+    partyBattleSessions.delete(battleId);
+    if (session.partyId) partyActiveBattles.delete(session.partyId);
+}
+
+function finalizeBattleSession(battleId) {
+    simulateRound(battleId).catch(err => console.error('[simulateRound]', err));
+}
+
+function maybeNotifyPartyMapSync(socket, prevMapId) {
+    const partyId = playerPartyMap.get(socket.id);
+    if (!partyId) return;
+    const party = parties.get(partyId);
+    if (!party || party.leaderId !== socket.id) return;
+    const newMapId = socket.data.currentMapId;
+    if (!newMapId || prevMapId === newMapId) return;
+    notifyPartyMembersMapSync(party, socket.data);
+}
+
+function removePlayerFromParty(socketId) {
+    const partyId = playerPartyMap.get(socketId);
+    if (!partyId) return;
+    const party = parties.get(partyId);
+    if (!party) { playerPartyMap.delete(socketId); return; }
+
+    if (party.leaderId === socketId) {
+        for (const mid of [...party.memberIds]) {
+            playerPartyMap.delete(mid);
+            clearPartyFlagsOnSocket(mid);
+            io.to(mid).emit('party_update', { party: null });
+        }
+        playerPartyMap.delete(socketId);
+        parties.delete(partyId);
+        clearPartyFlagsOnSocket(socketId);
+        io.to(socketId).emit('party_update', { party: null });
+        return;
+    }
+
+    party.memberIds = party.memberIds.filter(id => id !== socketId);
+    playerPartyMap.delete(socketId);
+    clearPartyFlagsOnSocket(socketId);
+    if (party.memberIds.length === 0) {
+        parties.delete(partyId);
+        playerPartyMap.delete(party.leaderId);
+        clearPartyFlagsOnSocket(party.leaderId);
+        io.to(party.leaderId).emit('party_update', { party: null });
+    } else {
+        broadcastParty(party);
+    }
+    io.to(socketId).emit('party_update', { party: null });
+}
+
+// --- 玩家交易系統 ---
+const MAX_TRADE_PETS = 5;
+const TRADE_BLOCK_MSG = '交易中無法操作物品/寵物';
+const tradeSessions = new Map();
+const socketTradeMap = new Map();
+const charTradeMap = new Map();
+
+function isSocketInTrade(socketId) {
+    return socketTradeMap.has(socketId);
+}
+
+function isCharInTrade(charId) {
+    return charId != null && charTradeMap.has(Number(charId));
+}
+
+async function rejectIfCharInTrade(charId, res) {
+    if (isCharInTrade(charId)) {
+        res.status(400).json({ success: false, message: TRADE_BLOCK_MSG });
+        return true;
+    }
+    return false;
+}
+
+async function rejectIfUsernameInTrade(username, res) {
+    if (!username) return false;
+    const rows = await dbAll('SELECT id FROM users WHERE username = ?', [username]);
+    if (rows.length && isCharInTrade(rows[0].id)) {
+        res.status(400).json({ success: false, message: TRADE_BLOCK_MSG });
+        return true;
+    }
+    return false;
+}
+
+function createTradeSide(socketId) {
+    return {
+        socketId,
+        charId: null,
+        username: null,
+        charName: '玩家',
+        locked: false,
+        confirmed: false,
+        gold: 0,
+        items: [],
+        pets: [],
+    };
+}
+
+async function resolveSocketUser(socket) {
+    let charId = socket.data?.char_id || null;
+    let username = socket.data?.username || null;
+    let charName = socket.data?.name || socket.data?.char_name || '玩家';
+    if (!charId && charName) {
+        const rows = await dbAll('SELECT id, username FROM users WHERE char_name = ?', [charName]);
+        if (rows.length) {
+            charId = rows[0].id;
+            username = rows[0].username;
+        }
+    }
+    if (charId && !username) {
+        const rows = await dbAll('SELECT username, char_name FROM users WHERE id = ?', [charId]);
+        if (rows.length) {
+            username = rows[0].username;
+            charName = rows[0].char_name || charName;
+        }
+    }
+    return { charId, username, charName };
+}
+
+function getTradeSessionForSocket(socketId) {
+    const tradeId = socketTradeMap.get(socketId);
+    if (!tradeId) return null;
+    return tradeSessions.get(tradeId) || null;
+}
+
+function getTradeSide(session, socketId) {
+    if (!session) return null;
+    if (session.sideA.socketId === socketId) return session.sideA;
+    if (session.sideB.socketId === socketId) return session.sideB;
+    return null;
+}
+
+function getTradeOpponentSide(session, socketId) {
+    if (!session) return null;
+    return session.sideA.socketId === socketId ? session.sideB : session.sideA;
+}
+
+function resetTradeConfirmations(session) {
+    session.sideA.confirmed = false;
+    session.sideB.confirmed = false;
+}
+
+function buildPublicOffer(side) {
+    if (!side.locked) return { locked: false };
+    return {
+        locked: true,
+        gold: side.gold || 0,
+        items: (side.items || []).map(i => ({
+            instanceId: i.instanceId,
+            itemId: i.itemId,
+            quantity: i.quantity,
+        })),
+        pets: (side.pets || []).map(p => ({
+            petId: p.petId,
+            monsterId: p.monsterId,
+            petName: p.petName,
+            level: p.level,
+            hp: p.hp,
+            mp: p.mp,
+            exp: p.exp,
+            bp: p.bp,
+            creator_name: p.creator_name,
+        })),
+    };
+}
+
+function buildTradeStatePayload(session, viewerSocketId) {
+    const self = getTradeSide(session, viewerSocketId);
+    const opp = getTradeOpponentSide(session, viewerSocketId);
+    return {
+        tradeId: session.id,
+        self: {
+            socketId: self.socketId,
+            charName: self.charName,
+            locked: self.locked,
+            confirmed: self.confirmed,
+            gold: self.gold,
+            items: self.items,
+            pets: self.pets,
+        },
+        opponent: {
+            socketId: opp.socketId,
+            charName: opp.charName,
+            offer: buildPublicOffer(opp),
+            confirmed: opp.confirmed,
+        },
+        bothLocked: self.locked && opp.locked,
+        bothConfirmed: self.confirmed && opp.confirmed,
+    };
+}
+
+function emitTradeState(session) {
+    for (const side of [session.sideA, session.sideB]) {
+        io.to(side.socketId).emit('trade_state', buildTradeStatePayload(session, side.socketId));
+    }
+}
+
+function unregisterTradeParticipant(side) {
+    if (!side) return;
+    socketTradeMap.delete(side.socketId);
+    if (side.charId) charTradeMap.delete(Number(side.charId));
+}
+
+function endTradeSession(tradeId, reason, initiatorSocketId) {
+    const session = tradeSessions.get(tradeId);
+    if (!session) return;
+    tradeSessions.delete(tradeId);
+    for (const side of [session.sideA, session.sideB]) {
+        unregisterTradeParticipant(side);
+        io.to(side.socketId).emit('trade_cancel', {
+            reason: reason || '交易已取消',
+            from: initiatorSocketId || null,
+        });
+    }
+}
+
+async function countPlayerPets(all, ownerId) {
+    const rows = await all('SELECT COUNT(*) AS cnt FROM Player_Pets WHERE owner_id = ?', [ownerId]);
+    return Number(rows[0]?.cnt || 0);
+}
+
+function projectedPetCountAfterTrade(currentCount, givingCount, receivingCount) {
+    return currentCount - (givingCount || 0) + (receivingCount || 0);
+}
+
+async function canReceiveItems(all, username, incomingItems) {
+    const invRows = await all('SELECT * FROM Player_Inventory WHERE username = ?', [username]);
+    const stacks = invRows
+        .filter(r => Number(r.slot_id) >= 0 && Number(r.slot_id) <= 19)
+        .map(r => ({ itemId: Number(r.item_id), qty: Number(r.quantity) || 1 }));
+    const used = new Set(
+        invRows.map(r => Number(r.slot_id)).filter(s => s >= 0 && s <= 19)
+    );
+    let emptyCount = 20 - used.size;
+
+    for (const offerItem of incomingItems) {
+        const itemId = Number(offerItem.itemId);
+        const qty = Math.max(1, Number(offerItem.quantity) || 1);
+        const meta = ITEM_STACK_META[itemId] || { stackable: true, maxStack: 99 };
+        let remaining = qty;
+
+        if (meta.stackable !== false) {
+            for (const st of stacks) {
+                if (st.itemId === itemId && st.qty < (meta.maxStack || 99)) {
+                    const add = Math.min(remaining, (meta.maxStack || 99) - st.qty);
+                    st.qty += add;
+                    remaining -= add;
+                    if (remaining <= 0) break;
+                }
+            }
+            while (remaining > 0) {
+                if (emptyCount <= 0) return false;
+                const stackQty = Math.min(remaining, meta.maxStack || 99);
+                stacks.push({ itemId, qty: stackQty });
+                emptyCount--;
+                remaining -= stackQty;
+            }
+        } else {
+            for (let i = 0; i < qty; i++) {
+                if (emptyCount <= 0) return false;
+                emptyCount--;
+            }
+        }
+    }
+    return true;
+}
+
+async function validateTradeSideOffer(all, side) {
+    if (!side.username || !side.charId) return '玩家資料不完整';
+    if ((side.gold || 0) < 0) return '金錢數量無效';
+    const goldRows = await all('SELECT gold FROM users WHERE id = ? AND username = ?', [side.charId, side.username]);
+    if (!goldRows.length) return '找不到角色';
+    if ((side.gold || 0) > Number(goldRows[0].gold || 0)) return '金錢不足';
+
+    const seenInst = new Set();
+    const seenPet = new Set();
+    for (const item of side.items || []) {
+        const instId = Number(item.instanceId);
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        if (seenInst.has(instId)) return '物品重複';
+        seenInst.add(instId);
+        const rows = await all(
+            'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+            [instId, side.username]
+        );
+        if (!rows.length) return '物品不存在';
+        const row = rows[0];
+        const slot = Number(row.slot_id);
+        if (slot < 0 || slot > 19) return '只能交易背包物品';
+        const have = Number(row.quantity) || 1;
+        if (qty > have) return '物品數量不足';
+        item.itemId = Number(row.item_id);
+        item.quantity = qty;
+    }
+
+    for (const pet of side.pets || []) {
+        const petId = Number(pet.petId);
+        if (seenPet.has(petId)) return '寵物重複';
+        seenPet.add(petId);
+        const rows = await all(
+            'SELECT * FROM Player_Pets WHERE pet_id = ? AND owner_id = ?',
+            [petId, side.charId]
+        );
+        if (!rows.length) return '寵物不存在';
+        if (Number(rows[0].is_active) === 1) return '出戰中的寵物無法交易';
+        pet.monsterId = rows[0].monster_id;
+        pet.petName = rows[0].pet_name;
+    }
+    return null;
+}
+
+async function transferTradeItem(all, run, fromUsername, toUsername, instanceId, quantity) {
+    const rows = await all(
+        'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+        [instanceId, fromUsername]
+    );
+    if (!rows.length) throw new Error('物品不存在');
+    const row = rows[0];
+    const slot = Number(row.slot_id);
+    if (slot < 0 || slot > 19) throw new Error('物品不在背包');
+    const have = Number(row.quantity) || 1;
+    const qty = Math.min(Math.max(1, quantity), have);
+    const itemId = Number(row.item_id);
+    const meta = ITEM_STACK_META[itemId] || { stackable: true, maxStack: 99 };
+
+    if (meta.stackable !== false && qty < have) {
+        await run('UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ?', [qty, instanceId]);
+        await grantShopItem(toUsername, itemId, qty, { all, run });
+        return;
+    }
+
+    const newSlot = await findEmptyBagSlot(all, toUsername);
+    if (newSlot == null) throw new Error('背包已滿');
+    await run(
+        'UPDATE Player_Inventory SET username = ?, slot_id = ? WHERE instance_id = ?',
+        [toUsername, newSlot, instanceId]
+    );
+}
+
+async function executeTrade(session) {
+    try {
+        await withTransaction(async ({ all, run }) => {
+            const a = session.sideA;
+            const b = session.sideB;
+
+            const errA = await validateTradeSideOffer(all, a);
+            if (errA) throw new Error(errA);
+            const errB = await validateTradeSideOffer(all, b);
+            if (errB) throw new Error(errB);
+
+            const aCanReceive = await canReceiveItems(all, a.username, b.items || []);
+            if (!aCanReceive) throw new Error(`${a.charName} 背包已滿，交易取消`);
+            const bCanReceive = await canReceiveItems(all, b.username, a.items || []);
+            if (!bCanReceive) throw new Error(`${b.charName} 背包已滿，交易取消`);
+
+            const aPetCount = await countPlayerPets(all, a.charId);
+            const bPetCount = await countPlayerPets(all, b.charId);
+            const aGivingPets = a.pets?.length || 0;
+            const bGivingPets = b.pets?.length || 0;
+            const aAfterPets = projectedPetCountAfterTrade(aPetCount, aGivingPets, bGivingPets);
+            const bAfterPets = projectedPetCountAfterTrade(bPetCount, bGivingPets, aGivingPets);
+            if (aAfterPets > MAX_TRADE_PETS) {
+                throw new Error(`${a.charName} 寵物欄已滿（最多 ${MAX_TRADE_PETS} 隻），交易取消`);
+            }
+            if (bAfterPets > MAX_TRADE_PETS) {
+                throw new Error(`${b.charName} 寵物欄已滿（最多 ${MAX_TRADE_PETS} 隻），交易取消`);
+            }
+            if (aAfterPets < 0 || bAfterPets < 0) {
+                throw new Error('寵物數量異常，交易取消');
+            }
+
+            const aGoldRows = await all('SELECT gold FROM users WHERE id = ? AND username = ?', [a.charId, a.username]);
+            const bGoldRows = await all('SELECT gold FROM users WHERE id = ? AND username = ?', [b.charId, b.username]);
+            if (!aGoldRows.length || !bGoldRows.length) throw new Error('找不到角色資料');
+            const aGold = Number(aGoldRows[0].gold || 0);
+            const bGold = Number(bGoldRows[0].gold || 0);
+            if ((a.gold || 0) > aGold) throw new Error(`${a.charName} 金錢不足`);
+            if ((b.gold || 0) > bGold) throw new Error(`${b.charName} 金錢不足`);
+            if (aGold - (a.gold || 0) + (b.gold || 0) < 0) throw new Error(`${a.charName} 金錢不足`);
+            if (bGold - (b.gold || 0) + (a.gold || 0) < 0) throw new Error(`${b.charName} 金錢不足`);
+
+            for (const item of a.items || []) {
+                await transferTradeItem(all, run, a.username, b.username, item.instanceId, item.quantity);
+            }
+            for (const item of b.items || []) {
+                await transferTradeItem(all, run, b.username, a.username, item.instanceId, item.quantity);
+            }
+            for (const pet of a.pets || []) {
+                await run('UPDATE Player_Pets SET owner_id = ?, is_active = 0 WHERE pet_id = ? AND owner_id = ?', [b.charId, pet.petId, a.charId]);
+            }
+            for (const pet of b.pets || []) {
+                await run('UPDATE Player_Pets SET owner_id = ?, is_active = 0 WHERE pet_id = ? AND owner_id = ?', [a.charId, pet.petId, b.charId]);
+            }
+            if (a.gold || b.gold) {
+                await run('UPDATE users SET gold = gold - ? + ? WHERE id = ?', [a.gold || 0, b.gold || 0, a.charId]);
+                await run('UPDATE users SET gold = gold - ? + ? WHERE id = ?', [b.gold || 0, a.gold || 0, b.charId]);
+            }
+        });
+    } catch (e) {
+        endTradeSession(session.id, e.message || '交易失敗', null);
+        return false;
+    }
+
+    tradeSessions.delete(session.id);
+    for (const side of [session.sideA, session.sideB]) {
+        unregisterTradeParticipant(side);
+        io.to(side.socketId).emit('trade_complete', { message: '交易成功！' });
+        if (side.charId) await broadcastPlayerUpdate(side.charId);
+    }
+    return true;
+}
+
+function cancelTradeBySocket(socketId, reason) {
+    const tradeId = socketTradeMap.get(socketId);
+    if (!tradeId) return;
+    endTradeSession(tradeId, reason || '交易已取消', socketId);
+}
+
+async function enrichTradePetsFromDb(pets) {
+    const result = [];
+    for (const p of pets || []) {
+        const rows = await dbAll('SELECT * FROM Player_Pets WHERE pet_id = ?', [p.petId]);
+        if (!rows.length) continue;
+        const row = rows[0];
+        let bp = {};
+        try { bp = typeof row.bp === 'string' ? JSON.parse(row.bp || '{}') : (row.bp || {}); } catch (_) {}
+        result.push({
+            petId: Number(p.petId),
+            monsterId: row.monster_id,
+            petName: row.pet_name,
+            level: row.level,
+            hp: row.hp,
+            mp: row.mp,
+            exp: row.exp,
+            bp,
+            creator_name: row.creator_name,
+        });
+    }
+    return result;
+}
+
+function resolveTradeTargetSocket(targetId, targetCharId) {
+    let targetSocket = targetId ? io.sockets.sockets.get(targetId) : null;
+    if (!targetSocket && targetCharId) {
+        targetSocket = findSocketByCharId(Number(targetCharId));
+    }
+    if (!targetSocket && targetId) {
+        for (const s of io.sockets.sockets.values()) {
+            if (s.id === targetId) { targetSocket = s; break; }
+        }
+    }
+    return targetSocket;
+}
+
+function findTradeSessionByCharIds(charIdA, charIdB) {
+    const a = Number(charIdA);
+    const b = Number(charIdB);
+    if (!a || !b) return null;
+    for (const session of tradeSessions.values()) {
+        const ca = Number(session.sideA.charId);
+        const cb = Number(session.sideB.charId);
+        if ((ca === a && cb === b) || (ca === b && cb === a)) return session;
+    }
+    return null;
+}
+
+function refreshTradeSessionSockets(session) {
+    if (!session) return;
+    const tradeId = session.id;
+    socketTradeMap.delete(session.sideA.socketId);
+    socketTradeMap.delete(session.sideB.socketId);
+
+    const sockA = findSocketByCharId(session.sideA.charId);
+    const sockB = findSocketByCharId(session.sideB.charId);
+    if (sockA) session.sideA.socketId = sockA.id;
+    if (sockB) session.sideB.socketId = sockB.id;
+
+    for (const side of [session.sideA, session.sideB]) {
+        socketTradeMap.set(side.socketId, tradeId);
+        if (side.charId) charTradeMap.set(Number(side.charId), side.socketId);
+    }
+}
+
+function emitTradeOpenToSocket(session, socketId) {
+    io.to(socketId).emit('trade_open', {
+        tradeId: session.id,
+        opponentName: getTradeOpponentSide(session, socketId).charName,
+        opponentSocketId: getTradeOpponentSide(session, socketId).socketId,
+    });
+}
+
+async function setupTradeSideUser(side, socket) {
+    const user = await resolveSocketUser(socket);
+    side.charId = user.charId;
+    side.username = user.username;
+    side.charName = user.charName || '玩家';
+    if (side.charId) charTradeMap.set(Number(side.charId), side.socketId);
+}
+
+function registerTradeHandlers(socket) {
+    socket.on('trade_start', async ({ targetId, targetCharId }) => {
+        try {
+            if ((!targetId && !targetCharId) || targetId === socket.id) {
+                return socket.emit('trade_error', { message: '無法與自己交易' });
+            }
+            if (socket.data?.isBattling) {
+                return socket.emit('trade_error', { message: '戰鬥中無法交易' });
+            }
+            const targetSocket = resolveTradeTargetSocket(targetId, targetCharId);
+            if (!targetSocket) {
+                return socket.emit('trade_error', { message: '對方已離線' });
+            }
+            const resolvedTargetId = targetSocket.id;
+            if (resolvedTargetId === socket.id) {
+                return socket.emit('trade_error', { message: '無法與自己交易' });
+            }
+            if (targetSocket.data?.isBattling) {
+                return socket.emit('trade_error', { message: '對方正在戰鬥中' });
+            }
+
+            const myUser = await resolveSocketUser(socket);
+            const targetUser = await resolveSocketUser(targetSocket);
+            const existing = findTradeSessionByCharIds(myUser.charId, targetUser.charId);
+            if (existing) {
+                refreshTradeSessionSockets(existing);
+                emitTradeOpenToSocket(existing, socket.id);
+                emitTradeState(existing);
+                return;
+            }
+
+            if (isSocketInTrade(socket.id)) {
+                return socket.emit('trade_error', { message: '你已在交易中' });
+            }
+            if (isSocketInTrade(resolvedTargetId)) {
+                return socket.emit('trade_error', { message: '對方正在交易中' });
+            }
+
+            const tradeId = `trade-${socket.id}-${resolvedTargetId}-${Date.now()}`;
+            const session = {
+                id: tradeId,
+                sideA: createTradeSide(socket.id),
+                sideB: createTradeSide(resolvedTargetId),
+            };
+            await setupTradeSideUser(session.sideA, socket);
+            await setupTradeSideUser(session.sideB, targetSocket);
+
+            if (!session.sideA.charId || !session.sideA.username || !session.sideB.charId || !session.sideB.username) {
+                return socket.emit('trade_error', { message: '玩家資料不完整，請重新登入' });
+            }
+
+            tradeSessions.set(tradeId, session);
+            socketTradeMap.set(socket.id, tradeId);
+            socketTradeMap.set(resolvedTargetId, tradeId);
+
+            const openPayload = (viewerId) => ({
+                tradeId,
+                opponentName: getTradeOpponentSide(session, viewerId).charName,
+                opponentSocketId: getTradeOpponentSide(session, viewerId).socketId,
+            });
+            io.to(socket.id).emit('trade_open', openPayload(socket.id));
+            io.to(resolvedTargetId).emit('trade_open', openPayload(resolvedTargetId));
+            emitTradeState(session);
+        } catch (e) {
+            console.error('[trade_start]', e);
+            socket.emit('trade_error', { message: '交易建立失敗' });
+        }
+    });
+
+    socket.on('trade_update', async (payload) => {
+        const session = getTradeSessionForSocket(socket.id);
+        if (!session) return socket.emit('trade_error', { message: '交易不存在' });
+        const side = getTradeSide(session, socket.id);
+        if (!side || side.locked) return socket.emit('trade_error', { message: '已鎖定，請先撤回' });
+
+        side.gold = Math.max(0, parseInt(payload?.gold, 10) || 0);
+        side.items = Array.isArray(payload?.items) ? payload.items.map(i => ({
+            instanceId: Number(i.instanceId),
+            itemId: Number(i.itemId),
+            quantity: Math.max(1, parseInt(i.quantity, 10) || 1),
+        })) : [];
+        side.pets = Array.isArray(payload?.pets) ? payload.pets.map(p => ({
+            petId: Number(p.petId),
+            monsterId: p.monsterId,
+            petName: p.petName,
+        })) : [];
+
+        resetTradeConfirmations(session);
+        emitTradeState(session);
+    });
+
+    socket.on('trade_lock', async () => {
+        const session = getTradeSessionForSocket(socket.id);
+        if (!session) return socket.emit('trade_error', { message: '交易不存在' });
+        const side = getTradeSide(session, socket.id);
+        if (!side || side.locked) return;
+
+        const err = await withTransaction(async ({ all }) => validateTradeSideOffer(all, side));
+        if (err) return socket.emit('trade_error', { message: err });
+
+        side.pets = await enrichTradePetsFromDb(side.pets);
+        side.locked = true;
+        resetTradeConfirmations(session);
+        emitTradeState(session);
+    });
+
+    socket.on('trade_unlock', () => {
+        const session = getTradeSessionForSocket(socket.id);
+        if (!session) return;
+        const side = getTradeSide(session, socket.id);
+        if (!side) return;
+        side.locked = false;
+        side.confirmed = false;
+        resetTradeConfirmations(session);
+        emitTradeState(session);
+    });
+
+    socket.on('trade_confirm', async () => {
+        const session = getTradeSessionForSocket(socket.id);
+        if (!session) return socket.emit('trade_error', { message: '交易不存在' });
+        const side = getTradeSide(session, socket.id);
+        const opp = getTradeOpponentSide(session, socket.id);
+        if (!side?.locked || !opp?.locked) {
+            return socket.emit('trade_error', { message: '雙方都鎖定後才能確定交易' });
+        }
+        side.confirmed = true;
+        emitTradeState(session);
+        if (session.sideA.confirmed && session.sideB.confirmed) {
+            await executeTrade(session);
+        }
+    });
+
+    socket.on('trade_cancel', () => {
+        cancelTradeBySocket(socket.id, '交易已取消');
+    });
+}
+
 io.on('connection', socket => {
     const clientId = socket.id;
     socket.data = { id: clientId };
-    
-    // ✨ 每當有新連線，立即更新線上人數
     broadcastOnlineCount();
 
-    // 獲取當前所有玩家狀態給新連線者
     const allPlayersState = {};
-    io.sockets.sockets.forEach(s => { 
-        if (s.id !== clientId && s.data) { 
-            allPlayersState[s.id] = s.data; 
-        } 
-    });
+    io.sockets.sockets.forEach(s => { if (s.id !== clientId && s.data) allPlayersState[s.id] = s.data; });
     socket.emit('welcome', { clientId: clientId, allPlayers: allPlayersState });
+
+    registerTradeHandlers(socket);
 
     socket.on('player_state', async (data) => {
         try {
-            if (!data.state || !data.state.char_id) return;
-            const fullState = await getFullPlayerState(data.state.char_id);
-            if (fullState) {
-                // 將資料庫狀態與 Socket ID 綁定
-                socket.data = { ...data.state, ...fullState, id: clientId }; 
-                // 廣播給所有人（包括自己，確保同步）
-                io.emit('player_update', { player: socket.data });
+            if (!data.state) return;
+            const prevMapId = socket.data.currentMapId;
+            const charId = data.state.char_id || socket.data.char_id;
+
+            if (charId) {
+                const fullState = await getFullPlayerState(charId);
+                if (fullState) {
+                    socket.data = { ...data.state, ...fullState, id: clientId };
+                } else {
+                    socket.data = { ...socket.data, ...data.state, id: clientId };
+                }
+            } else {
+                socket.data = { ...socket.data, ...data.state, id: clientId };
             }
+
+            if (data.state.isBattling !== undefined) {
+                socket.data.isBattling = !!data.state.isBattling;
+            }
+
+            maybeNotifyPartyMapSync(socket, prevMapId);
+            io.emit('player_update', { player: socket.data });
         } catch(e) { console.error("Error in player_state handler:", e) }
     });
 
-    socket.on('move', (data) => { 
-        // 更新伺服器端存儲的座標
-        socket.data = { ...socket.data, ...data.state }; 
-        // 廣播給除了自己以外的人
-        socket.broadcast.emit('player_update', { player: socket.data }); 
+    socket.on('battle_status', (data) => {
+        socket.data.isBattling = !!(data && data.isBattling);
+        io.emit('player_update', { player: socket.data });
+    });
+
+    socket.on('move', (data) => {
+        const prevMapId = socket.data.currentMapId;
+        socket.data = { ...socket.data, ...data.state, id: clientId };
+        maybeNotifyPartyMapSync(socket, prevMapId);
+        socket.broadcast.emit('player_update', { player: socket.data });
     });
 
     socket.on('chat', async (data) => {
@@ -247,20 +3498,193 @@ io.on('connection', socket => {
             } else { io.to(socket.id).emit('chat_message', { player: {name: "系統"}, text: `指令格式錯誤。` }); }
             return;
         }
-        io.emit('chat_message', { player: socket.data, text: data.text });
+        const text = String(data.text || '').slice(0, 30);
+        socket.data.msg = text;
+        socket.data.msgTime = Date.now();
+        io.emit('chat_message', { player: { ...socket.data }, text });
+        io.emit('player_update', { player: socket.data });
     });
 
-    socket.on('disconnect', () => { 
-        io.emit('player_left', { clientId: clientId }); 
-        // ✨ 斷線時更新人數
+    socket.on('party_join', ({ targetId }) => {
+        if (!targetId || targetId === socket.id) return socket.emit('party_error', { message: '無法加入自己的隊伍' });
+        const targetSocket = io.sockets.sockets.get(targetId);
+        if (!targetSocket) return socket.emit('party_error', { message: '對方已離線' });
+
+        removePlayerFromParty(socket.id);
+        let partyId = playerPartyMap.get(targetId), party;
+        if (!partyId) {
+            partyId = targetId;
+            party = { id: partyId, leaderId: targetId, memberIds: [] };
+            parties.set(partyId, party);
+            playerPartyMap.set(targetId, partyId);
+        } else { party = parties.get(partyId); }
+
+        if (!party) return socket.emit('party_error', { message: '隊伍不存在' });
+        if (party.memberIds.length >= MAX_PARTY_SIZE - 1) return socket.emit('party_error', { message: '隊伍已滿（最多 5 人）' });
+        if (socket.id === party.leaderId || party.memberIds.includes(socket.id)) return;
+
+        party.memberIds.push(socket.id);
+        playerPartyMap.set(socket.id, partyId);
+        broadcastParty(party);
+    });
+
+    socket.on('party_leave', () => { removePlayerFromParty(socket.id); });
+    socket.on('party_disband', () => {
+        const partyId = playerPartyMap.get(socket.id); if (!partyId) return;
+        const party = parties.get(partyId);
+        if (!party || party.leaderId !== socket.id) return socket.emit('party_error', { message: '只有隊長可以解散隊伍' });
+        for (const mid of [...party.memberIds]) { playerPartyMap.delete(mid); clearPartyFlagsOnSocket(mid); io.to(mid).emit('party_update', { party: null }); }
+        playerPartyMap.delete(socket.id); parties.delete(partyId); clearPartyFlagsOnSocket(socket.id); socket.emit('party_update', { party: null });
+    });
+
+    socket.on('party_encounter', async (data) => {
+        const partyId = playerPartyMap.get(socket.id); if (!partyId) return socket.emit('party_error', { message: '你不在隊伍中' });
+        const party = parties.get(partyId);
+        if (!party || party.leaderId !== socket.id) return socket.emit('party_error', { message: '只有隊長能發起遭遇' });
+        if (!data || !data.tierInfo) return socket.emit('party_error', { message: '遭遇資料不完整' });
+        if (partyActiveBattles.has(partyId)) return socket.emit('party_error', { message: '已有進行中的戰鬥' });
+
+        const uniqueMemberIds = [...new Set(party.memberIds.filter(id => id !== party.leaderId))];
+        const recipients = [party.leaderId, ...uniqueMemberIds];
+        const partyUnits = [buildPartyBattleUnit(socket, 'player-main')];
+
+        uniqueMemberIds.forEach((memberId) => {
+            const memberSocket = io.sockets.sockets.get(memberId);
+            if (memberSocket && memberSocket.data) partyUnits.push(buildPartyBattleUnit(memberSocket, `player-${memberId}`));
+        });
+
+        const battleId = `party-${partyId}-${Date.now()}`;
+        const enemies = await buildEnemyUnits(data.tierInfo);
+        const be = await loadBattleEngine();
+        const units = buildInitialUnits(partyUnits, enemies, be);
+        const payload = {
+            battleId, partyBattle: true, partyLeaderId: party.leaderId,
+            partyMembers: partyUnits, enemies, units, tierInfo: data.tierInfo,
+        };
+
+        recipients.forEach(id => { io.to(id).emit('party_encounter_start', { payload }); });
+        const timeoutId = setTimeout(() => finalizeBattleSession(battleId), 25000);
+        partyBattleSessions.set(battleId, {
+            battleId, partyId, recipients, partyUnits, tierInfo: data.tierInfo,
+            enemies, unitState: units, kills: [], commands: {}, skillUses: {}, round: 1, timeoutId, finalizing: false,
+        });
+        partyActiveBattles.set(partyId, battleId);
+    });
+
+    socket.on('battle_command', (data) => {
+        if (!data || !data.battleId || !data.command) return;
+        const session = partyBattleSessions.get(data.battleId); if (!session) return;
+        const validUnit = session.partyUnits.find(u => u.unitId === data.command.attackerId);
+        if (!validUnit) return;
+        if (session.isPvp) {
+            if (validUnit.socketId !== socket.id) return;
+        } else if (!((validUnit.unitId === 'player-main' && session.partyId === playerPartyMap.get(socket.id)) || validUnit.socketId === socket.id)) {
+            return;
+        }
+        if (session.commands && session.commands[data.command.attackerId]) return;
+
+        session.commands[data.command.attackerId] = data.command;
+        if (session.partyUnits.every(u => !!session.commands[u.unitId])) finalizeBattleSession(data.battleId);
+    });
+
+    socket.on('pvp_start', async ({ targetId }) => {
+        try {
+            if (!targetId || targetId === socket.id) {
+                return socket.emit('pvp_error', { message: '無法與自己切磋' });
+            }
+            if (socket.data?.isBattling) {
+                return socket.emit('pvp_error', { message: '戰鬥中無法發起切磋' });
+            }
+            if (isSocketInTrade(socket.id)) {
+                return socket.emit('pvp_error', { message: '交易中無法切磋' });
+            }
+            if (isSocketInPvp(socket.id)) {
+                return socket.emit('pvp_error', { message: '你已在切磋中' });
+            }
+            if (partyActiveBattles.has(playerPartyMap.get(socket.id))) {
+                return socket.emit('pvp_error', { message: '組隊戰鬥中無法切磋' });
+            }
+
+            const targetSocket = io.sockets.sockets.get(targetId);
+            if (!targetSocket) {
+                return socket.emit('pvp_error', { message: '對方已離線' });
+            }
+            if (targetSocket.data?.isBattling) {
+                return socket.emit('pvp_error', { message: '對方正在戰鬥中' });
+            }
+            if (isSocketInTrade(targetId)) {
+                return socket.emit('pvp_error', { message: '對方正在交易中' });
+            }
+            if (isSocketInPvp(targetId)) {
+                return socket.emit('pvp_error', { message: '對方已在切磋中' });
+            }
+            if (partyActiveBattles.has(playerPartyMap.get(targetId))) {
+                return socket.emit('pvp_error', { message: '對方正在組隊戰鬥中' });
+            }
+
+            const myMap = socket.data?.currentMapId;
+            const targetMap = targetSocket.data?.currentMapId;
+            if (!myMap || !targetMap || myMap !== targetMap) {
+                return socket.emit('pvp_error', { message: '需在同一張地圖才能切磋' });
+            }
+
+            const challengerUnit = buildPartyBattleUnit(socket, 'player-main');
+            const opponentUnit = buildPartyBattleUnit(targetSocket, 'player-opponent');
+            const battleId = `pvp-${socket.id}-${targetId}-${Date.now()}`;
+            const be = await loadBattleEngine();
+            const units = buildPvpInitialUnits(challengerUnit, opponentUnit, be);
+            const partyUnits = [challengerUnit, opponentUnit];
+            const recipients = [socket.id, targetId];
+            const payload = {
+                battleId,
+                pvpBattle: true,
+                partyBattle: true,
+                partyLeaderId: socket.id,
+                partyMembers: partyUnits,
+                units,
+                tierInfo: { pvpBattle: true },
+            };
+
+            const timeoutId = setTimeout(() => finalizeBattleSession(battleId), 25000);
+            partyBattleSessions.set(battleId, {
+                battleId,
+                isPvp: true,
+                challengerSocketId: socket.id,
+                opponentSocketId: targetId,
+                recipients,
+                partyUnits,
+                unitState: units,
+                kills: [],
+                commands: {},
+                skillUses: {},
+                round: 1,
+                timeoutId,
+                finalizing: false,
+            });
+            pvpActiveBattles.set(socket.id, battleId);
+            pvpActiveBattles.set(targetId, battleId);
+
+            const challengerName = socket.data?.name || socket.data?.char_name || '玩家';
+            io.to(targetId).emit('pvp_notify', { fromName: challengerName, fromId: socket.id });
+            recipients.forEach(id => { io.to(id).emit('pvp_battle_start', { payload }); });
+        } catch (e) {
+            console.error('[pvp_start]', e);
+            socket.emit('pvp_error', { message: '切磋建立失敗' });
+        }
+    });
+
+    socket.on('disconnect', () => {
+        endPvpBattleOnDisconnect(clientId).catch(err => console.error('[endPvpBattleOnDisconnect]', err));
+        cancelTradeBySocket(clientId, '對方已離線，交易取消');
+        removePlayerFromParty(clientId);
+        io.emit('player_left', { clientId: clientId });
         broadcastOnlineCount();
     });
 });
 
-// --- 🚀 Server Start ---
 async function startServer() {
     await initializeDatabase();
-    server.listen(PORT, () => { console.log(`✅ HTTP & Socket.io Server running on http://localhost:${PORT}`); });
+    await loadBattleEngine();
+    server.listen(PORT, () => { console.log(`✅ HTTPS & Socket.io Server running on https://localhost:${PORT}`); });
 }
-
 startServer();
