@@ -1,0 +1,12 @@
+# 忽略 Cursor 編輯器的暫存與日誌檔
+.cursor/
+
+# 如果你未來有用 VS Code，也可以順便忽略
+.vscode/
+
+# 忽略系統自動產生的垃圾檔案
+Thumbs.db
+.DS_Store
+
+# 忽略本地運行的測試日誌
+*.log
