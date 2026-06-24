@@ -1,6 +1,7 @@
 // shop/well_shop.js — 賣井水的丫蒙（買-only 井水店）
 
 import { player } from '../modules/player.js';
+import { handleQtyPointerDown, hideShopQtyInput } from './shop_qty.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -261,6 +262,7 @@ function getBuyDialogButtons() {
     return {
         minus: { x: d.x + 48, y: qtyY, w: 32, h: 26 },
         plus: { x: d.x + 124, y: qtyY, w: 32, h: 26 },
+        qtyHit: { x: d.x + 72, y: qtyY - 2, w: 48, h: 30 },
         qtyCenterX: d.x + 96,
         qtyCenterY: qtyY + 18,
         totalY: d.y + 118,
@@ -316,6 +318,12 @@ function drawBuyConfirmDialog() {
     ctx.font = FONT.body;
     ctx.fillText('數量', d.x + 20, d.y + 78);
     drawQtyBtn(btns.minus, '-', 'bminus');
+    if (hoverBtn === 'bqty') {
+        ctx.fillStyle = THEME.hover;
+        ctx.fillRect(btns.qtyHit.x, btns.qtyHit.y, btns.qtyHit.w, btns.qtyHit.h);
+        ctx.strokeStyle = THEME.select;
+        ctx.strokeRect(btns.qtyHit.x + 0.5, btns.qtyHit.y + 0.5, btns.qtyHit.w - 1, btns.qtyHit.h - 1);
+    }
     ctx.fillStyle = THEME.gold;
     ctx.font = FONT.gold;
     ctx.textAlign = 'center';
@@ -485,6 +493,7 @@ function updateHover(px, py) {
         const btns = getBuyDialogButtons();
         if (inRect(px, py, btns.minus)) hoverBtn = 'bminus';
         else if (inRect(px, py, btns.plus)) hoverBtn = 'bplus';
+        else if (inRect(px, py, btns.qtyHit)) hoverBtn = 'bqty';
         else if (inRect(px, py, btns.confirm)) hoverBtn = 'bconfirm';
         else if (inRect(px, py, btns.cancel)) hoverBtn = 'bcancel';
     }
@@ -503,19 +512,21 @@ function onPointerDown(clientX, clientY) {
 
     if (pendingBuy) {
         const btns = getBuyDialogButtons();
-        if (inRect(px, py, btns.minus)) {
-            pendingBuy.qty = Math.max(1, pendingBuy.qty - 1);
-            return;
-        }
-        if (inRect(px, py, btns.plus)) {
-            pendingBuy.qty = Math.min(pendingBuy.maxQty, pendingBuy.qty + 1);
-            return;
-        }
+        if (handleQtyPointerDown(px, py, inRect, {
+            canvas,
+            minus: btns.minus,
+            plus: btns.plus,
+            qtyHit: btns.qtyHit,
+            getQty: () => pendingBuy.qty,
+            setQty: (q) => { pendingBuy.qty = q; },
+            getMaxQty: () => pendingBuy.maxQty,
+        })) return;
         if (inRect(px, py, btns.confirm)) {
             executeBuy();
             return;
         }
         if (inRect(px, py, btns.cancel) || !inRect(px, py, BUY_DIALOG)) {
+            hideShopQtyInput();
             pendingBuy = null;
             return;
         }
@@ -539,6 +550,7 @@ function showOverlay() {
 
 function hideOverlay() {
     visible = false;
+    hideShopQtyInput();
     if (canvas) canvas.style.display = 'none';
     if (animFrame) {
         cancelAnimationFrame(animFrame);
@@ -554,24 +566,24 @@ export function initWellShop() {
     canvas = document.getElementById('wellShopCanvas');
     if (!canvas) return;
     ctx = canvas.getContext('2d');
-    canvas.addEventListener('mousemove', (e) => onPointerMove(e.clientX, e.clientY));
-    canvas.addEventListener('mousedown', (e) => onPointerDown(e.clientX, e.clientY));
-    canvas.addEventListener('touchstart', (e) => {
+    canvas.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        const t = e.touches[0];
-        onPointerMove(t.clientX, t.clientY);
-        onPointerDown(t.clientX, t.clientY);
-    }, { passive: false });
-    canvas.addEventListener('touchmove', (e) => {
-        e.preventDefault();
-        onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
-    }, { passive: false });
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        onPointerMove(e.clientX, e.clientY);
+        onPointerDown(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointermove', (e) => onPointerMove(e.clientX, e.clientY));
+    canvas.addEventListener('pointerup', (e) => {
+        try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    });
+    canvas.style.touchAction = 'none';
     window.isInWellShop = false;
 }
 
 export async function openWellShop() {
     if (window.isInWellShop) return;
     if (window.isInWeaponShop || window.weaponShopEntryLock) return;
+    if (window.isInMagicShop || window.magicShopEntryLock) return;
     if (window.isInAdventureShop || window.adventureShopEntryLock) return;
     if (window.isInHospital || window.hospitalEntryLock) return;
     pendingBuy = null;

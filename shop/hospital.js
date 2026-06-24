@@ -3,6 +3,7 @@
 import { animateMode7Zoom, getMode7ZoomFactor } from '../modules/rendering.js';
 import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
+import { drawShopScene, fillShopFallback } from './shop_bg.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -445,12 +446,9 @@ function renderFrame() {
 
     ctx.clearRect(0, 0, W, H);
     if (bgLoaded) {
-        ctx.drawImage(bgImage, 0, 0, W, H);
-        ctx.fillStyle = 'rgba(80, 200, 160, 0.02)';
-        ctx.fillRect(0, 0, W, H);
+        drawShopScene(ctx, bgImage, W, H, 'hospital');
     } else {
-        ctx.fillStyle = '#0a1410';
-        ctx.fillRect(0, 0, W, H);
+        fillShopFallback(ctx, W, H, 'hospital');
     }
 
     if (ambientTimer % 90 === 0) createAmbientCross(W * 0.5, H * 0.38);
@@ -706,6 +704,7 @@ export function initHospital() {
 export function startHospitalEntry(gridX, gridY) {
     if (window.isInHospital || window.hospitalEntryLock) return;
     if (window.isInWeaponShop || window.weaponShopEntryLock) return;
+    if (window.isInMagicShop || window.magicShopEntryLock) return;
     if (window.isInAdventureShop || window.adventureShopEntryLock) return;
     if (window.isInWellShop) return;
     if (window.currentMapConfig?.mapId !== 'map003') return;

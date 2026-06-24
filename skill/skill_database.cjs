@@ -1,6 +1,6 @@
 /** 技能主資料（Node CommonJS；browser 用 skill_database.js） */
 
-const LEARN_PRICE = 100;
+const LEARN_PRICE = 200;
 const SKILL_EXP_PER_USE = 10;
 const SKILL_MAX_LEVEL = 10;
 
@@ -80,10 +80,15 @@ const SKILL_CATALOG = {
 const WEAPON_SHOP_SKILL_KEYS = [
     'ml_v2_combo',
     'ml_v2_power_slash',
+];
+
+const MAGIC_SHOP_SKILL_KEYS = [
     'ml_v2_magic_earth',
     'ml_v2_magic_water',
     'ml_v2_magic_fire',
     'ml_v2_magic_wind',
+    'ml_recover',
+    'life_meditate',
 ];
 
 const SHOP_SKILL_KEYS = Object.keys(SKILL_CATALOG);
@@ -99,5 +104,6 @@ module.exports = {
     SKILL_CATALOG,
     SHOP_SKILL_KEYS,
     WEAPON_SHOP_SKILL_KEYS,
+    MAGIC_SHOP_SKILL_KEYS,
     getSkillMeta,
 };

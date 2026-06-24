@@ -1872,7 +1872,7 @@ function initBookSystem() {
                     html += battle.map(renderBattleRow).join('');
                     html += '</div>';
                 } else {
-                    html += '<div style="font-size:13px;padding:4px 8px;">尚未學習，請到武器店</div>';
+                    html += '<div style="font-size:13px;padding:4px 8px;">尚未學習，請到武器店或魔術店</div>';
                 }
                 html += '<div class="stat-section">生活技能</div>';
                 if (life.length) {

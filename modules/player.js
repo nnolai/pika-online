@@ -116,6 +116,7 @@ export function tryStepMove(dx, dy, timestamp, opts = {}) {
     if (window.isInTrade) return false;
     if (window.hospitalEntryLock || window.isInHospital) return false;
     if (window.weaponShopEntryLock || window.isInWeaponShop) return false;
+    if (window.magicShopEntryLock || window.isInMagicShop) return false;
     if (window.adventureShopEntryLock || window.isInAdventureShop) return false;
     if (window.isInWellShop) return false;
     if (player.isMoving || (dx === 0 && dy === 0)) return false;
@@ -191,6 +192,14 @@ export function updatePlayerMovement(timestamp) {
         const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
         if (down && typeof window.exitWeaponShop === 'function') {
             window.exitWeaponShop();
+        }
+        return;
+    }
+
+    if (window.isInMagicShop) {
+        const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
+        if (down && typeof window.exitMagicShop === 'function') {
+            window.exitMagicShop();
         }
         return;
     }
@@ -321,6 +330,12 @@ export function interpolatePlayerPosition(timestamp) {
                 if (trigger.type === 'weapon_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
                     if (!window.isInWeaponShop && !window.weaponShopEntryLock && typeof window.startWeaponShopEntry === 'function') {
                         window.startWeaponShopEntry(player.gridX, player.gridY);
+                    }
+                    break;
+                }
+                if (trigger.type === 'magic_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInMagicShop && !window.magicShopEntryLock && typeof window.startMagicShopEntry === 'function') {
+                        window.startMagicShopEntry(player.gridX, player.gridY);
                     }
                     break;
                 }

@@ -3,6 +3,8 @@
 import { animateMode7Zoom, getMode7ZoomFactor } from '../modules/rendering.js';
 import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
+import { drawShopScene, fillShopFallback } from './shop_bg.js';
+import { handleQtyPointerDown, hideShopQtyInput } from './shop_qty.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -110,6 +112,7 @@ let sellBagLayout = { x: SELL_COUNTER_X, y: 98, w: SELL_COUNTER_W, h: 168, r: 8 
 let sellBtnMinus = null;
 let sellBtnPlus = null;
 let sellBtnConfirm = null;
+let sellQtyHit = null;
 let sellDropZone = null;
 
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -200,6 +203,7 @@ function computeSellLayout() {
     sellBtnMinus = { x: sellCounterLayout.x + 12, y: btnRowY, w: 32, h: 24 };
     sellBtnPlus = { x: sellCounterLayout.x + 88, y: btnRowY, w: 32, h: 24 };
     sellBtnConfirm = { x: sellCounterLayout.x + 186, y: btnRowY, w: 94, h: 24 };
+    sellQtyHit = { x: sellBtnMinus.x + 34, y: sellBtnMinus.y - 2, w: 48, h: sellBtnMinus.h + 4 };
 
     sellBagLayout = {
         x: SELL_COUNTER_X,
@@ -434,7 +438,7 @@ function drawSkillView() {
     drawParchmentRect(p.x, p.y, p.w, p.h, p.r);
     ctx.fillStyle = PARCH.ink;
     ctx.font = FONT.skillTitle;
-    ctx.fillText('📖 技能修練（100G/項）', p.x + 12, p.y + 24);
+    ctx.fillText('📖 技能修練（200G/項）', p.x + 12, p.y + 24);
     if (!skillCanLearnMore) {
         ctx.fillStyle = '#a04020';
         ctx.font = FONT.hint;
@@ -477,7 +481,8 @@ function drawSkillView() {
         ctx.fillText(`${tag} · ${entry.name}`, row.x + 6, row.y + 18);
         ctx.fillStyle = entry.learned ? PARCH.disabled : PARCH.inkMuted;
         ctx.font = FONT.skillMeta;
-        ctx.fillText(`MP ${entry.mpLabel ?? entry.baseMp}  ·  ${status}`, row.x + 6, row.y + 32);
+        const metaLine = entry.detailLabel || `MP ${entry.mpLabel ?? entry.baseMp}`;
+        ctx.fillText(`${metaLine}  ·  ${status}`, row.x + 6, row.y + 32);
     });
     ctx.restore();
 
@@ -578,7 +583,7 @@ async function loadSkillCatalog() {
         return;
     }
     try {
-        const res = await fetch(`${API_BASE}/shop-skills/${charId}`);
+        const res = await fetch(`${API_BASE}/shop-skills/${charId}?shop=weapon`);
         const data = await res.json();
         if (data.success) {
             shopGold = data.gold ?? shopGold;
@@ -611,7 +616,7 @@ async function executeLearnSkill(index) {
         const res = await fetch(`${API_BASE}/learn-skill`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ charId, skillKey: entry.skillKey }),
+            body: JSON.stringify({ charId, skillKey: entry.skillKey, shopType: 'weapon' }),
         });
         const data = await res.json();
         if (!data.success) {
@@ -725,6 +730,12 @@ function drawSellView() {
             ctx.textAlign = 'left';
         };
         drawQtyBtn(sellBtnMinus, '-', 'sminus');
+        if (sellQtyHit && hoverBtn === 'sqty') {
+            ctx.fillStyle = PARCH.hover;
+            ctx.fillRect(sellQtyHit.x, sellQtyHit.y, sellQtyHit.w, sellQtyHit.h);
+            ctx.strokeStyle = PARCH.select;
+            ctx.strokeRect(sellQtyHit.x + 0.5, sellQtyHit.y + 0.5, sellQtyHit.w - 1, sellQtyHit.h - 1);
+        }
         ctx.fillStyle = PARCH.ink;
         ctx.font = FONT.gold;
         ctx.textAlign = 'center';
@@ -791,6 +802,7 @@ function getBuyDialogButtons() {
     return {
         minus: { x: d.x + 48, y: qtyY, w: 32, h: 26 },
         plus: { x: d.x + 124, y: qtyY, w: 32, h: 26 },
+        qtyHit: { x: d.x + 72, y: qtyY - 2, w: 48, h: 30 },
         qtyCenterX: d.x + 96,
         qtyCenterY: qtyY + 18,
         totalY: d.y + 118,
@@ -848,6 +860,12 @@ function drawBuyConfirmDialog() {
     ctx.fillText('數量', d.x + 20, d.y + 78);
 
     drawQtyBtn(btns.minus, '-', 'bminus');
+    if (hoverBtn === 'bqty') {
+        ctx.fillStyle = PARCH.hover;
+        ctx.fillRect(btns.qtyHit.x, btns.qtyHit.y, btns.qtyHit.w, btns.qtyHit.h);
+        ctx.strokeStyle = PARCH.select;
+        ctx.strokeRect(btns.qtyHit.x + 0.5, btns.qtyHit.y + 0.5, btns.qtyHit.w - 1, btns.qtyHit.h - 1);
+    }
     ctx.fillStyle = PARCH.ink;
     ctx.font = FONT.gold;
     ctx.textAlign = 'center';
@@ -901,12 +919,9 @@ function renderFrame() {
 
     ctx.clearRect(0, 0, W, H);
     if (bgLoaded) {
-        ctx.drawImage(bgImage, 0, 0, W, H);
-        ctx.fillStyle = 'rgba(230, 110, 0, 0.03)';
-        ctx.fillRect(0, 0, W, H);
+        drawShopScene(ctx, bgImage, W, H, 'weapon');
     } else {
-        ctx.fillStyle = '#1e130c';
-        ctx.fillRect(0, 0, W, H);
+        fillShopFallback(ctx, W, H, 'weapon');
     }
 
     if (ambientTimer % 120 === 0) createSparks(W * 0.82, H * 0.55);
@@ -1068,6 +1083,7 @@ function updateHover(px, py) {
         const btns = getBuyDialogButtons();
         if (inRect(px, py, btns.minus)) hoverBtn = 'bminus';
         else if (inRect(px, py, btns.plus)) hoverBtn = 'bplus';
+        else if (inRect(px, py, btns.qtyHit)) hoverBtn = 'bqty';
         else if (inRect(px, py, btns.confirm)) hoverBtn = 'bconfirm';
         else if (inRect(px, py, btns.cancel)) hoverBtn = 'bcancel';
         return;
@@ -1095,8 +1111,10 @@ function updateHover(px, py) {
         computeSellLayout();
         hoverInvSlot = hitInvSlot(px, py);
         if (pendingSell) {
+            computeSellLayout();
             if (inRect(px, py, sellBtnMinus)) hoverBtn = 'sminus';
             else if (inRect(px, py, sellBtnPlus)) hoverBtn = 'splus';
+            else if (sellQtyHit && inRect(px, py, sellQtyHit)) hoverBtn = 'sqty';
             else if (inRect(px, py, sellBtnConfirm)) hoverBtn = 'sconfirm';
         }
         sellZoneHot = inSellZone(px, py);
@@ -1243,19 +1261,21 @@ function onPointerDown(clientX, clientY) {
 
     if (pendingBuy) {
         const btns = getBuyDialogButtons();
-        if (inRect(px, py, btns.minus)) {
-            pendingBuy.qty = Math.max(1, pendingBuy.qty - 1);
-            return;
-        }
-        if (inRect(px, py, btns.plus)) {
-            pendingBuy.qty = Math.min(pendingBuy.maxQty, pendingBuy.qty + 1);
-            return;
-        }
+        if (handleQtyPointerDown(px, py, inRect, {
+            canvas,
+            minus: btns.minus,
+            plus: btns.plus,
+            qtyHit: btns.qtyHit,
+            getQty: () => pendingBuy.qty,
+            setQty: (q) => { pendingBuy.qty = q; },
+            getMaxQty: () => pendingBuy.maxQty,
+        })) return;
         if (inRect(px, py, btns.confirm)) {
             executeBuy();
             return;
         }
         if (inRect(px, py, btns.cancel) || !inRect(px, py, BUY_DIALOG)) {
+            hideShopQtyInput();
             pendingBuy = null;
             return;
         }
@@ -1317,17 +1337,20 @@ function onPointerDown(clientX, clientY) {
 
     if (currentView === VIEW.SELL) {
         computeSellLayout();
-        if (hoverBtn === 'sminus' && pendingSell) {
-            pendingSell.qty = Math.max(1, pendingSell.qty - 1);
-            return;
-        }
-        if (hoverBtn === 'splus' && pendingSell) {
-            pendingSell.qty = Math.min(pendingSell.maxQty, pendingSell.qty + 1);
-            return;
-        }
-        if (hoverBtn === 'sconfirm') {
-            executeSell();
-            return;
+        if (pendingSell) {
+            if (handleQtyPointerDown(px, py, inRect, {
+                canvas,
+                minus: sellBtnMinus,
+                plus: sellBtnPlus,
+                qtyHit: sellQtyHit,
+                getQty: () => pendingSell.qty,
+                setQty: (q) => { pendingSell.qty = q; },
+                getMaxQty: () => pendingSell.maxQty,
+            })) return;
+            if (inRect(px, py, sellBtnConfirm)) {
+                executeSell();
+                return;
+            }
         }
 
         const slot = hitInvSlot(px, py);
@@ -1361,6 +1384,7 @@ function showOverlay() {
 
 function hideOverlay() {
     visible = false;
+    hideShopQtyInput();
     if (canvas) canvas.style.display = 'none';
     if (animFrame) {
         cancelAnimationFrame(animFrame);
@@ -1387,57 +1411,54 @@ export function initWeaponShop() {
     bgImage.onload = () => { bgLoaded = true; };
     computeSellLayout();
 
-    canvas.addEventListener('mousemove', (e) => onPointerMove(e.clientX, e.clientY));
-    canvas.addEventListener('mousedown', (e) => onPointerDown(e.clientX, e.clientY));
-    canvas.addEventListener('mouseup', (e) => onPointerUp(e.clientX, e.clientY));
-    canvas.addEventListener('mouseleave', () => {
+    canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        if (currentView === VIEW.SKILL && !pendingLearn) {
+            skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false };
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
+        onPointerMove(e.clientX, e.clientY);
+        onPointerDown(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+        if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
+            const dy = skillTouchScroll.startY - e.clientY;
+            if (Math.abs(dy) > 6) skillTouchScroll.moved = true;
+            const { maxScroll } = skillListMetrics();
+            skillScrollOffset = Math.max(0, Math.min(maxScroll, skillTouchScroll.startOffset + dy));
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
+        onPointerMove(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointerup', (e) => {
+        if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
+            if (!skillTouchScroll.moved && !pendingLearn) {
+                onPointerMove(e.clientX, e.clientY);
+                onPointerDown(e.clientX, e.clientY);
+            }
+            skillTouchScroll.active = false;
+            try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+            return;
+        }
+        onPointerUp(e.clientX, e.clientY);
+        try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    });
+    canvas.addEventListener('pointercancel', (e) => {
+        skillTouchScroll.active = false;
         drag.active = false;
         drag.fromSlot = -1;
         sellZoneHot = false;
     });
+    canvas.style.touchAction = 'none';
     canvas.addEventListener('wheel', (e) => {
         if (!visible || currentView !== VIEW.SKILL || pendingLearn) return;
         const { maxScroll } = skillListMetrics();
         if (maxScroll <= 0) return;
         skillScrollOffset = Math.max(0, Math.min(maxScroll, skillScrollOffset + e.deltaY * 0.6));
         e.preventDefault();
-    }, { passive: false });
-    canvas.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        const t = e.touches[0];
-        if (currentView === VIEW.SKILL && !pendingLearn) {
-            skillTouchScroll = { active: true, startY: t.clientY, startOffset: skillScrollOffset, moved: false };
-            onPointerMove(t.clientX, t.clientY);
-            return;
-        }
-        onPointerMove(t.clientX, t.clientY);
-        onPointerDown(t.clientX, t.clientY);
-    }, { passive: false });
-    canvas.addEventListener('touchmove', (e) => {
-        e.preventDefault();
-        const t = e.touches[0];
-        if (currentView === VIEW.SKILL && skillTouchScroll.active && !pendingLearn) {
-            const dy = skillTouchScroll.startY - t.clientY;
-            if (Math.abs(dy) > 6) skillTouchScroll.moved = true;
-            const { maxScroll } = skillListMetrics();
-            skillScrollOffset = Math.max(0, Math.min(maxScroll, skillTouchScroll.startOffset + dy));
-            onPointerMove(t.clientX, t.clientY);
-            return;
-        }
-        onPointerMove(t.clientX, t.clientY);
-    }, { passive: false });
-    canvas.addEventListener('touchend', (e) => {
-        e.preventDefault();
-        const t = e.changedTouches[0];
-        if (currentView === VIEW.SKILL && skillTouchScroll.active) {
-            if (!skillTouchScroll.moved && !pendingLearn) {
-                onPointerMove(t.clientX, t.clientY);
-                onPointerDown(t.clientX, t.clientY);
-            }
-            skillTouchScroll.active = false;
-            return;
-        }
-        onPointerUp(t.clientX, t.clientY);
     }, { passive: false });
 
     window.isInWeaponShop = false;
@@ -1446,6 +1467,7 @@ export function initWeaponShop() {
 
 export function startWeaponShopEntry(gridX, gridY) {
     if (window.isInWeaponShop || window.weaponShopEntryLock) return;
+    if (window.isInMagicShop || window.magicShopEntryLock) return;
     if (window.isInAdventureShop || window.adventureShopEntryLock) return;
     if (window.isInWellShop) return;
     if (window.isInHospital || window.hospitalEntryLock) return;

@@ -137,6 +137,16 @@ function techniqueMpLabel(meta) {
     return `${step}（每升Lv +${step}）`;
 }
 
+function skillShopDetailLabel(meta) {
+    if (!meta) return '';
+    if (meta.skillKind === 'v2_power_slash') return 'MP 10 · 威力 140% · 命中-10%';
+    if (meta.skillKind === 'v2_combo') return 'MP 10 · 威力 70%×2';
+    if (meta.skillKind === 'v2_magic') return `MP ${meta.baseMp ?? 10} · 元素魔法`;
+    if (meta.isHeal) return `MP ${meta.baseMp ?? 10} · 恢復魔法`;
+    if (meta.skillKey === 'life_meditate') return 'MP 0 · 冥想回魔';
+    return `MP ${meta.baseMp ?? 0}`;
+}
+
 async function dbUserGoldAndSlots(charId, query = dbAll) {
     try {
         const rows = await query('SELECT gold, skill_slot_max FROM users WHERE id = ?', [charId]);
@@ -1107,8 +1117,11 @@ app.get('/shop-skills/:charId', async (req, res) => {
     if (!charId) return res.status(400).json({ success: false, message: '無效角色 ID' });
     try {
         const skillDb = await loadSkillDB();
-        const shopKeys = skillDb.WEAPON_SHOP_SKILL_KEYS
-            || skillDb.SHOP_SKILL_KEYS.filter(k => k.startsWith('ml_v2_'));
+        const shop = req.query.shop === 'magic' ? 'magic' : 'weapon';
+        const shopKeys = shop === 'magic'
+            ? (skillDb.MAGIC_SHOP_SKILL_KEYS || [])
+            : (skillDb.WEAPON_SHOP_SKILL_KEYS
+                || skillDb.SHOP_SKILL_KEYS.filter(k => k.startsWith('ml_v2_')));
         for (const key of shopKeys) {
             await upsertSkillDefinition(key);
         }
@@ -1124,6 +1137,7 @@ app.get('/shop-skills/:charId', async (req, res) => {
                 category: meta.category || 'battle',
                 baseMp: meta.baseMp ?? 0,
                 mpLabel: isTechnique ? techniqueMpLabel(meta) : String(meta.baseMp ?? 0),
+                detailLabel: skillShopDetailLabel(meta),
                 price: skillDb.LEARN_PRICE,
                 learned: learned.has(key),
             };
@@ -1143,17 +1157,21 @@ app.get('/shop-skills/:charId', async (req, res) => {
 });
 
 app.post('/learn-skill', async (req, res) => {
-    const { charId, skillKey } = req.body;
+    const { charId, skillKey, shopType } = req.body;
     const cid = parseInt(charId, 10);
     if (!cid || !skillKey) return res.status(400).json({ success: false, message: '參數不全' });
     try {
         const skillDb = await loadSkillDB();
         const meta = skillDb.getSkillMeta(skillKey);
         if (!meta) return res.status(400).json({ success: false, message: '未知技能' });
-        const shopKeys = skillDb.WEAPON_SHOP_SKILL_KEYS
-            || skillDb.SHOP_SKILL_KEYS.filter(k => k.startsWith('ml_v2_'));
+        const shop = shopType === 'magic' ? 'magic' : 'weapon';
+        const shopKeys = shop === 'magic'
+            ? (skillDb.MAGIC_SHOP_SKILL_KEYS || [])
+            : (skillDb.WEAPON_SHOP_SKILL_KEYS
+                || skillDb.SHOP_SKILL_KEYS.filter(k => k.startsWith('ml_v2_')));
         if (shopKeys.length && !shopKeys.includes(skillKey)) {
-            return res.status(400).json({ success: false, message: '此技能不在武器店販售' });
+            const msg = shop === 'magic' ? '此技能不在魔術店販售' : '此技能不在武器店販售';
+            return res.status(400).json({ success: false, message: msg });
         }
         await upsertSkillDefinition(skillKey);
         const result = await withTransaction(async ({ all, run }) => {

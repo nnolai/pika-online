@@ -3,6 +3,7 @@
 import { animateMode7Zoom, getMode7ZoomFactor } from '../modules/rendering.js';
 import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
+import { drawShopScene, fillShopFallback } from './shop_bg.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -47,7 +48,7 @@ const CONFIRM_DIALOG = { x: 36, y: 58, w: 248, h: 152, r: 10 };
 
 const mainOptions = [
     { icon: '⚔️', label: '討伐任務', action: 'quest', disabled: true },
-    { icon: '📖', label: '學習技能', action: 'learn' },
+    { icon: '📖', label: '學習技能', action: 'learn', disabled: true },
     { icon: '🗑️', label: '忘記技能', action: 'forget' },
 ];
 
@@ -285,7 +286,7 @@ function drawSkillView() {
     ctx.fillStyle = PARCH.ink;
     ctx.font = FONT.skillTitle;
     ctx.fillText(
-        isForget ? '🗑️ 忘記技能' : '📖 技能修練（100G/項）',
+        isForget ? '🗑️ 忘記技能' : '📖 技能修練（200G/項）',
         p.x + 12,
         p.y + 24
     );
@@ -479,12 +480,9 @@ function renderFrame() {
 
     ctx.clearRect(0, 0, W, H);
     if (bgLoaded) {
-        ctx.drawImage(bgImage, 0, 0, W, H);
-        ctx.fillStyle = 'rgba(80, 120, 60, 0.04)';
-        ctx.fillRect(0, 0, W, H);
+        drawShopScene(ctx, bgImage, W, H, 'adventure');
     } else {
-        ctx.fillStyle = '#1a1408';
-        ctx.fillRect(0, 0, W, H);
+        fillShopFallback(ctx, W, H, 'adventure');
     }
 
     if (ambientTimer % 140 === 0) createSparks(W * 0.18, H * 0.42);
@@ -932,6 +930,7 @@ export function startAdventureShopEntry(gridX, gridY) {
     if (window.isInHospital || window.hospitalEntryLock) return;
     if (window.isInWeaponShop || window.weaponShopEntryLock) return;
     if (window.isInWellShop) return;
+    if (window.isInMagicShop || window.magicShopEntryLock) return;
     if (window.currentMapConfig?.mapId !== 'map003') return;
 
     window.adventureShopEntryLock = true;

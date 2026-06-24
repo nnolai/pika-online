@@ -1,6 +1,6 @@
 /** 技能主資料（browser ESM；server 用 skill_database.cjs） */
 
-export const LEARN_PRICE = 100;
+export const LEARN_PRICE = 200;
 export const SKILL_EXP_PER_USE = 10;
 export const SKILL_MAX_LEVEL = 10;
 
@@ -77,14 +77,20 @@ export const SKILL_CATALOG = {
     },
 };
 
-/** 武器店只售 V2 六招 */
+/** 武器店：連擊、強力斬 */
 export const WEAPON_SHOP_SKILL_KEYS = [
     'ml_v2_combo',
     'ml_v2_power_slash',
+];
+
+/** 魔術店：四系元素魔法、恢復魔法、冥想 */
+export const MAGIC_SHOP_SKILL_KEYS = [
     'ml_v2_magic_earth',
     'ml_v2_magic_water',
     'ml_v2_magic_fire',
     'ml_v2_magic_wind',
+    'ml_recover',
+    'life_meditate',
 ];
 
 export const SHOP_SKILL_KEYS = Object.keys(SKILL_CATALOG);

@@ -50,6 +50,8 @@ export const map003Config = {
         { type: 'hospital', x: 7, y: 22 },
         { type: 'weapon_shop', x: 14, y: 22 },
         { type: 'weapon_shop', x: 15, y: 22 },
+        { type: 'magic_shop', x: 6, y: 31 },
+        { type: 'magic_shop', x: 7, y: 31 },
         { type: 'adventure_shop', x: 39, y: 22 },
         { type: 'adventure_shop', x: 40, y: 22 }
     ]

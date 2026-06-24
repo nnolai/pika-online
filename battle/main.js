@@ -1067,7 +1067,7 @@ export class GameController {
     showSkillMenu(curUnit) {
         const skills = this.getBattleSkills();
         if (!skills.length) {
-            alert('尚未學習戰鬥技能，請到武器店學習（100G）');
+            alert('尚未學習戰鬥技能，請到武器店或魔術店學習（200G）');
             return;
         }
         this.gameState.phase = 'select_skill';

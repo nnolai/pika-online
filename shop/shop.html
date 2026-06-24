@@ -99,6 +99,33 @@
 const canvas = document.getElementById('shopCanvas');
 const ctx = canvas.getContext('2d');
 
+function drawBgCover(img, cw, ch, focusX, focusY) {
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (!iw || !ih) { ctx.drawImage(img, 0, 0, cw, ch); return; }
+    const ir = iw / ih, cr = cw / ch;
+    let sx, sy, sw, sh;
+    if (ir > cr) {
+        sh = ih; sw = ih * cr;
+        sx = Math.max(0, Math.min(iw - sw, (iw - sw) * focusX)); sy = 0;
+    } else {
+        sw = iw; sh = iw / cr;
+        sx = 0; sy = Math.max(0, Math.min(ih - sh, (ih - sh) * focusY));
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+}
+
+function drawPreviewVignette(cw, ch) {
+    const cx = cw / 2, cy = ch / 2, r = Math.max(cw, ch) * 0.75;
+    const g = ctx.createRadialGradient(cx, cy, r * 0.32, cx, cy, r);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.6, 'rgba(0,0,0,0.08)');
+    g.addColorStop(1, 'rgba(0,0,0,0.42)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, cw, ch);
+}
+
 // --- 內置音效系統 (Web Audio API) ---
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 function playCoinSound() {
@@ -222,11 +249,12 @@ function drawParchmentRect(x, y, w, h, radius) {
 function updateAndDraw() {
     ambientTimer++;
     
-    // 1. 渲染背景圖
+    // 1. 渲染背景圖（cover 裁切，同遊戲內一致）
     if (bgLoaded) {
-        ctx.drawImage(bgImage, 0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = "rgba(230, 110, 0, 0.04)";
+        drawBgCover(bgImage, canvas.width, canvas.height, 0.54, 0.40);
+        ctx.fillStyle = "rgba(230, 110, 0, 0.055)";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
+        drawPreviewVignette(canvas.width, canvas.height);
     } else {
         ctx.fillStyle = "#1e130c";
         ctx.fillRect(0, 0, canvas.width, canvas.height);

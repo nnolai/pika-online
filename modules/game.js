@@ -14,6 +14,7 @@ import { GameController } from '../battle/main.js';
 import { BattleTransitionEffects } from '../battle/battle_transition_effects.js';
 import { initHospital, startHospitalEntry, exitHospital } from '../shop/hospital.js';
 import { initWeaponShop, startWeaponShopEntry, exitWeaponShop } from '../shop/weapon_shop.js';
+import { initMagicShop, startMagicShopEntry, exitMagicShop } from '../shop/magic_shop.js';
 import { initAdventureShop, startAdventureShopEntry, exitAdventureShop } from '../shop/adventure_shop.js';
 import { initWellShop, openWellShop, exitWellShop } from '../shop/well_shop.js';
 import { initGuardQuest } from './guard_quest.js';
@@ -282,6 +283,9 @@ async function initGame() {
         initWeaponShop();
         window.startWeaponShopEntry = startWeaponShopEntry;
         window.exitWeaponShop = exitWeaponShop;
+        initMagicShop();
+        window.startMagicShopEntry = startMagicShopEntry;
+        window.exitMagicShop = exitMagicShop;
         initAdventureShop();
         window.startAdventureShopEntry = startAdventureShopEntry;
         window.exitAdventureShop = exitAdventureShop;

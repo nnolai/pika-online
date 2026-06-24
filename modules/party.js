@@ -267,7 +267,7 @@ async function handleCanvasClick(e) {
 }
 
 async function handleCanvasPointer(clientX, clientY) {
-    if (window.isBattling || window.isInTrade || window.isInHospital || window.hospitalEntryLock || window.isInWeaponShop || window.weaponShopEntryLock || window.isInAdventureShop || window.adventureShopEntryLock || window.isInWellShop) return;
+    if (window.isBattling || window.isInTrade || window.isInHospital || window.hospitalEntryLock || window.isInWeaponShop || window.weaponShopEntryLock || window.isInMagicShop || window.magicShopEntryLock || window.isInAdventureShop || window.adventureShopEntryLock || window.isInWellShop) return;
 
     if (window.isPvpMode) {
         const { pickPlayerAtCanvas } = await import('./rendering.js');
