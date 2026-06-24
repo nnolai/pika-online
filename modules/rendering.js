@@ -398,6 +398,57 @@ function showNpcBubble(npc, text) {
 
 export { showNpcBubble };
 
+const NPC_LINE_DELAY = 2500;
+const npcTalkTimers = new WeakMap();
+
+export function isNpcBusy(npc) {
+    return !!(npc && npc._npcBusy);
+}
+
+export function beginNpcTalk(npc) {
+    if (!npc || npc._npcBusy) return false;
+    npc._npcBusy = true;
+    return true;
+}
+
+function clearNpcTalkTimers(npc) {
+    const timers = npcTalkTimers.get(npc);
+    if (!timers) return;
+    timers.forEach(clearTimeout);
+    npcTalkTimers.delete(npc);
+}
+
+export function endNpcTalk(npc) {
+    if (!npc) return;
+    clearNpcTalkTimers(npc);
+    npc._npcBusy = false;
+}
+
+export function playNpcLines(npc, lines, { onComplete, lineDelay = NPC_LINE_DELAY } = {}) {
+    if (!npc) return;
+    clearNpcTalkTimers(npc);
+    if (!lines?.length) {
+        endNpcTalk(npc);
+        if (onComplete) onComplete();
+        return;
+    }
+
+    npc._npcBusy = true;
+
+    const timers = [];
+    lines.forEach((line, i) => {
+        timers.push(setTimeout(() => showNpcBubble(npc, line), i * lineDelay));
+    });
+
+    const lastLineAt = (lines.length - 1) * lineDelay;
+    timers.push(setTimeout(() => {
+        endNpcTalk(npc);
+        if (onComplete) onComplete();
+    }, lastLineAt + lineDelay));
+
+    npcTalkTimers.set(npc, timers);
+}
+
 async function getPlayerPetCount() {
     const charId = player.char_id
         || JSON.parse(localStorage.getItem('game_user_data') || '{}').char_id;
@@ -411,54 +462,54 @@ async function getPlayerPetCount() {
 
 export async function handleNpcClick(npc) {
     if (!npc) return;
+    if (!beginNpcTalk(npc)) return;
 
-    if (npc.action === 'well_shop') {
-        const { openWellShop } = await import('../shop/well_shop.js');
-        openWellShop();
-        return;
-    }
-
-    if (npc.action === 'guard_water') {
-        const { handleGuardWaterClick } = await import('./guard_quest.js');
-        await handleGuardWaterClick(npc);
-        return;
-    }
-
-    if (npc.action === 'random_pet') {
-        try {
-            const petCount = await getPlayerPetCount();
-            if (petCount === null) {
-                showNpcBubble(npc, '讀取寵物資料失敗，稍後再試');
-                return;
-            }
-            if (petCount >= MAX_PLAYER_PETS) {
-                showNpcBubble(npc, '你身上寵物太多了,清空後再來找我');
-                return;
-            }
-        } catch {
-            showNpcBubble(npc, '讀取寵物資料失敗，稍後再試');
+    try {
+        if (npc.action === 'well_shop') {
+            const { openWellShop } = await import('../shop/well_shop.js');
+            openWellShop();
+            endNpcTalk(npc);
             return;
         }
+
+        if (npc.action === 'guard_water') {
+            const { handleGuardWaterClick } = await import('./guard_quest.js');
+            await handleGuardWaterClick(npc);
+            return;
+        }
+
+        if (npc.action === 'random_pet') {
+            try {
+                const petCount = await getPlayerPetCount();
+                if (petCount === null) {
+                    playNpcLines(npc, ['讀取寵物資料失敗，稍後再試']);
+                    return;
+                }
+                if (petCount >= MAX_PLAYER_PETS) {
+                    playNpcLines(npc, ['你身上寵物太多了,清空後再來找我']);
+                    return;
+                }
+            } catch {
+                playNpcLines(npc, ['讀取寵物資料失敗，稍後再試']);
+                return;
+            }
+        }
+
+        const lines = npc.lines || [];
+        playNpcLines(npc, lines, {
+            onComplete: npc.action === 'random_pet' ? async () => {
+                const idx = Math.floor(Math.random() * 55) + 1;
+                const monsterId = `monster_${String(idx).padStart(3, '0')}`;
+                window._npcGiftPending = monsterId;
+                const { sendChat } = await import('./network.js');
+                const { addChatMessage } = await import('./chat.js');
+                sendChat(`/getpet ${monsterId}`);
+                addChatMessage({ name: '系統' }, '獲得1lv 隨機寵物');
+            } : undefined,
+        });
+    } catch {
+        endNpcTalk(npc);
     }
-
-    const lines = npc.lines || [];
-    const lineDelay = 2500;
-
-    lines.forEach((line, i) => {
-        setTimeout(() => showNpcBubble(npc, line), i * lineDelay);
-    });
-
-    if (npc.action !== 'random_pet') return;
-
-    setTimeout(async () => {
-        const idx = Math.floor(Math.random() * 55) + 1;
-        const monsterId = `monster_${String(idx).padStart(3, '0')}`;
-        window._npcGiftPending = monsterId;
-        const { sendChat } = await import('./network.js');
-        const { addChatMessage } = await import('./chat.js');
-        sendChat(`/getpet ${monsterId}`);
-        addChatMessage({ name: '系統' }, '獲得1lv 隨機寵物');
-    }, lines.length * lineDelay);
 }
 
 const petRenderer = new PetRenderer();

@@ -1,6 +1,7 @@
 // modules/guard_quest.js — 守衛送水每日任務（每人每日 06:00 重置）
 
 import { player } from './player.js';
+import { playNpcLines, endNpcTalk } from './rendering.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const LINE_DELAY = 2500;
@@ -94,17 +95,9 @@ const GUARD_DIALOGUE = {
 let confirmEl = null;
 let pendingNpc = null;
 let pendingQuestKey = null;
-let bubbleFn = null;
-
-async function getBubbleFn() {
-    if (bubbleFn) return bubbleFn;
-    const { showNpcBubble } = await import('./rendering.js');
-    bubbleFn = showNpcBubble;
-    return bubbleFn;
-}
 
 function showBubble(npc, text) {
-    getBubbleFn().then((fn) => fn(npc, text));
+    playNpcLines(npc, [text], { lineDelay: LINE_DELAY });
 }
 
 function getUsername() {
@@ -125,16 +118,7 @@ function pickRandom(arr, n = 2) {
 }
 
 function showLines(npc, lines, onDone) {
-    lines.forEach((line, i) => {
-        setTimeout(async () => {
-            const fn = await getBubbleFn();
-            fn(npc, line);
-            if (i === lines.length - 1 && onDone) {
-                setTimeout(onDone, LINE_DELAY);
-            }
-        }, i * LINE_DELAY);
-    });
-    if (lines.length === 0 && onDone) onDone();
+    playNpcLines(npc, lines, { onComplete: onDone, lineDelay: LINE_DELAY });
 }
 
 function ensureConfirmUi() {
@@ -244,10 +228,16 @@ async function deliverWater(npc, questKey) {
 }
 
 export async function handleGuardWaterClick(npc) {
-    if (!npc?.questKey) return;
+    if (!npc?.questKey) {
+        endNpcTalk(npc);
+        return;
+    }
 
     const dlg = GUARD_DIALOGUE[npc.questKey];
-    if (!dlg) return;
+    if (!dlg) {
+        endNpcTalk(npc);
+        return;
+    }
 
     const charId = getCharId();
     const username = getUsername();
