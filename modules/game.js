@@ -18,6 +18,7 @@ import { initMagicShop, startMagicShopEntry, exitMagicShop } from '../shop/magic
 import { initAdventureShop, startAdventureShopEntry, exitAdventureShop } from '../shop/adventure_shop.js';
 import { initWellShop, openWellShop, exitWellShop } from '../shop/well_shop.js';
 import { initGuardQuest } from './guard_quest.js';
+import { returnToGameplay, playReloginFadeIn } from './relogin.js';
 
 window.isBattling = false;
 window.isInTrade = false;
@@ -114,6 +115,17 @@ function resolveBattlePet(pet) {
 export async function startBattle(tierInfo) {
     if (window.isBattling) forceCleanupBattleUi();
     const encounter = tierInfo?.tierInfo || tierInfo || {};
+    let battleSkills = Array.isArray(window.playerSkills) ? window.playerSkills : [];
+    if (!battleSkills.length && player.char_id) {
+        try {
+            const res = await fetch(`https://molai.mycloudnas.com:3001/get-skills/${player.char_id}`);
+            const data = await res.json();
+            if (data.success) {
+                battleSkills = data.skills || [];
+                window.playerSkills = battleSkills;
+            }
+        } catch (e) { /* ignore */ }
+    }
     const fullTierInfo = {
         ...encounter,
         ...tierInfo,
@@ -124,6 +136,7 @@ export async function startBattle(tierInfo) {
         skin: player.skin_id,
         pet: resolveBattlePet(player.active_pet) || resolveBattlePet(tierInfo?.pet) || resolveBattlePet(encounter?.pet) || null,
         battle_pos: player.battle_pos,
+        skills: battleSkills,
         battleId: tierInfo.battleId || null,
         partyBattle: tierInfo.partyBattle || false,
         pvpBattle: tierInfo.pvpBattle || false,
@@ -210,7 +223,7 @@ function restoreMapBGM() {
 window.playBattleBGM = playBattleBGM;
 window.restoreMapBGM = restoreMapBGM;
 
-export async function executeMapTransition(targetMapId, targetX, targetY) {
+export async function executeMapTransition(targetMapId, targetX, targetY, options = {}) {
     const newMapConfig = mapConfigs[targetMapId];
     if (!newMapConfig) return;
     playBGM(targetMapId);
@@ -218,11 +231,16 @@ export async function executeMapTransition(targetMapId, targetX, targetY) {
 
     if (targetMapId === 'map004') {
         if (gCanvas) gCanvas.style.display = 'none';
+        const targetLevel = options.map004Level ?? 1;
         const fromOtherMap = player.currentMapId !== 'map004';
-        if (fromOtherMap && typeof newMapConfig.generateLayer === 'function') {
-            newMapConfig.generateLayer(1);
+        const needsLayer = fromOtherMap || newMapConfig.currentLevel !== targetLevel;
+        if (needsLayer && typeof newMapConfig.generateLayer === 'function') {
+            newMapConfig.generateLayer(targetLevel);
         }
-        setTimeout(() => { if (newMapConfig && typeof newMapConfig.initThreeJS === 'function') newMapConfig.initThreeJS(); }, 150);
+        const needsInit = fromOtherMap || !newMapConfig.three?.renderer;
+        if (needsInit) {
+            setTimeout(() => { if (newMapConfig && typeof newMapConfig.initThreeJS === 'function') newMapConfig.initThreeJS(); }, 150);
+        }
     } else {
         if (mapConfigs['map004'].three?.renderer) { mapConfigs['map004'].three.renderer.domElement.remove(); mapConfigs['map004'].three.renderer = null; }
         if (gCanvas) gCanvas.style.display = 'block';
@@ -244,6 +262,7 @@ window.executeMapTransition = executeMapTransition;
 window.checkEncounter = checkEncounter;
 
 async function initGame() {
+    playReloginFadeIn();
     try {
         const userData = JSON.parse(localStorage.getItem('game_user_data')) || {};
         initPlayer(userData.skin_id ?? 0, userData.char_name || "Hero"); window.player = player;
@@ -437,5 +456,9 @@ function unlockAudio() { if (bgm?.paused) { bgm.play().catch(e => {}); window.re
 window.addEventListener('click', unlockAudio);
 
 window.updateMyPlayerPet = (petInfo) => { if (player) { player.active_pet = petInfo; sendPlayerState(player); } };
+
+window.returnToGameplay = returnToGameplay;
+window.returnToLogin = returnToGameplay;
+window.logout = returnToGameplay;
 
 initGame();

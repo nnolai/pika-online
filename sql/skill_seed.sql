@@ -19,7 +19,14 @@ VALUES
   ('ml_v2_magic_earth',  '落石魔法',   'battle', 'magic',    10, 10, 'ml_v2_magic_earth',  'V2 地屬性固定傷害'),
   ('ml_v2_magic_water',  '水螺旋魔法', 'battle', 'magic',    10, 10, 'ml_v2_magic_water',  'V2 水屬性固定傷害'),
   ('ml_v2_magic_fire',   '火焰魔法',   'battle', 'magic',    10, 10, 'ml_v2_magic_fire',   'V2 火屬性固定傷害'),
-  ('ml_v2_magic_wind',   '閃電魔法',   'battle', 'magic',    10, 10, 'ml_v2_magic_wind',   'V2 風/雷屬性固定傷害')
+  ('ml_v2_magic_wind',   '閃電魔法',   'battle', 'magic',    10, 10, 'ml_v2_magic_wind',   'V2 風/雷屬性固定傷害'),
+  ('life_sword_mastery', '劍術精通',   'life',   'mastery',  10,  0, NULL, '被動：攻擊 +20/LV；裝備劍類武器戰鬥練功'),
+  ('life_axe_mastery',   '斧術精通',   'life',   'mastery',  10,  0, NULL, '被動：攻擊 +20/LV；裝備斧類武器戰鬥練功'),
+  ('life_spear_mastery', '槍術精通',   'life',   'mastery',  10,  0, NULL, '被動：攻擊 +20/LV；裝備槍類武器戰鬥練功'),
+  ('life_bow_mastery',   '弓術精通',   'life',   'mastery',  10,  0, NULL, '被動：攻擊 +20/LV；裝備弓類武器戰鬥練功'),
+  ('life_magic_mastery', '魔力精通',   'life',   'mastery',  10,  0, NULL, '被動：MP上限 +150/LV'),
+  ('life_mp_recovery', '魔力恢復',   'life',   'support',  10,  0, NULL, '每10分鐘回復自身10%上限MP，每升Lv +4%'),
+  ('life_stamina_mastery', '體力精通', 'life',   'mastery',  10,  0, NULL, '被動：HP上限 +70/LV')
 ON DUPLICATE KEY UPDATE
   `name` = VALUES(`name`),
   `category` = VALUES(`category`),

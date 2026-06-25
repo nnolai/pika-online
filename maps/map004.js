@@ -1,4 +1,8 @@
 import { allPlayers, myId, getRemotePlayerInterpolation, getRemotePlayersForRender, sendPartyJoin, sendPartyEncounter } from '../modules/network.js';
+import { PetRenderer } from '../pet/pet_renderer.js';
+import { createMap004MiniPortalState, drawMap004MiniPortal, createMap004Portal3DParticleState, updateMap004Portal3DParticles, syncMap004Portal3DPoints } from './map004_portal.js';
+
+const map004PetRenderer = new PetRenderer();
 
 const MAP004_MOVE_STRAIGHT_MS = 500;
 const MAP004_MOVE_DIAG_MS = 707;
@@ -7,6 +11,12 @@ const MAP004_MAX_CATCHUP_FACTOR = 3;
 const MAP004_IDLE_DELAY_MS = 300;
 const MAP004_NAME_COLOR_SELF = '#00FF00';
 const MAP004_NAME_COLOR_OTHER = '#ffffff';
+const MAP004_CHUNK_SIZE = 16;
+const MAP004_LOAD_RADIUS = 2;
+const MAP004_UNLOAD_RADIUS = 3;
+const MAP004_CHUNKS_PER_FRAME = 2;
+const MAP004_FLOOR_MAT_POOL_SIZE = 16;
+const MAP004_PORTAL_SPRITE_SCALE = 6.4;
 
 function getMap004StepDuration(fromX, fromY, toX, toY) {
     const dx = Math.abs(toX - fromX);
@@ -233,6 +243,101 @@ function generateAuthoritativeLayer4() {
     return grid;
 }
 
+function generateAuthoritativeLayer5() {
+    const W = 100, H = 100;
+    let grid = generateAuthoritativeLayer1();
+    for (let r = 44; r <= 52; r++) {
+        for (let c = 44; c <= 52; c++) grid[r][c] = 0;
+    }
+    for (let r = 2; r < H - 2; r++) {
+        for (let c = 2; c < W - 2; c++) {
+            if (Math.abs(r - c) === 15 && r > 20 && r < 80 && c > 20 && c < 80) grid[r][c] = 1;
+            if ((r + c) % 11 === 0 && r % 3 !== 0 && c % 4 !== 0 && r > 10 && r < 90) grid[r][c] = 1;
+        }
+    }
+    for (let r = 44; r <= 52; r++) {
+        for (let c = 44; c <= 52; c++) grid[r][c] = 0;
+    }
+    return grid;
+}
+
+function resolveThemeIndex(level) {
+    if (level === 5) return 5;
+    if (level >= 6) return ((level - 6) % 4) + 1;
+    return level;
+}
+
+function resolveLayerGenerator(level) {
+    if (level === 5) return generateAuthoritativeLayer5;
+    const idx = level >= 6 ? ((level - 6) % 4) + 1 : level;
+    return [null, generateAuthoritativeLayer1, generateAuthoritativeLayer2,
+        generateAuthoritativeLayer3, generateAuthoritativeLayer4][idx];
+}
+
+const FLOOR_PORTAL_CANDIDATES = {
+    1: [[91, 88], [86, 92], [78, 90]],
+    2: [[12, 91], [91, 12], [84, 84]],
+    3: [[28, 82], [82, 28], [45, 75], [75, 45]],
+    4: [[10, 88], [88, 10], [92, 85]],
+    6: [[87, 14], [14, 87], [90, 90]],
+    7: [[18, 91], [91, 18], [85, 85]],
+    8: [[90, 90], [12, 12], [88, 20]],
+    9: [[8, 92], [92, 8], [50, 92]],
+};
+
+function floodReachableCells(grid, width, height, startX, startY) {
+    const out = [];
+    const visited = new Set();
+    const q = [[startX, startY]];
+    visited.add(`${startX},${startY}`);
+    const dirs = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+    while (q.length) {
+        const [x, y] = q.shift();
+        out.push([x, y]);
+        for (const [dx, dy] of dirs) {
+            const nx = x + dx;
+            const ny = y + dy;
+            const key = `${nx},${ny}`;
+            if (nx < 1 || ny < 1 || nx >= width - 1 || ny >= height - 1) continue;
+            if (visited.has(key) || grid[ny][nx] !== 0) continue;
+            visited.add(key);
+            q.push([nx, ny]);
+        }
+    }
+    return out;
+}
+
+function assignNextLevelPortal(grid, level, width, height, originX = 3, originY = 3) {
+    if (level === 5) return { gridX: -1, gridY: -1, active: false };
+    const reachable = floodReachableCells(grid, width, height, originX, originY);
+    const reachableSet = new Set(reachable.map(([x, y]) => `${x},${y}`));
+
+    const candidates = FLOOR_PORTAL_CANDIDATES[level] || [];
+    for (const [gx, gy] of candidates) {
+        if (reachableSet.has(`${gx},${gy}`)) return { gridX: gx, gridY: gy, active: true };
+    }
+
+    let best = null;
+    let bestDist = -1;
+    for (const [gx, gy] of reachable) {
+        const d = Math.abs(gx - originX) + Math.abs(gy - originY);
+        if (d > bestDist && d >= 12) {
+            bestDist = d;
+            best = [gx, gy];
+        }
+    }
+    if (best) return { gridX: best[0], gridY: best[1], active: true };
+    return { gridX: originX, gridY: originY, active: true };
+}
+
+const FLOOR5_GUARD_ENEMIES = [
+    { battleData: { monsterKey: 'monster_051' }, slotNumber: 36 },
+    { battleData: { monsterKey: 'monster_002' }, slotNumber: 37 },
+    { battleData: { monsterKey: 'boss_001' }, slotNumber: 38 },
+    { battleData: { monsterKey: 'monster_017' }, slotNumber: 39 },
+    { battleData: { monsterKey: 'monster_020' }, slotNumber: 40 },
+];
+
 export const map004Config = {
     mapId: "map004",
     width: 100,
@@ -246,16 +351,94 @@ export const map004Config = {
         1: { name: "地元素", wall: "#39ff14", wallDark: "#091706", floor: "#0c140a" },
         2: { name: "水元素", wall: "#00eeff", wallDark: "#02121c", floor: "#05111a" },
         3: { name: "火元素", wall: "#ff3333", wallDark: "#1c0505", floor: "#140707" },
-        4: { name: "風元素", wall: "#ffea00", wallDark: "#1a1a02", floor: "#141407" }
+        4: { name: "風元素", wall: "#ffea00", wallDark: "#1a1a02", floor: "#141407" },
+        5: { name: "冥元素", wall: "#bf5fff", wallDark: "#1a0a24", floor: "#120818" },
     },
     collisionMapData: [],
     wallSeedData: [],
     treasureChest: { gridX: 50, gridY: 50 },
-    nextLevelPortal: { gridX: 95, gridY: 95 },
+    nextLevelPortal: { gridX: 91, gridY: 88, active: true },
+    floor5Guard: {
+        gridX: 50,
+        gridY: 46,
+        monsterKey: 'boss_001',
+        petId: 11,
+        spriteScale: 3,
+        label: '第五層地下城守衛',
+        action: 'floor5_guard_battle',
+    },
+    floor5BossCleared: false,
     origin_point: { gridX: 3, gridY: 3 },
-    encounterTiers: { '1': { rate: 0.03, monsters: ['monster_002'], quantity: [1, 3], level: 1 } },
+    encounterTiers: {
+        '1': { rate: 0.03, monsters: ['monster_051'], quantity: [1, 3], level: 1 },
+        '2': {
+            rate: 0.03,
+            monsters: ['monster_051', 'monster_002'],
+            featuredMonster: 'monster_002',
+            featuredRate: 0.8,
+            quantity: [1, 3],
+            level: 2,
+        },
+        '3': {
+            rate: 0.03,
+            monsters: ['monster_051', 'monster_002', 'monster_017'],
+            featuredMonster: 'monster_017',
+            featuredRate: 0.8,
+            quantity: [1, 4],
+            level: 3,
+        },
+        '4': {
+            rate: 0.03,
+            monsters: ['monster_051', 'monster_002', 'monster_017', 'monster_020'],
+            featuredMonster: 'monster_020',
+            featuredRate: 0.8,
+            quantity: [1, 4],
+            level: 4,
+        },
+        '5': {
+            rate: 0.03,
+            monsters: ['monster_051', 'monster_002', 'monster_017', 'monster_020'],
+            featuredMonster: 'monster_020',
+            featuredRate: 0.8,
+            quantity: [1, 4],
+            level: 5,
+        },
+        '6': { rate: 0.03, monsters: ['monster_051'], quantity: [1, 3], level: 6 },
+        '7': {
+            rate: 0.03,
+            monsters: ['monster_051', 'monster_002'],
+            featuredMonster: 'monster_002',
+            featuredRate: 0.8,
+            quantity: [1, 3],
+            level: 7,
+        },
+        '8': {
+            rate: 0.03,
+            monsters: ['monster_051', 'monster_002', 'monster_017'],
+            featuredMonster: 'monster_017',
+            featuredRate: 0.8,
+            quantity: [1, 4],
+            level: 8,
+        },
+        '9': {
+            rate: 0.03,
+            monsters: ['monster_051', 'monster_002', 'monster_017', 'monster_020'],
+            featuredMonster: 'monster_020',
+            featuredRate: 0.8,
+            quantity: [1, 4],
+            level: 9,
+        },
+    },
+    loadedChunks: new Set(),
+    chunkGroups: new Map(),
+    floorMatPool: [],
+    wallMats: null,
+    sharedWallGeo: null,
+    sharedFloorGeo: null,
+    chunkLoadQueue: [],
+    chunkLoadScheduled: false,
     three: {
-        scene: null, camera: null, renderer: null, wallGroup: null, floorGroup: null, playerBillboard: null, playerSprite: null, bodyCanvas: null, bodyTexture: null, portalMesh: null, chatBillboard: null, chatTexture: null, lastRenderedMsg: "", keys: {},
+        scene: null, camera: null, renderer: null, wallGroup: null, floorGroup: null, playerBillboard: null, playerSprite: null, bodyCanvas: null, bodyTexture: null, portalMesh: null, portalParticles: null, portalCanvas: null, portalTexture: null, portalState: null, portal3DParticleState: null, floorNpcSprites: [], chatBillboard: null, chatTexture: null, lastRenderedMsg: "", keys: {},
         remotePlayerSprites: {},
         cameraAngleX: 0, cameraAngleY: 0.8, cameraDistance: 6.5, isViewDragging: false, lastTouchX: 0, lastTouchY: 0, activeViewTouches: {}, startTouchDist: 0, isPinchZooming: false,
         px: 3, py: 3, lastSentGridX: 3, lastSentGridY: 3,
@@ -266,7 +449,7 @@ export const map004Config = {
 
     generateLayer: function(level) {
         this.currentLevel = level;
-        let themeIndex = ((level - 1) % 4) + 1;
+        const themeIndex = resolveThemeIndex(level);
         this.currentTheme = this.elementThemes[themeIndex];
         this.theme.wall = this.currentTheme.wall;
         this.theme.wallInner = this.currentTheme.wallDark;
@@ -280,15 +463,61 @@ export const map004Config = {
             }
         }
 
-        if (themeIndex === 1) this.collisionMapData = generateAuthoritativeLayer1();
-        else if (themeIndex === 2) this.collisionMapData = generateAuthoritativeLayer2();
-        else if (themeIndex === 3) this.collisionMapData = generateAuthoritativeLayer3();
-        else if (themeIndex === 4) this.collisionMapData = generateAuthoritativeLayer4();
+        const layerGen = resolveLayerGenerator(level);
+        this.collisionMapData = layerGen();
+
+        if (level === 5) this.floor5BossCleared = false;
+
+        this.nextLevelPortal = assignNextLevelPortal(
+            this.collisionMapData,
+            level,
+            this.width,
+            this.height,
+            this.origin_point.gridX,
+            this.origin_point.gridY
+        );
 
         this.ensureNodeSafety(this.origin_point.gridX, this.origin_point.gridY);
-        this.ensureNodeSafety(this.nextLevelPortal.gridX, this.nextLevelPortal.gridY);
+        this.ensureNodeSafety(this.treasureChest.gridX, this.treasureChest.gridY);
+        if (level === 5) {
+            this.ensureNodeSafety(this.floor5Guard.gridX, this.floor5Guard.gridY);
+        }
+        if (this.nextLevelPortal.active) {
+            this.ensureNodeSafety(this.nextLevelPortal.gridX, this.nextLevelPortal.gridY);
+        }
 
-        if (this.three.scene) this.build3DBlocks();
+        if (this.three.scene) {
+            this.three.scene.background = new THREE.Color(this.theme.floor);
+            this.three.scene.fog = new THREE.FogExp2(this.theme.floor, 0.04);
+            this.disposeFloorNpcs();
+            this.disposePortalSprite();
+            this.disposeAllChunks();
+            this.disposeChunkMaterials();
+            this.initFloorMatPool();
+            this.wallMats = this.createWallMaterials3D();
+            this.ensureSharedChunkGeometries();
+            const px = this.three.px ?? this.origin_point.gridX;
+            const py = this.three.py ?? this.origin_point.gridY;
+            this.updateVisibleChunks(px, py);
+            this.spawnPortalSprite();
+            this.spawnFloorNpcs();
+        }
+    },
+
+    ascendToFloor: function(level, options = {}) {
+        const silent = !!options.silent;
+        this.generateLayer(level);
+        this.syncLocalPlayerFromGrid(this.origin_point.gridX, this.origin_point.gridY);
+        if (window.player) {
+            window.player.gridX = this.origin_point.gridX;
+            window.player.gridY = this.origin_point.gridY;
+        }
+        if (typeof window.sendPlayerState === 'function' && window.player) {
+            window.sendPlayerState(window.player);
+        }
+        if (!silent) {
+            alert(`成功進入【${this.currentTheme.name}】第 ${this.currentLevel} 層！`);
+        }
     },
 
     createWallMaterials3D: function() {
@@ -360,6 +589,20 @@ export const map004Config = {
         if (!container) return;
         if (this.three.renderer) this.three.renderer.domElement.remove();
 
+        this.loadedChunks.clear();
+        this.chunkGroups.clear();
+        this.chunkLoadQueue = [];
+        this.chunkLoadScheduled = false;
+        this.three.portalMesh = null;
+        this.three.portalParticles = null;
+        this.three.portalCanvas = null;
+        this.three.portalTexture = null;
+        this.three.portalState = null;
+        this.three.portal3DParticleState = null;
+        this.three.floorNpcSprites = [];
+        this.sharedWallGeo = null;
+        this.sharedFloorGeo = null;
+
         this.three.scene = new THREE.Scene();
         this.three.scene.background = new THREE.Color(this.theme.floor);
         this.three.scene.fog = new THREE.FogExp2(this.theme.floor, 0.04);
@@ -380,7 +623,14 @@ export const map004Config = {
         this.three.floorGroup = new THREE.Group();
         this.three.scene.add(this.three.wallGroup);
         this.three.scene.add(this.three.floorGroup);
-        this.build3DBlocks();
+        this.initFloorMatPool();
+        this.wallMats = this.createWallMaterials3D();
+        this.ensureSharedChunkGeometries();
+        const initPx = window.player ? Math.floor(window.player.gridX) : this.origin_point.gridX;
+        const initPy = window.player ? Math.floor(window.player.gridY) : this.origin_point.gridY;
+        this.updateVisibleChunks(initPx, initPy);
+        this.spawnPortalSprite();
+        this.spawnFloorNpcs();
 
         this.three.bodyCanvas = document.createElement('canvas');
         this.three.bodyCanvas.width = 128; this.three.bodyCanvas.height = 128;
@@ -445,6 +695,12 @@ export const map004Config = {
                     const battling = !!window.isBattling;
                     if (self.three.playerSprite) self.three.playerSprite.visible = !battling;
                     if (self.three.playerBillboard) self.three.playerBillboard.visible = !battling;
+                    if (self.three.portalMesh) self.three.portalMesh.visible = !battling;
+                    if (self.three.portalParticles) self.three.portalParticles.visible = !battling;
+                    for (const npc of self.three.floorNpcSprites || []) {
+                        if (npc.sprite) npc.sprite.visible = !battling;
+                        if (npc.billboard) npc.billboard.visible = !battling;
+                    }
                     if (self.three.chatBillboard && battling) self.three.chatBillboard.visible = false;
 
                     if (!battling) {
@@ -463,6 +719,8 @@ export const map004Config = {
                         }
                         self.update3DChatBubbleTick(headPos);
                         self.updatePlayerSpriteTexture();
+                        self.updateFloorNpcSprites();
+                        self.updateMiniPortalSprite(performance.now());
                         self.updateRemotePlayers3D();
                         const posEl = document.getElementById('pos');
                         if (posEl) posEl.innerText = `${Math.floor(window.player.gridX)}, ${Math.floor(window.player.gridY)}`;
@@ -495,6 +753,11 @@ export const map004Config = {
             if (!renderSet.has(p)) continue;
 
             if (p.currentMapId !== 'map004') {
+                this.removeRemotePlayer3D(id);
+                continue;
+            }
+
+            if ((p.map004Level ?? 1) !== this.currentLevel) {
                 this.removeRemotePlayer3D(id);
                 continue;
             }
@@ -845,6 +1108,13 @@ export const map004Config = {
 
     setupPartyJoinControls: function(element) {
         const handlePick = async (clientX, clientY) => {
+            if (!window.isBattling && !window.isTradeMode && !window.isFriendMode && !window.isJoinMode) {
+                const npcHit = this.pickFloorNpcFromPointer(clientX, clientY);
+                if (npcHit?.action === 'floor5_guard_battle') {
+                    this.startFloor5GuardBattle();
+                    return;
+                }
+            }
             if (window.isTradeMode && !window.isBattling && !window.isInTrade) {
                 const targetId = this.pickPartyTargetFromPointer(clientX, clientY);
                 if (!targetId) {
@@ -918,6 +1188,233 @@ export const map004Config = {
         return hits[0].object?.userData?.playerId || null;
     },
 
+    pickFloorNpcFromPointer: function(clientX, clientY) {
+        if (!this.three.camera || !this.three.renderer) return null;
+        const rect = this.three.renderer.domElement.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const mouse = new THREE.Vector2(
+            ((clientX - rect.left) / rect.width) * 2 - 1,
+            -(((clientY - rect.top) / rect.height) * 2 - 1)
+        );
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(mouse, this.three.camera);
+        const pickables = (this.three.floorNpcSprites || [])
+            .map(npc => npc.sprite)
+            .filter(Boolean);
+        const hits = raycaster.intersectObjects(pickables, true);
+        if (!hits.length) return null;
+        const cfg = this.floor5Guard;
+        const px = this.three.px ?? window.player?.gridX ?? 0;
+        const py = this.three.py ?? window.player?.gridY ?? 0;
+        const dist = Math.abs(px - cfg.gridX) + Math.abs(py - cfg.gridY);
+        if (dist > 2) return null;
+        return hits[0].object?.userData?.npcData || null;
+    },
+
+    getFloor5GuardTierInfo: function() {
+        return {
+            level: 5,
+            rate: 0,
+            floor5GuardBattle: true,
+            enemies: FLOOR5_GUARD_ENEMIES.map(e => ({ ...e })),
+        };
+    },
+
+    startFloor5GuardBattle: function() {
+        if (window.isBattling) return;
+        if (this.currentLevel !== 5 || this.floor5BossCleared) return;
+        const tierInfo = this.getFloor5GuardTierInfo();
+        const party = window.myCurrentParty;
+        if (party && party.leader && party.leader !== myId) return;
+        this.three.isMovingState = false;
+        if (window.player) window.player.isMoving = false;
+        if (party && party.leader === myId && typeof sendPartyEncounter === 'function') {
+            sendPartyEncounter(tierInfo);
+            return;
+        }
+        if (typeof window.startEncounterBattle === 'function') {
+            window.startEncounterBattle(tierInfo);
+        }
+    },
+
+    onFloor5GuardVictory: function() {
+        if (this.floor5BossCleared) return;
+        this.floor5BossCleared = true;
+        this.disposeFloorNpcs();
+        this.ascendToFloor(6);
+    },
+
+    disposePortalSprite: function() {
+        if (this.three.portalParticles) {
+            this.three.scene?.remove(this.three.portalParticles);
+            this.three.portalParticles.geometry?.dispose();
+            this.three.portalParticles.material?.dispose();
+            this.three.portalParticles = null;
+        }
+        if (this.three.portalMesh) {
+            this.three.scene?.remove(this.three.portalMesh);
+            this.three.portalMesh.geometry?.dispose();
+            this.three.portalMesh.material?.map?.dispose();
+            this.three.portalMesh.material?.dispose();
+            this.three.portalMesh = null;
+        }
+        this.three.portalCanvas = null;
+        this.three.portalTexture = null;
+        this.three.portalState = null;
+        this.three.portal3DParticleState = null;
+    },
+
+    spawnPortalSprite: function() {
+        this.disposePortalSprite();
+        if (!this.three.scene || !this.nextLevelPortal.active) return;
+        const gx = this.nextLevelPortal.gridX;
+        const gy = this.nextLevelPortal.gridY;
+        const x = (gx + 0.5) * this.unitSize;
+        const z = (gy + 0.5) * this.unitSize;
+
+        this.three.portalCanvas = document.createElement('canvas');
+        this.three.portalCanvas.width = 256;
+        this.three.portalCanvas.height = 256;
+        this.three.portalTexture = new THREE.CanvasTexture(this.three.portalCanvas);
+        this.three.portalTexture.magFilter = THREE.NearestFilter;
+        this.three.portalTexture.minFilter = THREE.NearestFilter;
+        this.three.portalState = createMap004MiniPortalState();
+        this.three.portal3DParticleState = createMap004Portal3DParticleState();
+
+        const portalSize = MAP004_PORTAL_SPRITE_SCALE;
+        const portalGeo = new THREE.PlaneGeometry(portalSize, portalSize);
+        const portalMat = new THREE.MeshBasicMaterial({
+            map: this.three.portalTexture,
+            transparent: true,
+            depthTest: true,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        this.three.portalMesh = new THREE.Mesh(portalGeo, portalMat);
+        this.three.portalMesh.rotation.x = -Math.PI / 2;
+        this.three.portalMesh.position.set(x, 0.04, z);
+        this.three.portalMesh.renderOrder = 10;
+        this.three.scene.add(this.three.portalMesh);
+
+        const particleGeo = new THREE.BufferGeometry();
+        const positions = new Float32Array(45 * 3);
+        particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const particleMat = new THREE.PointsMaterial({
+            color: 0xaaddff,
+            size: 0.22,
+            transparent: true,
+            opacity: 0.9,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            sizeAttenuation: true,
+        });
+        this.three.portalParticles = new THREE.Points(particleGeo, particleMat);
+        this.three.portalParticles.renderOrder = 11;
+        this.three.portalParticles.userData.portalOrigin = { x, z, radius: portalSize * 0.42 };
+        this.three.scene.add(this.three.portalParticles);
+    },
+
+    updateMiniPortalSprite: function(timestamp) {
+        if (!this.three.portalMesh || !this.three.portalCanvas || !this.nextLevelPortal.active) return;
+        const ctx = this.three.portalCanvas.getContext('2d');
+        const pw = this.three.portalCanvas.width;
+        const ph = this.three.portalCanvas.height;
+        ctx.clearRect(0, 0, pw, ph);
+        drawMap004MiniPortal(ctx, pw, ph, timestamp, this.three.portalState);
+        this.three.portalTexture.needsUpdate = true;
+
+        if (this.three.portalParticles && this.three.portal3DParticleState) {
+            const origin = this.three.portalParticles.userData.portalOrigin;
+            updateMap004Portal3DParticles(
+                this.three.portal3DParticleState,
+                origin.x,
+                origin.z,
+                origin.radius,
+                timestamp
+            );
+            syncMap004Portal3DPoints(this.three.portalParticles, this.three.portal3DParticleState);
+        }
+    },
+
+    disposeFloorNpcs: function() {
+        if (!this.three.floorNpcSprites) this.three.floorNpcSprites = [];
+        for (const npc of this.three.floorNpcSprites) {
+            if (npc.sprite) {
+                this.three.scene?.remove(npc.sprite);
+                npc.sprite.material?.map?.dispose();
+                npc.sprite.material?.dispose();
+            }
+            if (npc.billboard) {
+                this.three.scene?.remove(npc.billboard);
+                npc.billboard.material?.map?.dispose();
+                npc.billboard.material?.dispose();
+            }
+        }
+        this.three.floorNpcSprites = [];
+    },
+
+    spawnFloorNpcs: function() {
+        this.disposeFloorNpcs();
+        if (!this.three.scene || this.currentLevel !== 5 || this.floor5BossCleared) return;
+        const cfg = this.floor5Guard;
+        const bodyCanvas = document.createElement('canvas');
+        bodyCanvas.width = 128;
+        bodyCanvas.height = 128;
+        const bodyTexture = new THREE.CanvasTexture(bodyCanvas);
+        bodyTexture.magFilter = THREE.NearestFilter;
+        bodyTexture.minFilter = THREE.NearestFilter;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: bodyTexture,
+            transparent: true,
+            depthTest: true,
+            depthWrite: false,
+            alphaTest: 0.12,
+        }));
+        const scale = 1.8 * (cfg.spriteScale ?? 1);
+        sprite.scale.set(scale, scale, 1);
+        if (sprite.center) sprite.center.set(0.5, 0);
+        const x = (cfg.gridX + 0.5) * this.unitSize;
+        const z = (cfg.gridY + 0.5) * this.unitSize;
+        sprite.position.set(x, 0.01, z);
+        sprite.renderOrder = 50;
+        sprite.userData.npcData = { action: cfg.action };
+
+        const nameCanvas = document.createElement('canvas');
+        nameCanvas.width = 256;
+        nameCanvas.height = 64;
+        paintMap004NameLabel(nameCanvas.getContext('2d'), 256, 64, cfg.label, '#bf5fff');
+        const nameTexture = new THREE.CanvasTexture(nameCanvas);
+        const billboard = new THREE.Sprite(createMap004LabelMaterial(nameTexture));
+        billboard.scale.set(3.2, 0.8, 1);
+        billboard.position.set(x, scale * 0.42 + 0.25, z);
+        billboard.renderOrder = 51;
+        billboard.userData.npcData = { action: cfg.action };
+
+        this.three.scene.add(sprite);
+        this.three.scene.add(billboard);
+        this.three.floorNpcSprites.push({
+            cfg,
+            sprite,
+            billboard,
+            bodyCanvas,
+            bodyTexture,
+        });
+    },
+
+    updateFloorNpcSprites: function() {
+        if (!this.three.floorNpcSprites?.length) return;
+        for (const npc of this.three.floorNpcSprites) {
+            const ctx = npc.bodyCanvas.getContext('2d');
+            ctx.clearRect(0, 0, 128, 128);
+            ctx.save();
+            ctx.translate(64, 124);
+            const drawScale = 0.72 + (npc.cfg.spriteScale ?? 1) * 0.08;
+            map004PetRenderer.draw(ctx, npc.cfg.petId, 'IDLE', drawScale, false);
+            ctx.restore();
+            npc.bodyTexture.needsUpdate = true;
+        }
+    },
+
     getPartySlotGrid: function(leaderGx, leaderGy, slotIndex, face, view) {
         let x = leaderGx;
         let y = leaderGy;
@@ -944,7 +1441,10 @@ export const map004Config = {
         this.three.partyTrain.frontId = party.leader;
         this.three.partyTrain.lastFrontGrid = [leader.gridX, leader.gridY];
         if (typeof window.executeMapTransition === 'function') {
-            window.executeMapTransition(leader.currentMapId, slot.x, slot.y);
+            const opts = leader.currentMapId === 'map004'
+                ? { map004Level: leader.map004Level ?? 1 }
+                : {};
+            window.executeMapTransition(leader.currentMapId, slot.x, slot.y, opts);
         }
     },
 
@@ -1267,7 +1767,12 @@ export const map004Config = {
 
         const leader = allPlayers[party.leader] || (party.leader === myId ? window.player : null);
         const leaderMapId = leader?.currentMapId;
+        const leaderLevel = leader?.currentMapId === 'map004' ? (leader.map004Level ?? 1) : null;
         if (leaderMapId && window.player?.currentMapId && leaderMapId !== window.player.currentMapId) {
+            this.syncPartyMapWithLeader(party, leader);
+            return;
+        }
+        if (leaderLevel != null && leaderLevel !== this.currentLevel) {
             this.syncPartyMapWithLeader(party, leader);
             return;
         }
@@ -1359,6 +1864,8 @@ export const map004Config = {
 
     update3DPlayerMovementTick: function() {
         if (!window.player || window.isBattling || window.isInTrade) return;
+
+        this.updateVisibleChunks(this.three.px, this.three.py);
 
         if (this.three.isMovingState) {
             this.advance3DMove();
@@ -1475,52 +1982,235 @@ export const map004Config = {
         this.three.bodyTexture.needsUpdate = true;
     },
 
-    build3DBlocks: function() {
-        this.three.wallGroup.clear();
-        this.three.floorGroup.clear();
-        if (this.three.portalMesh) this.three.scene.remove(this.three.portalMesh);
-
-        let mats = this.createWallMaterials3D();
-        const wallGeo = new THREE.BoxGeometry(this.unitSize, this.wallHeight, this.unitSize);
-        const floorGeo = new THREE.PlaneGeometry(this.unitSize, this.unitSize);
-
-        for (let r = 0; r < this.height; r++) {
-            for (let c = 0; c < this.width; c++) {
-                let x = (c + 0.5) * this.unitSize, z = (r + 0.5) * this.unitSize;
-                if (this.collisionMapData[r]?.[c] === 1) {
-                    const b = new THREE.Mesh(wallGeo, mats[this.wallSeedData[r][c] % 5]);
-                    b.position.set(x, this.wallHeight / 2, z);
-                    this.three.wallGroup.add(b);
-                } else {
-                    const t = new THREE.Mesh(floorGeo, this.generateSingleRandomFloorMaterial());
-                    t.rotation.x = -Math.PI / 2;
-                    t.position.set(x, 0, z);
-                    this.three.floorGroup.add(t);
-                    if (c === this.nextLevelPortal.gridX && r === this.nextLevelPortal.gridY) {
-                        this.three.portalMesh = new THREE.Mesh(new THREE.RingGeometry(0, 0.6, 32), new THREE.MeshBasicMaterial({ color: 0x00eeff, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
-                        this.three.portalMesh.rotation.x = -Math.PI / 2;
-                        this.three.portalMesh.position.set(x, 0.02, z);
-                        this.three.scene.add(this.three.portalMesh);
-                    }
-                }
+    initFloorMatPool: function() {
+        if (this.floorMatPool?.length) {
+            for (const m of this.floorMatPool) {
+                m.map?.dispose();
+                m.dispose();
             }
+        }
+        this.floorMatPool = [];
+        for (let i = 0; i < MAP004_FLOOR_MAT_POOL_SIZE; i++) {
+            this.floorMatPool.push(this.generateSingleRandomFloorMaterial());
         }
     },
 
-    checkPortalTrigger: function(x, y) {
-        if (x === this.nextLevelPortal.gridX && y === this.nextLevelPortal.gridY) {
-            if (this.currentLevel < 4) {
-                this.generateLayer(this.currentLevel + 1);
-                this.three.px = this.three.startX = this.three.targetGridX = this.three.lastSentGridX = this.origin_point.gridX;
-                this.three.py = this.three.startY = this.three.targetGridY = this.three.lastSentGridY = this.origin_point.gridY;
-                this.three.visualX = this.origin_point.gridX + 0.5;
-                this.three.visualY = this.origin_point.gridY + 0.5;
-                if (typeof window.sendPlayerState === 'function') window.sendPlayerState(window.player);
-                alert(`成功進入【${this.currentTheme.name}】第 ${this.currentLevel} 層！`);
-            } else {
-                alert("🎉 恭喜征服迷宮！返去安全村莊！");
-                if (typeof window.executeMapTransition === 'function') window.executeMapTransition('map003', 48, 26);
+    getFloorMat: function(r, c) {
+        return this.floorMatPool[(r * this.width + c) % this.floorMatPool.length];
+    },
+
+    ensureSharedChunkGeometries: function() {
+        if (!this.sharedWallGeo) {
+            this.sharedWallGeo = new THREE.BoxGeometry(this.unitSize, this.wallHeight, this.unitSize);
+        }
+        if (!this.sharedFloorGeo) {
+            this.sharedFloorGeo = new THREE.PlaneGeometry(this.unitSize, this.unitSize);
+        }
+    },
+
+    getChunkCoords: function(c, r) {
+        return {
+            cx: Math.floor(c / MAP004_CHUNK_SIZE),
+            cy: Math.floor(r / MAP004_CHUNK_SIZE)
+        };
+    },
+
+    getMaxChunkIndex: function() {
+        return {
+            maxCx: Math.ceil(this.width / MAP004_CHUNK_SIZE) - 1,
+            maxCy: Math.ceil(this.height / MAP004_CHUNK_SIZE) - 1
+        };
+    },
+
+    chunkKey: function(cx, cy) {
+        return `${cx},${cy}`;
+    },
+
+    disposeChunkMaterials: function() {
+        if (this.wallMats) {
+            for (const mats of Object.values(this.wallMats)) {
+                for (const m of mats) {
+                    m.map?.dispose();
+                    m.dispose();
+                }
             }
+            this.wallMats = null;
+        }
+        if (this.floorMatPool?.length) {
+            for (const m of this.floorMatPool) {
+                m.map?.dispose();
+                m.dispose();
+            }
+            this.floorMatPool = [];
+        }
+    },
+
+    unloadChunk: function(cx, cy) {
+        const key = this.chunkKey(cx, cy);
+        const groups = this.chunkGroups.get(key);
+        if (!groups) return;
+
+        const disposeGroup = (group) => {
+            while (group.children.length > 0) {
+                const child = group.children[0];
+                group.remove(child);
+                if (child.material && !Array.isArray(child.material)) {
+                    // materials are shared/pooled — do not dispose
+                }
+            }
+        };
+        disposeGroup(groups.wallGroup);
+        disposeGroup(groups.floorGroup);
+        this.three.wallGroup.remove(groups.wallGroup);
+        this.three.floorGroup.remove(groups.floorGroup);
+        this.chunkGroups.delete(key);
+        this.loadedChunks.delete(key);
+    },
+
+    disposeAllChunks: function() {
+        for (const key of [...this.loadedChunks]) {
+            const [cx, cy] = key.split(',').map(Number);
+            this.unloadChunk(cx, cy);
+        }
+        this.chunkLoadQueue = [];
+        this.chunkLoadScheduled = false;
+        if (this.sharedWallGeo) {
+            this.sharedWallGeo.dispose();
+            this.sharedWallGeo = null;
+        }
+        if (this.sharedFloorGeo) {
+            this.sharedFloorGeo.dispose();
+            this.sharedFloorGeo = null;
+        }
+    },
+
+    buildChunk: function(cx, cy) {
+        const key = this.chunkKey(cx, cy);
+        if (this.loadedChunks.has(key)) return;
+
+        this.ensureSharedChunkGeometries();
+        if (!this.wallMats) this.wallMats = this.createWallMaterials3D();
+        if (!this.floorMatPool.length) this.initFloorMatPool();
+
+        const wallChunkGroup = new THREE.Group();
+        const floorChunkGroup = new THREE.Group();
+        const startC = cx * MAP004_CHUNK_SIZE;
+        const startR = cy * MAP004_CHUNK_SIZE;
+        const endC = Math.min(startC + MAP004_CHUNK_SIZE, this.width);
+        const endR = Math.min(startR + MAP004_CHUNK_SIZE, this.height);
+
+        for (let r = startR; r < endR; r++) {
+            for (let c = startC; c < endC; c++) {
+                const x = (c + 0.5) * this.unitSize;
+                const z = (r + 0.5) * this.unitSize;
+                if (this.collisionMapData[r]?.[c] === 1) {
+                    const b = new THREE.Mesh(this.sharedWallGeo, this.wallMats[this.wallSeedData[r][c] % 5]);
+                    b.position.set(x, this.wallHeight / 2, z);
+                    wallChunkGroup.add(b);
+                } else {
+                    const t = new THREE.Mesh(this.sharedFloorGeo, this.getFloorMat(r, c));
+                    t.rotation.x = -Math.PI / 2;
+                    t.position.set(x, 0, z);
+                    floorChunkGroup.add(t);
+                }
+            }
+        }
+
+        this.three.wallGroup.add(wallChunkGroup);
+        this.three.floorGroup.add(floorChunkGroup);
+        this.chunkGroups.set(key, { wallGroup: wallChunkGroup, floorGroup: floorChunkGroup });
+        this.loadedChunks.add(key);
+    },
+
+    scheduleChunkLoads: function() {
+        if (this.chunkLoadScheduled) return;
+        this.chunkLoadScheduled = true;
+        const self = this;
+        requestAnimationFrame(function processFrame() {
+            if (window.currentMapConfig?.mapId !== 'map004') {
+                self.chunkLoadScheduled = false;
+                return;
+            }
+            let built = 0;
+            while (built < MAP004_CHUNKS_PER_FRAME && self.chunkLoadQueue.length > 0) {
+                const next = self.chunkLoadQueue.shift();
+                self.buildChunk(next.cx, next.cy);
+                built++;
+            }
+            if (self.chunkLoadQueue.length > 0) {
+                requestAnimationFrame(processFrame);
+            } else {
+                self.chunkLoadScheduled = false;
+            }
+        });
+    },
+
+    updateVisibleChunks: function(px, py) {
+        if (!this.three.scene) return;
+        const centerCx = Math.floor(px / MAP004_CHUNK_SIZE);
+        const centerCy = Math.floor(py / MAP004_CHUNK_SIZE);
+        const { maxCx, maxCy } = this.getMaxChunkIndex();
+
+        for (const key of [...this.loadedChunks]) {
+            const [cx, cy] = key.split(',').map(Number);
+            const dist = Math.max(Math.abs(cx - centerCx), Math.abs(cy - centerCy));
+            if (dist > MAP004_UNLOAD_RADIUS) {
+                this.unloadChunk(cx, cy);
+            }
+        }
+
+        const needed = [];
+        for (let dy = -MAP004_LOAD_RADIUS; dy <= MAP004_LOAD_RADIUS; dy++) {
+            for (let dx = -MAP004_LOAD_RADIUS; dx <= MAP004_LOAD_RADIUS; dx++) {
+                const cx = centerCx + dx;
+                const cy = centerCy + dy;
+                if (cx < 0 || cy < 0 || cx > maxCx || cy > maxCy) continue;
+                const key = this.chunkKey(cx, cy);
+                if (!this.loadedChunks.has(key)) {
+                    needed.push({ cx, cy, dist: Math.max(Math.abs(dx), Math.abs(dy)) });
+                }
+            }
+        }
+        needed.sort((a, b) => a.dist - b.dist);
+
+        const queueKeys = new Set(this.chunkLoadQueue.map(n => this.chunkKey(n.cx, n.cy)));
+        const immediate = [];
+        const deferred = [];
+        for (const item of needed) {
+            const key = this.chunkKey(item.cx, item.cy);
+            if (queueKeys.has(key)) continue;
+            if (item.dist === 0) immediate.push(item);
+            else deferred.push(item);
+        }
+
+        for (const item of immediate) {
+            this.buildChunk(item.cx, item.cy);
+        }
+        if (deferred.length > 0) {
+            this.chunkLoadQueue.push(...deferred);
+            this.scheduleChunkLoads();
+        }
+    },
+
+    build3DBlocks: function() {
+        this.disposeAllChunks();
+        this.disposeChunkMaterials();
+        this.initFloorMatPool();
+        this.wallMats = this.createWallMaterials3D();
+        this.ensureSharedChunkGeometries();
+        const px = this.three.px ?? this.origin_point.gridX;
+        const py = this.three.py ?? this.origin_point.gridY;
+        this.updateVisibleChunks(px, py);
+    },
+
+    checkPortalTrigger: function(x, y) {
+        if (this.currentLevel === 5 || !this.nextLevelPortal.active) return;
+        if (x !== this.nextLevelPortal.gridX || y !== this.nextLevelPortal.gridY) return;
+        if (this.currentLevel < 9) {
+            this.ascendToFloor(this.currentLevel + 1);
+        } else {
+            alert("🎉 恭喜征服迷宮！返去安全村莊！");
+            if (typeof window.executeMapTransition === 'function') window.executeMapTransition('map003', 48, 26);
         }
     },
 

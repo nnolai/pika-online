@@ -554,16 +554,20 @@ function openLearnConfirm(index) {
     pendingForget = null;
 }
 
+function findForgetEntry(skillKey) {
+    return forgetCatalog.find((e) => e.skillKey === skillKey) || null;
+}
+
 function openForgetConfirm(index) {
     const entry = forgetCatalog[index];
-    if (!entry) return;
+    if (!entry?.skillKey) return;
     pendingLearn = null;
-    pendingForget = { catalogIndex: index, step: 1 };
+    pendingForget = { skillKey: entry.skillKey, step: 1 };
 }
 
 function drawForgetConfirmDialog() {
     if (!pendingForget) return;
-    const entry = forgetCatalog[pendingForget.catalogIndex];
+    const entry = findForgetEntry(pendingForget.skillKey);
     if (!entry) return;
 
     ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -729,7 +733,7 @@ async function loadForgetCatalog() {
         const res = await fetch(`${API_BASE}/get-skills/${charId}`);
         const data = await res.json();
         if (data.success) {
-            forgetCatalog = (data.skills || []).map(s => ({
+            forgetCatalog = (data.skills || []).map((s) => ({
                 skillKey: s.skillKey,
                 name: s.name,
                 category: s.category,
@@ -753,9 +757,8 @@ async function refreshPlayerSkills() {
     } catch (e) {}
 }
 
-async function executeForgetSkill(index) {
-    const entry = forgetCatalog[index];
-    if (!entry) return;
+async function executeForgetSkill(skillKey) {
+    if (!skillKey) return;
     const charId = getPlayerCharId();
     if (!charId) {
         showToast('❌ 未登入角色');
@@ -765,7 +768,7 @@ async function executeForgetSkill(index) {
         const res = await fetch(`${API_BASE}/forget-skill`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ charId, skillKey: entry.skillKey }),
+            body: JSON.stringify({ charId, skillKey }),
         });
         const data = await res.json();
         if (!data.success) {
@@ -1427,6 +1430,21 @@ function onPointerMove(clientX, clientY) {
     updateHover(px, py);
 }
 
+function tryOpenSkillRowTap(px, py) {
+    if (currentView !== VIEW.SKILL && currentView !== VIEW.FORGET) return false;
+    if (pendingLearn || pendingForget) return false;
+    const idx = hitTestSkill(px, py);
+    if (idx < 0) return false;
+    const catalog = getActiveSkillCatalog();
+    const entry = catalog[idx];
+    if (!entry) return false;
+    const isForget = currentView === VIEW.FORGET;
+    if (!isForget && entry.learned) return false;
+    if (isForget) openForgetConfirm(idx);
+    else openLearnConfirm(idx);
+    return true;
+}
+
 function onPointerDown(clientX, clientY) {
     if (!visible) return;
     if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -1487,9 +1505,9 @@ function onPointerDown(clientX, clientY) {
             if (pendingForget.step === 1) {
                 pendingForget.step = 2;
             } else {
-                const idx = pendingForget.catalogIndex;
+                const skillKey = pendingForget.skillKey;
                 pendingForget = null;
-                executeForgetSkill(idx);
+                executeForgetSkill(skillKey);
             }
             return;
         }
@@ -1624,7 +1642,9 @@ export function initMagicShop() {
     canvas.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        const { px, py } = canvasPoint(e.clientX, e.clientY);
         if (canSkillScroll()) {
+            if (tryOpenSkillRowTap(px, py)) return;
             skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false };
             onPointerMove(e.clientX, e.clientY);
             return;

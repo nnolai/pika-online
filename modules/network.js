@@ -60,6 +60,17 @@ function updateOnlineCountUI(count) {
 
 // --- Socket.io Core Functionality ---
 
+export function disconnectFromServer() {
+    if (socket) {
+        socket.disconnect();
+        socket = null;
+    }
+    myId = null;
+    window.myId = null;
+    allPlayers = {};
+    updateOnlineCountUI(0);
+}
+
 export function connectToServer() {
     if (socket && socket.connected) {
         console.log("[Socket.io] Already connected.");
@@ -325,11 +336,15 @@ function remoteActivityScore(p) {
 /** 每個 char_id 只返回一個遠端玩家（揀最近活動嗰個 socket，避免重影同凍結） */
 export function getRemotePlayersForRender(mapId) {
     const buckets = new Map();
+    const localLevel = mapId === 'map004'
+        ? (window.currentMapConfig?.currentLevel ?? 1)
+        : null;
 
     for (const id in allPlayers) {
         if (id === myId) continue;
         const p = allPlayers[id];
         if (!p || p.currentMapId !== mapId) continue;
+        if (localLevel != null && (p.map004Level ?? 1) !== localLevel) continue;
         if (p.char_id && player.char_id && p.char_id === player.char_id) continue;
 
         const key = p.char_id != null ? String(p.char_id) : id;
@@ -472,6 +487,10 @@ function injectCurrentState(state) {
         state.currentMapId = window.currentMapConfig.mapId;
     } else if (player.currentMapId) { // Fallback if map config not ready
         state.currentMapId = player.currentMapId;
+    }
+
+    if (window.currentMapConfig?.mapId === 'map004') {
+        state.map004Level = window.currentMapConfig.currentLevel ?? 1;
     }
 
     if (state.active_pet === undefined && player && player.active_pet) {

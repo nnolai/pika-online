@@ -48,7 +48,7 @@ const CONFIRM_DIALOG = { x: 36, y: 58, w: 248, h: 152, r: 10 };
 
 const mainOptions = [
     { icon: '⚔️', label: '討伐任務', action: 'quest', disabled: true },
-    { icon: '📖', label: '學習技能', action: 'learn', disabled: true },
+    { icon: '📖', label: '學習技能', action: 'learn' },
     { icon: '🗑️', label: '忘記技能', action: 'forget' },
 ];
 
@@ -81,6 +81,15 @@ let toastMsg = '';
 let toastTimer = 0;
 
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+function getPlayerCharId() {
+    if (player.char_id) return player.char_id;
+    try {
+        return JSON.parse(localStorage.getItem('game_user_data') || '{}').char_id || null;
+    } catch {
+        return null;
+    }
+}
 
 function playCoinSound() {
     try {
@@ -408,9 +417,13 @@ function drawLearnConfirmDialog() {
     ctx.textAlign = 'left';
 }
 
+function findForgetEntry(skillKey) {
+    return forgetCatalog.find((e) => e.skillKey === skillKey) || null;
+}
+
 function drawForgetConfirmDialog() {
     if (!pendingForget) return;
-    const entry = forgetCatalog[pendingForget.catalogIndex];
+    const entry = findForgetEntry(pendingForget.skillKey);
     if (!entry) return;
 
     ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -519,7 +532,7 @@ function renderFrame() {
 }
 
 async function loadShopGold() {
-    const charId = player.char_id;
+    const charId = getPlayerCharId();
     if (!charId) return;
     try {
         const res = await fetch(`${API_BASE}/get-ability/${charId}`);
@@ -534,10 +547,10 @@ async function loadShopGold() {
 
 async function loadLearnCatalog() {
     learnCatalog = [];
-    const charId = player.char_id;
+    const charId = getPlayerCharId();
     if (!charId) return;
     try {
-        const res = await fetch(`${API_BASE}/shop-skills/${charId}`);
+        const res = await fetch(`${API_BASE}/shop-skills/${charId}?shop=adventure`);
         const data = await res.json();
         if (data.success) {
             shopGold = data.gold ?? shopGold;
@@ -550,7 +563,7 @@ async function loadLearnCatalog() {
 
 async function loadForgetCatalog() {
     forgetCatalog = [];
-    const charId = player.char_id;
+    const charId = getPlayerCharId();
     if (!charId) return;
     try {
         const res = await fetch(`${API_BASE}/get-skills/${charId}`);
@@ -570,7 +583,7 @@ async function loadForgetCatalog() {
 }
 
 async function refreshPlayerSkills() {
-    const charId = player.char_id;
+    const charId = getPlayerCharId();
     if (!charId) return;
     try {
         const res = await fetch(`${API_BASE}/get-skills/${charId}`);
@@ -586,7 +599,7 @@ async function loadShopData() {
 async function executeLearnSkill(index) {
     const entry = learnCatalog[index];
     if (!entry || entry.learned) return;
-    const charId = player.char_id;
+    const charId = getPlayerCharId();
     if (!charId) {
         showToast('❌ 未登入角色');
         return;
@@ -600,7 +613,7 @@ async function executeLearnSkill(index) {
         const res = await fetch(`${API_BASE}/learn-skill`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ charId, skillKey: entry.skillKey }),
+            body: JSON.stringify({ charId, skillKey: entry.skillKey, shopType: 'adventure' }),
         });
         const data = await res.json();
         if (!data.success) {
@@ -620,10 +633,9 @@ async function executeLearnSkill(index) {
     }
 }
 
-async function executeForgetSkill(index) {
-    const entry = forgetCatalog[index];
-    if (!entry) return;
-    const charId = player.char_id;
+async function executeForgetSkill(skillKey) {
+    if (!skillKey) return;
+    const charId = getPlayerCharId();
     if (!charId) {
         showToast('❌ 未登入角色');
         return;
@@ -632,7 +644,7 @@ async function executeForgetSkill(index) {
         const res = await fetch(`${API_BASE}/forget-skill`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ charId, skillKey: entry.skillKey }),
+            body: JSON.stringify({ charId, skillKey }),
         });
         const data = await res.json();
         if (!data.success) {
@@ -741,9 +753,25 @@ function openLearnConfirm(index) {
 
 function openForgetConfirm(index) {
     const entry = forgetCatalog[index];
-    if (!entry) return;
+    if (!entry?.skillKey) return;
     pendingLearn = null;
-    pendingForget = { catalogIndex: index, step: 1 };
+    pendingForget = { skillKey: entry.skillKey, step: 1 };
+}
+
+function tryOpenSkillRowTap(px, py) {
+    if (currentView !== VIEW.LEARN && currentView !== VIEW.FORGET) return false;
+    if (pendingLearn || pendingForget) return false;
+    const idx = hitTestSkill(px, py);
+    if (idx < 0) return false;
+    const catalog = getActiveCatalog();
+    const entry = catalog[idx];
+    if (!entry) return false;
+    const isForget = currentView === VIEW.FORGET;
+    if (!isForget && entry.learned) return false;
+    onPointerMove(px, py);
+    if (isForget) openForgetConfirm(idx);
+    else openLearnConfirm(idx);
+    return true;
 }
 
 function canvasPoint(clientX, clientY) {
@@ -799,9 +827,9 @@ function onPointerDown(clientX, clientY) {
             if (pendingForget.step === 1) {
                 pendingForget.step = 2;
             } else {
-                const idx = pendingForget.catalogIndex;
+                const skillKey = pendingForget.skillKey;
                 pendingForget = null;
-                executeForgetSkill(idx);
+                executeForgetSkill(skillKey);
             }
             return;
         }
@@ -842,6 +870,7 @@ function onPointerDown(clientX, clientY) {
     if (currentView === VIEW.FORGET) {
         const idx = hitTestSkill(px, py);
         if (idx >= 0) openForgetConfirm(idx);
+        return;
     }
 }
 
@@ -887,7 +916,9 @@ export function initAdventureShop() {
     canvas.addEventListener('touchstart', (e) => {
         e.preventDefault();
         const t = e.touches[0];
+        const { px, py } = canvasPoint(t.clientX, t.clientY);
         if ((currentView === VIEW.LEARN || currentView === VIEW.FORGET) && !pendingLearn && !pendingForget) {
+            if (tryOpenSkillRowTap(px, py)) return;
             skillTouchScroll = { active: true, startY: t.clientY, startOffset: skillScrollOffset, moved: false };
             onPointerMove(t.clientX, t.clientY);
             return;

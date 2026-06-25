@@ -1,6 +1,7 @@
 // battle/BattleEngine.js — 戰鬥公式、站位規則、傷害計算（client + server 共用）
 
 export const KILL_EXP_PER_MONSTER = 5;
+export const KILL_EXP_LEVEL_MULT = 1.2;
 export const FLEE_SUCCESS_RATE = 0.80;
 export const PARTY_HERO_SLOTS = [3, 4, 2, 5, 1];
 export const SLOT_RED_START = 21;
@@ -19,6 +20,36 @@ export function resolveQuantity(quantity) {
         return Math.floor(Math.random() * (max - min + 1)) + min;
     }
     return quantity || 1;
+}
+
+/** 依 encounter tier 加權抽取怪物（支援 featuredMonster + featuredRate） */
+export function pickEncounterMonster(tierInfo, rng = Math.random) {
+    const list = Array.isArray(tierInfo?.monsters)
+        ? tierInfo.monsters
+        : [tierInfo?.monsters || 'monster_001'];
+    if (!list.length) return 'monster_001';
+
+    if (tierInfo?.monsterWeights && typeof tierInfo.monsterWeights === 'object') {
+        const entries = list.map((key) => [key, tierInfo.monsterWeights[key] ?? 1]);
+        const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+        let roll = rng() * total;
+        for (const [key, weight] of entries) {
+            roll -= weight;
+            if (roll < 0) return key;
+        }
+        return entries[entries.length - 1][0];
+    }
+
+    const featured = tierInfo?.featuredMonster;
+    const featuredRate = tierInfo?.featuredRate ?? 0;
+    if (featured && featuredRate > 0 && list.includes(featured)) {
+        if (rng() < featuredRate) return featured;
+        const pool = list.filter((m) => m !== featured);
+        if (pool.length) return pool[Math.floor(rng() * pool.length)];
+        return featured;
+    }
+
+    return list[Math.floor(rng() * list.length)];
 }
 
 export function mulberry32(seed) {
@@ -109,8 +140,47 @@ export function calcPhysicalEvadeRate(attackerAgi, defenderAgi) {
 /** 物理普攻命中判定；魔法 isMagic=true、守方 isDefending 防禦中 → 100% 必中 */
 export function rollPhysicalHit(attacker, defender, rng = Math.random, isMagic = false) {
     if (isMagic || defender.isDefending) return true;
-    const rate = calcPhysicalHitRate(attacker.agi || 0, defender.agi || 0);
+    const rate = Math.min(95, calcPhysicalHitRate(attacker.agi || 0, defender.agi || 0) + (attacker.hitBonus || 0));
     return rng() * 100 < rate;
+}
+
+export const BASE_CRIT_RATE = 5;
+export const BASE_COUNTER_RATE = 5;
+export const CRIT_ATK_MULT = 1.5;
+export const MAX_COUNTER_CHAIN = 12;
+
+export function getCritRate(unit) {
+    return BASE_CRIT_RATE + (unit?.critBonus || 0);
+}
+
+export function getCounterRate(unit) {
+    return BASE_COUNTER_RATE + (unit?.ctrBonus || 0);
+}
+
+export function rollCrit(attacker, rng = Math.random) {
+    return rng() * 100 < getCritRate(attacker);
+}
+
+export function rollCounter(defender, rng = Math.random) {
+    return rng() * 100 < getCounterRate(defender);
+}
+
+export function getUnitHp(unit) {
+    if (!unit) return 0;
+    return unit.hp ?? unit.curHp ?? 0;
+}
+
+export function setUnitHp(unit, hp) {
+    const clamped = Math.max(0, Math.floor(hp));
+    if (unit.hp !== undefined) unit.hp = clamped;
+    if (unit.curHp !== undefined) unit.curHp = clamped;
+    unit.alive = clamped > 0;
+}
+
+export function applyDamageToUnit(unit, dmg) {
+    const wasAlive = !!unit?.alive && getUnitHp(unit) > 0;
+    setUnitHp(unit, getUnitHp(unit) - dmg);
+    return wasAlive;
 }
 
 export function computeDamage(attacker, target, isDefending, rng = Math.random) {
@@ -122,6 +192,109 @@ export function computeDamage(attacker, target, isDefending, rng = Math.random) 
     let dmg = Math.max(minDmg, Math.floor(finalDamage));
     if (isDefending) dmg = Math.max(minDmg, Math.floor(dmg * (1 - (0.50 + rng() * 0.49))));
     return dmg;
+}
+
+/** 暴擊：ATK×1.5 後再走現有減防公式 */
+export function computeDamageWithCrit(attacker, target, isDefending, rng = Math.random, forceCrit = false) {
+    const isCrit = forceCrit || rollCrit(attacker, rng);
+    const boosted = isCrit
+        ? { ...attacker, atk: Math.floor((attacker.atk || 0) * CRIT_ATK_MULT) }
+        : attacker;
+    return { dmg: computeDamage(boosted, target, isDefending, rng), isCrit };
+}
+
+export function isMeleeWalkUpAction(type, skillMeta) {
+    if (type === 'attack') return true;
+    if (!skillMeta) return false;
+    if (skillMeta.isMagic || skillMeta.skillKind === 'v2_magic') return false;
+    return skillMeta.skillKind === 'v2_combo' || skillMeta.skillKind === 'v2_power_slash';
+}
+
+export function resolveCounterChain(initialAttacker, initialDefender, rng = Math.random, options = {}) {
+    const chain = [];
+    const getUnitId = options.getUnitId || ((u) => u.unitId || u.id);
+    let counterer = initialDefender;
+    let target = initialAttacker;
+
+    if (!counterer?.alive) return chain;
+
+    for (let i = 0; i < MAX_COUNTER_CHAIN; i++) {
+        if (!counterer.alive || !target?.alive) break;
+        // 防禦中不可發動反擊
+        if (counterer.isDefending) break;
+        if (!rollCounter(counterer, rng)) break;
+
+        const missed = !rollPhysicalHit(counterer, target, rng);
+        let dmg = 0;
+        let isCrit = false;
+
+        if (!missed) {
+            const result = computeDamageWithCrit(counterer, target, target.isDefending, rng);
+            dmg = result.dmg;
+            isCrit = result.isCrit;
+            const wasAlive = applyDamageToUnit(target, dmg);
+            if (wasAlive && !target.alive && options.onKill) {
+                options.onKill(counterer, target);
+            }
+        }
+
+        chain.push({
+            attackerId: getUnitId(counterer),
+            targetId: getUnitId(target),
+            damage: dmg,
+            missed,
+            isCrit,
+            isCounter: true,
+            targetHpAfter: getUnitHp(target),
+            targetAlive: !!target.alive,
+        });
+
+        if (missed || !target.alive) break;
+
+        const nextCounterer = target;
+        const nextTarget = counterer;
+        counterer = nextCounterer;
+        target = nextTarget;
+    }
+
+    return chain;
+}
+
+/**
+ * 近戰 walk-up 單次出手：命中/暴擊/反擊鏈（主攻擊 MISS 亦可觸發反擊）
+ */
+export function applyMeleePhysicalHit(attacker, defender, rng = Math.random, options = {}) {
+    const getUnitId = options.getUnitId || ((u) => u.unitId || u.id);
+    const rollHit = options.rollHit || (() => rollPhysicalHit(attacker, defender, rng));
+    const computeHitDamage = options.computeHitDamage
+        || (() => computeDamageWithCrit(attacker, defender, defender.isDefending, rng));
+
+    const missed = !rollHit();
+    let dmg = 0;
+    let isCrit = false;
+
+    if (!missed) {
+        const result = computeHitDamage();
+        dmg = result.dmg;
+        isCrit = result.isCrit;
+        const wasAlive = applyDamageToUnit(defender, dmg);
+        if (wasAlive && !defender.alive && options.onKill) {
+            options.onKill(attacker, defender);
+        }
+    }
+
+    const counterChain = defender.alive
+        ? resolveCounterChain(attacker, defender, rng, { getUnitId, onKill: options.onKill })
+        : [];
+
+    return {
+        damage: dmg,
+        missed,
+        isCrit,
+        targetHpAfter: getUnitHp(defender),
+        targetAlive: !!defender.alive,
+        counterChain,
+    };
 }
 
 export function calcMonsterBP(monsterBase, level) {
@@ -172,9 +345,41 @@ export function rollMonsterDrops(monsterKey, monsterDb, rng = Math.random) {
     return out;
 }
 
+export function calcKillExpForMonsterLevel(monsterLevel) {
+    const lv = Math.max(1, Math.floor(monsterLevel) || 1);
+    return Math.floor(KILL_EXP_PER_MONSTER * Math.pow(KILL_EXP_LEVEL_MULT, lv - 1));
+}
+
+export function sumKillExpForKills(kills, killerId, resolveLevel) {
+    if (!kills?.length || !killerId) return 0;
+    const getLevel = resolveLevel || ((k) => k.victimLevel ?? 1);
+    let total = 0;
+    for (const k of kills) {
+        const kid = k.killerId ?? k.killerUnitId;
+        if (kid !== killerId) continue;
+        total += calcKillExpForMonsterLevel(getLevel(k));
+    }
+    return total;
+}
+
+export function sumKillExpForSessionKills(session, killerUnitId) {
+    const resolveLevel = (k) => {
+        const victim = session.unitState?.find(u => u.unitId === k.victimUnitId);
+        return victim?.level ?? victim?.battleData?.level ?? k.victimLevel ?? 1;
+    };
+    return sumKillExpForKills(session.kills, killerUnitId, resolveLevel);
+}
+
+function levelUpBracketMultiplier(level) {
+    if (level <= 20) return 1.2;
+    if (level <= 40) return 1.1;
+    if (level <= 60) return 1.05;
+    return 1.02;
+}
+
 export function expThreshold(level, { isPet = false } = {}) {
     if (level <= 0) return 0;
-    const hero = Math.pow(level, 4);
+    const hero = Math.floor(Math.pow(level, 4) * levelUpBracketMultiplier(level));
     return isPet ? Math.max(1, Math.floor(hero / 2)) : hero;
 }
 
@@ -307,6 +512,66 @@ export function computeMeditateMp(level) {
     return 20 + Math.max(1, level) * 5;
 }
 
+export function computeMpMasteryBonus(level, mpPerLevel) {
+    return Math.max(0, mpPerLevel || 0) * Math.max(1, level || 1);
+}
+
+export function resolveMpMasteryPerLevel(skillKey, meta = null) {
+    if (meta?.mpPerLevel) return meta.mpPerLevel;
+    if (skillKey === 'life_magic_mastery') return MAGIC_MASTERY_MP_PER_LEVEL;
+    return 0;
+}
+
+export function isMpMasterySkill(skillKey, meta = null) {
+    if (meta?.skillKind === 'mp_mastery') return true;
+    return skillKey === 'life_magic_mastery';
+}
+
+export function computeHpMasteryBonus(level, hpPerLevel) {
+    return Math.max(0, hpPerLevel || 0) * Math.max(1, level || 1);
+}
+
+export function resolveHpMasteryPerLevel(skillKey, meta = null) {
+    if (meta?.hpPerLevel) return meta.hpPerLevel;
+    if (skillKey === 'life_stamina_mastery') return STAMINA_MASTERY_HP_PER_LEVEL;
+    return 0;
+}
+
+export function isHpMasterySkill(skillKey, meta = null) {
+    if (meta?.skillKind === 'hp_mastery') return true;
+    return skillKey === 'life_stamina_mastery';
+}
+
+export function sumHpMasteryFromSkills(skills) {
+    let sum = 0;
+    for (const sk of skills || []) {
+        const key = sk.skillKey || sk.skill_key;
+        if (!isHpMasterySkill(key, sk.meta)) continue;
+        sum += computeHpMasteryBonus(sk.level || 1, resolveHpMasteryPerLevel(key, sk.meta));
+    }
+    return sum;
+}
+
+export function sumMpMasteryFromSkills(skills) {
+    let sum = 0;
+    for (const sk of skills || []) {
+        const key = sk.skillKey || sk.skill_key;
+        if (!isMpMasterySkill(key, sk.meta)) continue;
+        sum += computeMpMasteryBonus(sk.level || 1, resolveMpMasteryPerLevel(key, sk.meta));
+    }
+    return sum;
+}
+
+export function computeMpRecoveryPercent(level) {
+    const lv = Math.max(1, level || 1);
+    return MP_RECOVERY_BASE_PCT + (lv - 1) * MP_RECOVERY_PCT_PER_LEVEL;
+}
+
+export function computeMpRecoveryAmount(maxMp, level) {
+    const pct = computeMpRecoveryPercent(level);
+    return Math.max(1, Math.floor(Math.max(1, maxMp) * pct / 100));
+}
+
 export function computeAppraiseMaxLevel(level) {
     return Math.max(1, level);
 }
@@ -316,15 +581,23 @@ export function computeV2ComboHitCount(level) {
 }
 
 export function computeV2ComboHitDamage(attacker, target, level, rng = Math.random) {
-    const base = computeDamage(attacker, target, target.isDefending, rng);
-    return Math.max(1, Math.floor(base * 0.7));
+    return computeV2ComboHitDamageWithCrit(attacker, target, level, rng).dmg;
+}
+
+export function computeV2ComboHitDamageWithCrit(attacker, target, level, rng = Math.random) {
+    const { dmg: base, isCrit } = computeDamageWithCrit(attacker, target, target.isDefending, rng);
+    return { dmg: Math.max(1, Math.floor(base * 0.7)), isCrit };
 }
 
 export function computeV2PowerSlashDamage(attacker, target, level, rng = Math.random) {
-    const base = computeDamage(attacker, target, target.isDefending, rng);
+    return computeV2PowerSlashDamageWithCrit(attacker, target, level, rng).dmg;
+}
+
+export function computeV2PowerSlashDamageWithCrit(attacker, target, level, rng = Math.random) {
+    const { dmg: base, isCrit } = computeDamageWithCrit(attacker, target, target.isDefending, rng);
     const lv = Math.max(1, level);
     const mult = 1.4 * (1 + (lv - 1) * 0.2);
-    return Math.max(1, Math.floor(base * mult));
+    return { dmg: Math.max(1, Math.floor(base * mult)), isCrit };
 }
 
 export function rollV2PowerSlashHit(attacker, defender, level, rng = Math.random) {
@@ -387,10 +660,70 @@ export function computeV2MagicDamage(level, attackElement = null, targetAttribut
     return Math.max(1, Math.floor(base * mult));
 }
 
+export const MASTERY_ATK_PER_LEVEL = 20;
+export const MAGIC_MASTERY_MP_PER_LEVEL = 150;
+export const STAMINA_MASTERY_HP_PER_LEVEL = 70;
+export const MP_RECOVERY_BASE_PCT = 10;
+export const MP_RECOVERY_PCT_PER_LEVEL = 4;
+export const MP_RECOVERY_COOLDOWN_MS = 10 * 60 * 1000;
+
+export function computeMasteryAtkBonus(level) {
+    return MASTERY_ATK_PER_LEVEL * Math.max(1, level || 1);
+}
+
+export function isWeaponMasterySkill(skillKey, meta = null) {
+    if (meta?.skillKind === 'weapon_mastery') return true;
+    return typeof skillKey === 'string' && /^life_(sword|axe|spear|bow)_mastery$/.test(skillKey);
+}
+
+/** skills: get-skills 回傳陣列，或 socket.data.skills */
+export function sumMasteryAtkFromSkills(skills) {
+    let sum = 0;
+    for (const sk of skills || []) {
+        const key = sk.skillKey || sk.skill_key;
+        if (!isWeaponMasterySkill(key, sk.meta)) continue;
+        sum += computeMasteryAtkBonus(sk.level || 1);
+    }
+    return sum;
+}
+
+export function calcHeroStatsFromBP(bp, masteryBonuses = 0) {
+    const stats = calcStatsFromBP(bp);
+    const atkBonus = typeof masteryBonuses === 'object' && masteryBonuses !== null && !Array.isArray(masteryBonuses)
+        ? (masteryBonuses.atk || 0)
+        : (typeof masteryBonuses === 'number' ? masteryBonuses : 0);
+    const mpBonus = typeof masteryBonuses === 'object' && masteryBonuses !== null && !Array.isArray(masteryBonuses)
+        ? (masteryBonuses.mp || 0) : 0;
+    const hpBonus = typeof masteryBonuses === 'object' && masteryBonuses !== null && !Array.isArray(masteryBonuses)
+        ? (masteryBonuses.hp || 0) : 0;
+    if (atkBonus > 0) stats.atk += atkBonus;
+    if (mpBonus > 0) stats.mp += mpBonus;
+    if (hpBonus > 0) stats.hp += hpBonus;
+    return stats;
+}
+
 export function buildSkillComputedStats(meta, level) {
     if (!meta) return {};
     const mpCost = computeSkillMpCost(meta.baseMp, level, meta);
     const lv = Math.max(1, level);
+    if (meta.skillKind === 'weapon_mastery') {
+        return { atkBonus: computeMasteryAtkBonus(lv) };
+    }
+    if (meta.skillKind === 'mp_mastery') {
+        const mpPerLevel = resolveMpMasteryPerLevel(meta.skillKey, meta);
+        return { mpBonus: computeMpMasteryBonus(lv, mpPerLevel), mpPerLevel };
+    }
+    if (meta.skillKind === 'hp_mastery') {
+        const hpPerLevel = resolveHpMasteryPerLevel(meta.skillKey, meta);
+        return { hpBonus: computeHpMasteryBonus(lv, hpPerLevel), hpPerLevel };
+    }
+    if (meta.skillKind === 'mp_recovery') {
+        return {
+            mpCost: 0,
+            recoveryPct: computeMpRecoveryPercent(lv),
+            cooldownMs: MP_RECOVERY_COOLDOWN_MS,
+        };
+    }
     if (meta.skillKind === 'v2_combo') {
         return {
             mpCost,
@@ -435,6 +768,20 @@ export function rollSkillHit(attacker, defender, skillMeta, level, rng = Math.ra
 export class BattleEngine {
     calcStats(bp) {
         return calcStatsFromBP(bp);
+    }
+
+    calcHeroStats(bp, skillsOrMasteryBonus) {
+        if (Array.isArray(skillsOrMasteryBonus)) {
+            return calcHeroStatsFromBP(bp, {
+                atk: sumMasteryAtkFromSkills(skillsOrMasteryBonus),
+                mp: sumMpMasteryFromSkills(skillsOrMasteryBonus),
+                hp: sumHpMasteryFromSkills(skillsOrMasteryBonus),
+            });
+        }
+        if (typeof skillsOrMasteryBonus === 'number') {
+            return calcHeroStatsFromBP(bp, skillsOrMasteryBonus);
+        }
+        return calcHeroStatsFromBP(bp, skillsOrMasteryBonus || 0);
     }
 
     calcStatsFull(bp) {

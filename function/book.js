@@ -234,9 +234,79 @@ function initBookSystem() {
         .pet-status-actions button { flex: 1; padding: 7px; border-radius: 6px; border: 1px solid rgba(0,0,0,0.2); color: white; font-weight: bold; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.15); }
         .btn-rename { background: linear-gradient(to bottom, #3498db, #2980b9); }
         .btn-release { background: linear-gradient(to bottom, #e74c3c, #c0392b); }
+        .btn-detail { background: linear-gradient(to bottom, #8e44ad, #6c3483); }
+        .btn-command { background: linear-gradient(to bottom, #16a085, #117864); }
         .pet-rename-container { display: flex; gap: 5px; margin-bottom: 10px; align-items: center; justify-content: center; }
         .pet-rename-container input { flex: 1; padding: 6px; border-radius: 4px; border: 1px solid #8a6f48; font-size: 12px; text-align: center; background: rgba(255,255,255,0.7); color: #2b1a0a; }
         .pet-rename-container button { padding: 6px 10px; border-radius: 4px; border: none; background: linear-gradient(to bottom, #4d7ec4, #2e538a); color: white; cursor: pointer; font-weight: bold; font-size: 12px; }
+        .detail-panel {
+            margin-top: 8px;
+            padding: 10px;
+            border-radius: 8px;
+            background: linear-gradient(to bottom, rgba(84, 62, 42, 0.16), rgba(65, 45, 30, 0.24));
+            border: 1px solid rgba(92, 64, 38, 0.5);
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.2);
+        }
+        .detail-hint {
+            margin-top: 8px;
+            padding: 6px 8px;
+            font-size: 10px;
+            color: #5c4731;
+            background: rgba(255,255,255,0.35);
+            border-radius: 6px;
+            border: 1px dashed rgba(138, 111, 72, 0.6);
+        }
+        .command-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 6px;
+            margin-top: 8px;
+        }
+        .command-card {
+            min-height: 48px;
+            border-radius: 7px;
+            border: 1px solid rgba(0,0,0,0.25);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.2), 0 1px 2px rgba(0,0,0,0.15);
+            padding: 4px 3px;
+            text-align: center;
+            color: #fff;
+            text-shadow: 1px 1px 1px rgba(0,0,0,0.6);
+            cursor: default;
+        }
+        .command-card.atk { background: linear-gradient(to bottom, #c0392b, #922b21); }
+        .command-card.def { background: linear-gradient(to bottom, #2e86c1, #1f618d); }
+        .command-card.standby { background: linear-gradient(to bottom, #7f8c8d, #616a6b); }
+        .command-card.force-atk { background: linear-gradient(to bottom, #1c1c1c, #7b241c); border-color: rgba(192,57,43,0.9); }
+        .command-card.force-def { background: linear-gradient(to bottom, #1c1c1c, #1f618d); border-color: rgba(46,134,193,0.9); }
+        .command-card.force-standby { background: linear-gradient(to bottom, #1c1c1c, #4d5656); border-color: rgba(127,140,141,0.9); }
+        .command-slot { font-size: 10px; font-weight: bold; opacity: 0.95; }
+        .command-name { font-size: 11px; font-weight: bold; margin-top: 2px; }
+        .command-sub { font-size: 9px; opacity: 0.9; margin-top: 1px; }
+        .command-force-tag {
+            margin-top: 2px;
+            font-size: 9px;
+            font-weight: bold;
+            color: #ffe08a;
+            letter-spacing: 1px;
+        }
+        .command-legend {
+            display: flex;
+            gap: 6px;
+            margin-top: 8px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+        .command-legend-item {
+            font-size: 10px;
+            font-weight: bold;
+            color: #fff;
+            padding: 3px 7px;
+            border-radius: 12px;
+            border: 1px solid rgba(0,0,0,0.25);
+        }
+        .legend-atk { background: #a93226; }
+        .legend-def { background: #2874a6; }
+        .legend-standby { background: #626567; }
 
         /* ❤️【戰鬥位置設定】佈局美化 */
         .pos-select-box { display: flex; justify-content: center; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
@@ -400,7 +470,11 @@ function initBookSystem() {
 
         expThreshold: function(level, isPet) {
             if (level <= 0) return 0;
-            const hero = Math.pow(level, 4);
+            let mult = 1.02;
+            if (level <= 20) mult = 1.2;
+            else if (level <= 40) mult = 1.1;
+            else if (level <= 60) mult = 1.05;
+            const hero = Math.floor(Math.pow(level, 4) * mult);
             return isPet ? Math.max(1, Math.floor(hero / 2)) : hero;
         },
 
@@ -518,18 +592,76 @@ function initBookSystem() {
             return Math.max(5, Math.min(95, Math.floor(75 + diff * 0.7)));
         },
 
+        getMasteryAtkBonus: function() {
+            let sum = 0;
+            (window.playerSkills || []).forEach(function(sk) {
+                if (sk.meta && sk.meta.skillKind === 'weapon_mastery') {
+                    sum += 20 * (sk.level || 1);
+                } else if (sk.computedStats && sk.computedStats.atkBonus) {
+                    sum += sk.computedStats.atkBonus;
+                }
+            });
+            return sum;
+        },
+
+        getMasteryMpBonus: function() {
+            let sum = 0;
+            (window.playerSkills || []).forEach(function(sk) {
+                if (sk.meta && sk.meta.skillKind === 'mp_mastery') {
+                    const perLv = sk.meta.mpPerLevel || (sk.skillKey === 'life_magic_mastery' ? 150 : 0);
+                    sum += perLv * (sk.level || 1);
+                } else if (sk.computedStats && sk.computedStats.mpBonus) {
+                    sum += sk.computedStats.mpBonus;
+                }
+            });
+            return sum;
+        },
+
+        getMasteryHpBonus: function() {
+            let sum = 0;
+            (window.playerSkills || []).forEach(function(sk) {
+                if (sk.meta && sk.meta.skillKind === 'hp_mastery') {
+                    const perLv = sk.meta.hpPerLevel || (sk.skillKey === 'life_stamina_mastery' ? 70 : 0);
+                    sum += perLv * (sk.level || 1);
+                } else if (sk.computedStats && sk.computedStats.hpBonus) {
+                    sum += sk.computedStats.hpBonus;
+                }
+            });
+            return sum;
+        },
+
+        getEquippedWeaponBonuses: function() {
+            const w = window.WeaponInstanceStats;
+            const eq = window.playerEquipment && window.playerEquipment.weapon;
+            if (!eq) return { atk: 0, agi: 0, hit: 0, crit: 0, ctr: 0 };
+            if (w && w.sumWeaponBonuses) return w.sumWeaponBonuses(eq);
+            return {
+                atk: Number(eq.stats && eq.stats.atk) || 0,
+                agi: Number(eq.stats && eq.stats.agi) || 0,
+                hit: Number(eq.stats && eq.stats.hit) || 0,
+                crit: Number(eq.stats && eq.stats.crit) || 0,
+                ctr: Number(eq.stats && eq.stats.ctr) || 0,
+            };
+        },
+
         calculateCombatStats: function(bp) {
             const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
             const f = Math.floor;
-            const maxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
-            const maxMp = f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20);
-            const atk = f(20 + v + s * 3 + t * 0.5 + a * 0.5 + m * 1.5);
+            const weapon = this.getEquippedWeaponBonuses();
+            const baseMaxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
+            const maxHp = baseMaxHp + this.getMasteryHpBonus();
+            const baseMaxMp = f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20);
+            const maxMp = baseMaxMp + this.getMasteryMpBonus();
+            const baseAtk = f(20 + v + s * 3 + t * 0.5 + a * 0.5 + m * 1.5);
+            const atk = baseAtk + this.getMasteryAtkBonus() + weapon.atk;
             const def = f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75);
-            const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75);
+            const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75) + weapon.agi;
             const minDmg = Math.max(1, f(atk * 0.1));
             const refAgi = 40;
-            const hitVsRef = this.calcPhysicalHitRate(agi, refAgi);
+            const hitVsRef = Math.min(95, this.calcPhysicalHitRate(agi, refAgi) + weapon.hit);
             const beHitVsRef = this.calcPhysicalHitRate(refAgi, agi);
+            const critRate = this.computeBookCritRate({ critBonus: weapon.crit });
+            const counterRate = this.computeBookCounterRate({ ctrBonus: weapon.ctr });
             return {
                 maxHp,
                 maxMp,
@@ -540,7 +672,36 @@ function initBookSystem() {
                 hitVsRef,
                 beHitVsRef,
                 dodgeVsRef: 100 - beHitVsRef,
+                critRate,
+                counterRate,
+                weaponBonus: weapon,
             };
+        },
+
+        computeBookCritRate: function(unitLike) {
+            const base = 5;
+            const bonus = Number(unitLike && (unitLike.critBonus ?? unitLike.crit_bonus ?? unitLike.crit ?? 0)) || 0;
+            return Math.max(0, Math.min(100, base + bonus));
+        },
+
+        computeBookCounterRate: function(unitLike) {
+            const base = 5;
+            const bonus = Number(unitLike && (unitLike.ctrBonus ?? unitLike.ctr_bonus ?? unitLike.counter ?? unitLike.ctr ?? 0)) || 0;
+            return Math.max(0, Math.min(100, base + bonus));
+        },
+
+        getCommandCardMeta: function(cmd) {
+            const raw = String(cmd || '').trim();
+            if (raw === 'attack' || raw === 'force_attack') {
+                const forced = raw === 'force_attack';
+                return { cls: forced ? 'force-atk' : 'atk', name: '攻擊', sub: forced ? '攻擊指令' : '一般攻擊', type: 'atk', forced };
+            }
+            if (raw === 'defense' || raw === 'force_defense') {
+                const forced = raw === 'force_defense';
+                return { cls: forced ? 'force-def' : 'def', name: '防禦', sub: forced ? '防禦指令' : '一般防禦', type: 'def', forced };
+            }
+            const forced = raw === 'force_standby';
+            return { cls: forced ? 'force-standby' : 'standby', name: '待機', sub: forced ? '待機指令' : '一般待機', type: 'standby', forced };
         },
 
         open: function() {
@@ -603,6 +764,7 @@ function initBookSystem() {
                 const fetches = [fetch(this.API_BASE + '/get-inventory?username=' + encodeURIComponent(username))];
                 if (charId) {
                     fetches.push(fetch(this.API_BASE + '/get-ability/' + charId));
+                    fetches.push(fetch(this.API_BASE + '/get-skills/' + charId));
                 }
 
                 const results = await Promise.all(fetches);
@@ -623,17 +785,28 @@ function initBookSystem() {
                         console.warn('[BookSystem] load gold failed', e);
                     }
                 }
+                if (results[2]) {
+                    try {
+                        const skillData = await results[2].json();
+                        if (skillData.success) window.playerSkills = skillData.skills || [];
+                    } catch (e) {
+                        console.warn('[BookSystem] load skills failed', e);
+                    }
+                }
 
                 window.playerInventory = new Array(20).fill(null);
                 window.playerEquipment = { head: null, weapon: null, body: null, feet: null, acc1: null, acc2: null, acc3: null, acc4: null };
                 
                 dbItems.forEach(function(item) {
                     const slot = parseInt(item.slot_id);
+                    const stats = window.WeaponInstanceStats
+                        ? window.WeaponInstanceStats.statsFromDbRow(item)
+                        : { atk: item.atk, def: item.def };
                     const itemData = {
                         id: item.item_id,
                         count: item.quantity,
                         instanceId: item.instance_id,
-                        stats: { atk: item.atk, def: item.def }
+                        stats: stats
                     };
                     
                     if (slot >= 0 && slot < 20) {
@@ -1008,12 +1181,41 @@ function initBookSystem() {
             return localData ? (localData.char_id || localData.id) : null;
         },
 
+        getSkillLevelByKey: function(skillKey) {
+            const sk = (window.playerSkills || []).find(function(s) { return s.skillKey === skillKey; });
+            return sk ? (sk.level || 1) : 0;
+        },
+
+        meetsSkillReq: function(dbData) {
+            if (!dbData || !dbData.skillReq) return { ok: true };
+            const req = dbData.skillReq;
+            const have = this.getSkillLevelByKey(req.skillKey);
+            if (have >= req.level) return { ok: true };
+            const meta = window.WEAPON_CLASS_META;
+            let name = req.skillKey;
+            if (meta) {
+                for (const k in meta) {
+                    if (meta[k].masteryKey === req.skillKey) { name = meta[k].masteryName; break; }
+                }
+            }
+            return { ok: false, message: '需要' + name + ' LV' + req.level + '（目前 LV' + have + '）' };
+        },
+
         formatItemStats: function(item, dbData) {
+            if (window.WeaponInstanceStats && window.WeaponInstanceStats.formatRolledStats) {
+                return window.WeaponInstanceStats.formatRolledStats(item.stats, dbData);
+            }
             const parts = [];
             const stats = item.stats || dbData.stats || {};
+            const range = dbData.statsRange || {};
             if (stats.atk) parts.push('ATK ' + stats.atk);
+            else if (range.atk) parts.push('ATK ' + range.atk[0] + '–' + range.atk[1]);
             if (stats.def) parts.push('DEF ' + stats.def);
             if (stats.matk) parts.push('MATK ' + stats.matk);
+            if (range.hit) parts.push('命中 +' + range.hit[0] + '–' + range.hit[1] + '%');
+            if (range.crit) parts.push('暴擊 +' + range.crit[0] + '–' + range.crit[1] + '%');
+            if (range.ctr) parts.push('反擊 +' + range.ctr[0] + '–' + range.ctr[1] + '%');
+            if (range.agi) parts.push('敏捷 +' + range.agi[0] + '–' + range.agi[1]);
             return parts.length ? parts.join(' · ') : '';
         },
 
@@ -1152,6 +1354,11 @@ function initBookSystem() {
                     alert('此物品不能裝備在這個位置');
                     return;
                 }
+                const skillCheck = this.meetsSkillReq(dbData);
+                if (!skillCheck.ok) {
+                    alert(skillCheck.message);
+                    return;
+                }
                 const existing = window.playerEquipment[targetEqKey];
                 if (existing) swapInstanceId = existing.instanceId;
             } else if (opts.sourceEqKey) {
@@ -1160,6 +1367,11 @@ function initBookSystem() {
                 const dbData = window.ITEM_DATABASE && window.ITEM_DATABASE[String(draggedItem.id)];
                 if (!this.canEquipToSlot(dbData, targetEqKey)) {
                     alert('此物品不能裝備在這個位置');
+                    return;
+                }
+                const skillCheck = this.meetsSkillReq(dbData);
+                if (!skillCheck.ok) {
+                    alert(skillCheck.message);
                     return;
                 }
                 const existing = window.playerEquipment[targetEqKey];
@@ -1339,8 +1551,15 @@ function initBookSystem() {
             try {
                 const localData = JSON.parse(localStorage.getItem('game_user_data'));
                 const charId = localData ? (localData.char_id || localData.id) : null;
-                const res = await fetch(this.API_BASE + '/get-ability/' + charId);
-                const data = await res.json();
+                const [abilityRes, skillRes] = await Promise.all([
+                    fetch(this.API_BASE + '/get-ability/' + charId),
+                    fetch(this.API_BASE + '/get-skills/' + charId),
+                ]);
+                const data = await abilityRes.json();
+                try {
+                    const skillData = await skillRes.json();
+                    if (skillData.success) window.playerSkills = skillData.skills || [];
+                } catch (e) { /* ignore */ }
                 if (data.success) {
                     this.currentPageData = data.ability;
                     this.renderStatusPage(tab);
@@ -1371,15 +1590,15 @@ function initBookSystem() {
                     '</div>';
                 }
             } else {
+                const wb = combat.weaponBonus || {};
+                const atkHint = wb.atk ? ' <span style="font-size:9px;color:#b15b00">(+' + wb.atk + ' 裝備)</span>' : '';
+                const agiHint = wb.agi ? ' <span style="font-size:9px;color:#b15b00">(+' + wb.agi + ' 裝備)</span>' : '';
                 contentHTML = 
-                    '<div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">' + combat.atk + '</span></div>' +
+                    '<div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">' + combat.atk + atkHint + '</span></div>' +
                     '<div class="stat-row"><span>防禦 DEF</span><span class="stat-val">' + combat.def + '</span></div>' +
-                    '<div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">' + combat.agi + '</span></div>' +
-                    '<div class="stat-row"><span>保底傷害</span><span class="stat-val">' + combat.minDmg + ' (攻×10%)</span></div>' +
-                    '<div class="stat-row"><span>攻擊命中</span><span class="stat-val">' + combat.hitVsRef + '% (vs AGI40)</span></div>' +
-                    '<div class="stat-row"><span>被物理命中</span><span class="stat-val">' + combat.beHitVsRef + '% (vs AGI40)</span></div>' +
-                    '<div class="stat-row"><span>物理閃避</span><span class="stat-val">' + combat.dodgeVsRef + '% (vs AGI40)</span></div>' +
-                    '<div class="stat-row"><span style="font-size:9px;color:#6b5344">命中=50+(攻方AGI-守方AGI)×0.35；防禦/魔法必中</span></div>';
+                    '<div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">' + combat.agi + agiHint + '</span></div>' +
+                    '<div class="menu-item" style="margin-top:8px; padding:6px; font-size:12px; background:linear-gradient(to bottom, #8e44ad, #6c3483); color:white;" onclick="BookSystem.renderCharacterDetailPage()">📊 查看詳細</div>' +
+                    '<div class="stat-row"><span style="font-size:9px;color:#6b5344">其餘命中/閃避/暴擊/反擊已移到詳細頁</span></div>';
             }
             
             const isPetActive = window.player && window.player.active_pet;
@@ -1568,6 +1787,8 @@ function initBookSystem() {
              };
 
              const combat = this.calculateCombatStats(currentBP);
+             const critRate = this.computeBookCritRate(pet);
+             const counterRate = this.computeBookCounterRate(pet);
 
              const hpPer = Math.min(100, (pet.hp / combat.maxHp) * 100);
              const mpPer = Math.min(100, (pet.mp / combat.maxMp) * 100);
@@ -1606,6 +1827,8 @@ function initBookSystem() {
                 nameSectionHTML = `<div class="menu-title">🐾 ${pet.pet_name} 狀態</div>`;
                 actionButtonsHTML = `
                     <div class="pet-status-actions">
+                         <button class="btn-command" onclick='BookSystem.renderPetCommandPage(${petDataString})'>指令</button>
+                         <button class="btn-detail" onclick='BookSystem.renderPetDetailPage(${petDataString})'>詳細</button>
                          <button class="btn-rename" onclick='BookSystem.renderPetStatusPage(${petDataString}, true)'>更名</button>
                          <button class="btn-release" onclick='BookSystem.confirmReleasePet(${petDataString})'>放生寵物</button>
                     </div>
@@ -1636,14 +1859,11 @@ function initBookSystem() {
                     <span>EXP</span><span>${expProg.current} / ${expProg.span}（還差 ${expProg.remaining}）</span>
                 </div>
                 <div class="exp-bar"><div class="exp-fill" style="width:${expPer}%"></div></div>
-                <div class="stat-section">詳細戰鬥數據</div>
+                <div class="stat-section">核心戰鬥數據</div>
                 <div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">${combat.atk}</span></div>
                 <div class="stat-row"><span>防禦 DEF</span><span class="stat-val">${combat.def}</span></div>
                 <div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">${combat.agi}</span></div>
-                <div class="stat-row"><span>保底傷害</span><span class="stat-val">${combat.minDmg} (攻×10%)</span></div>
-                <div class="stat-row"><span>攻擊命中</span><span class="stat-val">${combat.hitVsRef}% (vs AGI40)</span></div>
-                <div class="stat-row"><span>被物理命中</span><span class="stat-val">${combat.beHitVsRef}% (vs AGI40)</span></div>
-                <div class="stat-row"><span>物理閃避</span><span class="stat-val">${combat.dodgeVsRef}% (vs AGI40)</span></div>
+                <div class="stat-row"><span style="font-size:9px;color:#6b5344">其餘命中/閃避/暴擊/反擊請看詳細頁</span><span></span></div>
                 <div class="stat-section">基礎配點比例 (BP)</div>
                 ${bpContentHTML}
                 ${actionButtonsHTML}
@@ -1654,6 +1874,131 @@ function initBookSystem() {
                 this.petAnimationManager.add(canvas, canvas.dataset.monsterId, 0.55, 'run');
             });
             this.petAnimationManager.start();
+        },
+
+        renderCharacterDetailPage: function() {
+            const p = this.currentPageData;
+            if (!p) return this.showStatus('combat');
+            const menu = document.getElementById('parchment-menu');
+            const combat = this.calculateCombatStats(p.bp || {});
+            const critRate = combat.critRate;
+            const counterRate = combat.counterRate;
+            const hpPer = Math.min(100, (p.hp / combat.maxHp) * 100);
+            const mpPer = Math.min(100, (p.mp / combat.maxMp) * 100);
+            const expProg = this.calcExpProgress(p.level, p.exp, false);
+            const expPer = expProg.percent;
+            const avatarStyle = this.getCharacterIconStyle(p.skin_id);
+            menu.innerHTML =
+                '<div class="menu-title">📊 人物詳細數據</div>' +
+                '<div class="profile-box">' +
+                    '<div class="avatar-box" style="' + avatarStyle + '"></div>' +
+                    '<div class="info-box">' +
+                        '<div style="font-size:13px; font-weight:bold; color:#2b1a0a;">' + p.char_name + ' <span style="color:#d35400; font-size:10px;">Lv.' + p.level + '</span></div>' +
+                        '<div class="bar-container"><div class="bar-text">' + p.hp + ' / ' + combat.maxHp + '</div><div class="bar-fill hp-bg" style="width:' + hpPer + '%"></div></div>' +
+                        '<div class="bar-container"><div class="bar-text">' + p.mp + ' / ' + combat.maxMp + '</div><div class="bar-fill mp-bg" style="width:' + mpPer + '%"></div></div>' +
+                    '</div>' +
+                '</div>' +
+                '<div style="font-size:10px; font-weight:bold; display:flex; justify-content:space-between; color:#5c4731;"><span>EXP</span><span>' + expProg.current + ' / ' + expProg.span + '</span></div>' +
+                '<div class="exp-bar"><div class="exp-fill" style="width:' + expPer + '%"></div></div>' +
+                '<div class="detail-panel">' +
+                    '<div class="stat-section">核心戰鬥屬性</div>' +
+                    '<div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">' + combat.atk + '</span></div>' +
+                    '<div class="stat-row"><span>防禦 DEF</span><span class="stat-val">' + combat.def + '</span></div>' +
+                    '<div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">' + combat.agi + '</span></div>' +
+                    '<div class="stat-row"><span>保底傷害</span><span class="stat-val">' + combat.minDmg + '</span></div>' +
+                    '<div class="stat-row"><span>攻擊命中</span><span class="stat-val">' + combat.hitVsRef + '%</span></div>' +
+                    '<div class="stat-row"><span>被物理命中</span><span class="stat-val">' + combat.beHitVsRef + '%</span></div>' +
+                    '<div class="stat-row"><span>物理閃避</span><span class="stat-val">' + combat.dodgeVsRef + '%</span></div>' +
+                    '<div class="stat-row"><span>暴擊率</span><span class="stat-val">' + critRate + '%</span></div>' +
+                    '<div class="stat-row"><span>反擊率</span><span class="stat-val">' + counterRate + '%</span></div>' +
+                    '<div class="detail-hint">基礎暴擊/反擊 = 5%；裝備武器會額外加成命中、暴擊、反擊。</div>' +
+                '</div>' +
+                '<div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #4d7ec4, #2e538a); color:white;" onclick="BookSystem.renderStatusPage(\'combat\')">⬅️ 返回戰鬥能力</div>';
+        },
+
+        renderPetDetailPage: function(pet) {
+            if (!pet) return this.renderPetPage();
+            this.petAnimationManager.stop();
+            const menu = document.getElementById('parchment-menu');
+            const totalBP = 40 + (pet.level - 1) * 5;
+            const growthRates = pet.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };
+            const currentBP = {
+                vit: Math.floor(totalBP * ((growthRates.vit || 0) / 100)),
+                str: Math.floor(totalBP * ((growthRates.str || 0) / 100)),
+                tgh: Math.floor(totalBP * ((growthRates.tgh || 0) / 100)),
+                agi: Math.floor(totalBP * ((growthRates.agi || 0) / 100)),
+                mag: Math.floor(totalBP * ((growthRates.mag || 0) / 100))
+            };
+            const combat = this.calculateCombatStats(currentBP);
+            const critRate = this.computeBookCritRate(pet);
+            const counterRate = this.computeBookCounterRate(pet);
+            const hpPer = Math.min(100, (pet.hp / combat.maxHp) * 100);
+            const mpPer = Math.min(100, (pet.mp / combat.maxMp) * 100);
+            const expProg = this.calcExpProgress(pet.level, pet.exp, true);
+            const expPer = expProg.percent;
+            const petDataString = JSON.stringify(pet).replace(/"/g, '&quot;');
+            menu.innerHTML = `
+                <div class="menu-title">🐾 寵物詳細數據</div>
+                <div class="profile-box">
+                    <div class="avatar-box" style="background: linear-gradient(to bottom, #eedca5, #dfc685); border-color:#8a6f48;">
+                        <canvas width="50" height="50" class="pet-canvas" data-monster-id="${pet.monster_id}"></canvas>
+                    </div>
+                    <div class="info-box">
+                        <div style="font-size:13px; font-weight:bold; color:#2b1a0a;">${pet.pet_name} <span style="color:#d35400; font-size:10px;">Lv.${pet.level}</span></div>
+                        <div class="bar-container"><div class="bar-text">${pet.hp} / ${combat.maxHp}</div><div class="bar-fill hp-bg" style="width:${hpPer}%"></div></div>
+                        <div class="bar-container"><div class="bar-text">${pet.mp} / ${combat.maxMp}</div><div class="bar-fill mp-bg" style="width:${mpPer}%"></div></div>
+                    </div>
+                </div>
+                <div style="font-size:10px; font-weight:bold; display:flex; justify-content:space-between; color:#5c4731;"><span>EXP</span><span>${expProg.current} / ${expProg.span}</span></div>
+                <div class="exp-bar"><div class="exp-fill" style="width:${expPer}%"></div></div>
+                <div class="detail-panel">
+                    <div class="stat-section">核心戰鬥屬性</div>
+                    <div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">${combat.atk}</span></div>
+                    <div class="stat-row"><span>防禦 DEF</span><span class="stat-val">${combat.def}</span></div>
+                    <div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">${combat.agi}</span></div>
+                    <div class="stat-row"><span>保底傷害</span><span class="stat-val">${combat.minDmg}</span></div>
+                    <div class="stat-row"><span>攻擊命中</span><span class="stat-val">${combat.hitVsRef}%</span></div>
+                    <div class="stat-row"><span>被物理命中</span><span class="stat-val">${combat.beHitVsRef}%</span></div>
+                    <div class="stat-row"><span>物理閃避</span><span class="stat-val">${combat.dodgeVsRef}%</span></div>
+                    <div class="stat-row"><span>暴擊率</span><span class="stat-val">${critRate}%</span></div>
+                    <div class="stat-row"><span>反擊率</span><span class="stat-val">${counterRate}%</span></div>
+                    <div class="detail-hint">寵物沿用戰鬥系統基礎值：暴擊/反擊 5%。</div>
+                </div>
+                <div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #4d7ec4, #2e538a); color:white;" onclick='BookSystem.renderPetStatusPage(${petDataString})'>⬅️ 返回寵物狀態</div>
+            `;
+            document.querySelectorAll('.pet-canvas').forEach(canvas => {
+                this.petAnimationManager.add(canvas, canvas.dataset.monsterId, 0.55, 'run');
+            });
+            this.petAnimationManager.start();
+        },
+
+        renderPetCommandPage: function(pet) {
+            if (!pet) return this.renderPetPage();
+            this.petAnimationManager.stop();
+            const menu = document.getElementById('parchment-menu');
+            const cmds = Array.isArray(pet.ai_commands) ? pet.ai_commands.slice(0, 20) : [];
+            while (cmds.length < 20) cmds.push('standby');
+            const commandCards = cmds.map((cmd, idx) => {
+                const meta = this.getCommandCardMeta(cmd);
+                return '<div class="command-card ' + meta.cls + '">' +
+                    '<div class="command-slot">#' + (idx + 1) + '</div>' +
+                    '<div class="command-name">' + meta.name + '</div>' +
+                    '<div class="command-sub">' + meta.sub + '</div>' +
+                    (meta.forced ? '<div class="command-force-tag">強制</div>' : '') +
+                '</div>';
+            }).join('');
+            const petDataString = JSON.stringify(pet).replace(/"/g, '&quot;');
+            menu.innerHTML =
+                '<div class="menu-title">🧠 寵物指令盤</div>' +
+                '<div style="font-size:12px; font-weight:bold; color:#2b1a0a; text-align:center;">' + pet.pet_name + ' · 20格指令</div>' +
+                '<div class="command-grid">' + commandCards + '</div>' +
+                '<div class="command-legend">' +
+                    '<span class="command-legend-item legend-atk">攻擊</span>' +
+                    '<span class="command-legend-item legend-def">防禦</span>' +
+                    '<span class="command-legend-item legend-standby">待機</span>' +
+                '</div>' +
+                '<div class="detail-hint">本頁為只讀展示，顯示寵物目前 20 格 AI 指令。</div>' +
+                '<div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #4d7ec4, #2e538a); color:white;" onclick=\'BookSystem.renderPetStatusPage(' + petDataString + ')\'>⬅️ 返回寵物狀態</div>';
         },
         
         handleSaveName: function(pet) {
@@ -1851,16 +2196,35 @@ function initBookSystem() {
                     const prog = sk.expProgress || {};
                     const pct = Math.round(prog.percent || 0);
                     let extra = '';
+                    if (cs.atkBonus) extra = ' · 攻擊 +' + cs.atkBonus;
+                    if (cs.mpBonus) extra = ' · MP上限 +' + cs.mpBonus;
+                    if (cs.hpBonus) extra = ' · HP上限 +' + cs.hpBonus;
                     if (cs.appraiseMaxLvl) extra = ' · 可鑑 Lv' + cs.appraiseMaxLvl;
                     if (cs.meditateMp) extra = ' · 冥想 +' + cs.meditateMp + ' MP';
+                    if (cs.recoveryPct) extra = ' · 回復 ' + cs.recoveryPct + '%上限MP · 冷卻10分';
+                    if (sk.cooldownRemainingMs > 0) {
+                        const remainSec = Math.ceil(sk.cooldownRemainingMs / 1000);
+                        const mins = Math.floor(remainSec / 60);
+                        const secs = remainSec % 60;
+                        extra += ' · 冷卻中 ' + mins + '分' + secs + '秒';
+                    }
+                    const isPassiveMastery = sk.meta && (sk.meta.skillKind === 'weapon_mastery' || sk.meta.skillKind === 'mp_mastery' || sk.meta.skillKind === 'hp_mastery');
+                    const useBtn = isPassiveMastery ? '' :
+                        '<button class="add-btn" style="width:auto;padding:0 8px;height:22px;line-height:22px;font-size:12px;" onclick="BookSystem.useLifeSkill(\'' + sk.skillKey + '\')">使用</button>';
+                    const masteryPractice = sk.meta && sk.meta.skillKind === 'weapon_mastery'
+                        ? ' · 裝備同類武器戰鬥練功'
+                        : (sk.meta && (sk.meta.skillKind === 'mp_mastery' || sk.meta.skillKind === 'hp_mastery') ? ' · 每場戰鬥練功' : '');
+                    const metaLine = isPassiveMastery
+                        ? ('被動' + extra + masteryPractice + ' · EXP ' + (prog.current ?? 0) + '/' + (prog.span ?? 0))
+                        : ('MP ' + mp + extra + ' · EXP ' + (prog.current ?? 0) + '/' + (prog.span ?? 0));
                     return '<div class="skill-card">' +
                         '<div class="skill-card-head">' +
                             '<div class="skill-card-left">' +
                                 '<span class="skill-name">' + sk.name + ' <span class="skill-lv">Lv.' + sk.level + '</span></span>' +
                             '</div>' +
-                            '<button class="add-btn" style="width:auto;padding:0 8px;height:22px;line-height:22px;font-size:12px;" onclick="BookSystem.useLifeSkill(\'' + sk.skillKey + '\')">使用</button>' +
+                            useBtn +
                         '</div>' +
-                        '<div class="skill-meta-line" style="padding-left:0;">MP ' + mp + extra + ' · EXP ' + (prog.current ?? 0) + '/' + (prog.span ?? 0) + '</div>' +
+                        '<div class="skill-meta-line" style="padding-left:0;">' + metaLine + '</div>' +
                         '<div class="exp-bar"><div class="exp-fill" style="width:' + pct + '%"></div></div>' +
                     '</div>';
                 };
@@ -2215,16 +2579,12 @@ function initBookSystem() {
             else if (type === '我的寵物') this.renderPetPage();
             else if (type === '我的好友') this.renderFriendsPage();
             else if (type === '登出回城') {
-                if (typeof window.logout === 'function') {
-                    window.logout();
-                }
-                if (typeof window.executeMapTransition === 'function') {
-                    window.executeMapTransition('map003', 25, 25);
-                    alert('已回到摩拉村，傳送點 25,25');
-                } else {
-                    alert('已退出並嘗試返回摩拉村，但遊戲傳送功能未找到。');
-                }
                 this.close();
+                if (typeof window.returnToGameplay === 'function') {
+                    window.returnToGameplay();
+                } else if (typeof window.returnToLogin === 'function') {
+                    window.returnToLogin();
+                }
             } 
             else this.close();
         }

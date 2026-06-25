@@ -5,6 +5,7 @@
 
 import { PetRenderer } from '../pet/pet_renderer.js';
 import { AttackEffects } from './attack_effects.js';
+import { CounterGatherFX } from './counter_effects.js';
 import { SkillParticleEngine } from './skill_particle_effects.js';
 import { V2SkillParticleEngine } from './skill_v2_effects.js';
 import { HERO_SCALE } from '../modules/config.js';
@@ -556,6 +557,7 @@ export class BattleRenderer3D {
         this.effectCanvas.height = this.canvas.height;
         this.effectCtx = this.effectCanvas.getContext('2d');
         this.attackEffects = new AttackEffects(this.effectCtx, this.effectCanvas);
+        this.counterGathers = [];
 
         // 🌟 萬能拍檔終極修正：確保 2D 特效層 100% 完美覆蓋喺 3D 畫布正上方
 this.overlayCanvas = document.createElement('canvas');
@@ -752,6 +754,28 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         if (this.attackEffects) {
             this.attackEffects.handleMiss(x, y);
         }
+    }
+
+    trigger3DLabelText(position3D, text, color = '#FFB300', fontSize = 36) {
+        const pos = { ...position3D, y: (position3D?.y ?? 0) + 1.2 };
+        const { x, y } = this.project3DToScreen(pos);
+        if (this.attackEffects?.handleLabelText) {
+            this.attackEffects.handleLabelText(x, y, text, { color, fontSize });
+        }
+    }
+
+    trigger3DCritAttack(position3D, amount) {
+        const { x, y } = this.project3DToScreen(position3D);
+        if (this.attackEffects?.handleCritAttack) {
+            this.attackEffects.handleCritAttack(x, y, amount);
+        }
+    }
+
+    playCounterGatherEffect(position3D) {
+        const ground = this.project3DGroundToScreen(position3D);
+        const fx = this.getBattleFxScale();
+        this.counterGathers.push(new CounterGatherFX(ground.x, ground.y, fx));
+        return new Promise(resolve => setTimeout(resolve, 250));
     }
 
     triggerLootDrop(from3D, to3D, itemId) {
@@ -1372,13 +1396,14 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         targetCtx.save();
         targetCtx.globalAlpha = 1.0;
         targetCtx.translate(UNIT_ANCHOR_X + sx, UNIT_ANCHOR_Y);
+        if (u.critSpinAngle) targetCtx.rotate(u.critSpinAngle);
         if (flip) targetCtx.scale(-1, 1);
         targetCtx.drawImage(img, sx_src, sy_src, 128, 128, -dW / 2, -dH, dW, dH);
         targetCtx.restore();
     }
 
     drawUnit(targetCanvas, targetCtx, u) {
-        let sx = (u.shake > 0 ? (Math.random() * 6 - 3) * BATTLE_VISUAL_SCALE : 0) + (u.knockback || 0);
+        let sx = (u.shake > 0 && !u.critSpinAngle ? (Math.random() * 6 - 3) * BATTLE_VISUAL_SCALE : 0) + (u.knockback || 0);
         if (u.shake > 0) u.shake--;
         if (u.evadeShift > 0) {
             sx += (u.evadeDir || 1) * u.evadeShift * BATTLE_VISUAL_SCALE;
@@ -1404,6 +1429,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         } else {
             targetCtx.save();
             targetCtx.translate(UNIT_ANCHOR_X + sx, UNIT_ANCHOR_Y);
+            if (u.critSpinAngle) targetCtx.rotate(u.critSpinAngle);
             let petAnim = 'IDLE';
             if (u.moving || u.isFleeing) petAnim = 'RUN';
             else if (u.isAttacking) petAnim = 'ATTACK';
@@ -1558,6 +1584,14 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             this.effectCtx.clearRect(0, 0, this.effectCanvas.width, this.effectCanvas.height);
             this.attackEffects.update();
             this.attackEffects.draw();
+            if (this.counterGathers.length) {
+                const dtMs = fxDt * 1000;
+                this.counterGathers.forEach(g => {
+                    g.tick(dtMs);
+                    g.draw(this.effectCtx);
+                });
+                this.counterGathers = this.counterGathers.filter(g => !g.done);
+            }
             if (this.skillFxV2?.active) {
                 this.skillFxV2.tickBattle(fxDt);
             }

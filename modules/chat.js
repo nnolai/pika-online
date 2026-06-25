@@ -119,6 +119,18 @@ function sendMessage() {
             return;
         }
 
+        if (messageText.toLowerCase().startsWith('/jumpto')) {
+            import('./jumpto.js').then(({ tryJumptoFromChat }) => {
+                tryJumptoFromChat(messageText).then((result) => {
+                    if (!result.handled) {
+                        addSystemChatMessage('指令格式：/jumpto map004 [層數F] [x,y]（例：/jumpto map004 4F 10,10）');
+                    }
+                });
+            });
+            chatInput.value = '';
+            return;
+        }
+
         sendChat(messageText);
         applyChatBubble({ id: myId }, messageText);
         addChatMessage(player, messageText, true);

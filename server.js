@@ -7,10 +7,18 @@ const { Server } = require('socket.io');
 const path = require('path');
 const cors = require('cors');
 const fs = require('fs');
+const vm = require('vm');
 const mysql = require('mysql2'); 
 
 const { pathToFileURL } = require('url');
 const { MonsterDB } = require('./pet/MonsterDB.js');
+const {
+    WEAPON_ITEM_META,
+    rollWeaponStats,
+    statsToDbColumns,
+    sumWeaponBonuses,
+    applyWeaponBonusesToUnit,
+} = require('./item/weapon_instance_stats.js');
 
 let BE = null;
 let SkillDB = null;
@@ -28,7 +36,7 @@ async function loadSkillDB() {
 async function loadCharSkillRows(charId, txDb = null) {
     const all = txDb?.all || dbAll;
     return all(
-        `SELECT ps.player_skill_id, ps.char_id, ps.skill_id, ps.level, ps.exp, ps.hotbar_slot,
+        `SELECT ps.player_skill_id, ps.char_id, ps.skill_id, ps.level, ps.exp, ps.hotbar_slot, ps.last_used_at,
                 sd.skill_key, sd.name, sd.category, sd.sub_category, sd.max_level,
                 sd.base_mp_cost, sd.effect_id, sd.description
          FROM Player_Skills ps
@@ -39,11 +47,95 @@ async function loadCharSkillRows(charId, txDb = null) {
     );
 }
 
+async function fetchMasteryAtkBonus(charId, txDb = null) {
+    if (!charId) return 0;
+    const be = await loadBattleEngine();
+    const skillDb = await loadSkillDB();
+    const rows = await loadCharSkillRows(charId, txDb);
+    let sum = 0;
+    for (const row of rows) {
+        const meta = skillDb.getSkillMeta(row.skill_key);
+        if (meta?.skillKind === 'weapon_mastery') {
+            sum += be.computeMasteryAtkBonus(row.level || 1);
+        }
+    }
+    return sum;
+}
+
+async function fetchMasteryMpBonus(charId, txDb = null) {
+    if (!charId) return 0;
+    const be = await loadBattleEngine();
+    const skillDb = await loadSkillDB();
+    const rows = await loadCharSkillRows(charId, txDb);
+    let sum = 0;
+    for (const row of rows) {
+        const meta = skillDb.getSkillMeta(row.skill_key);
+        if (meta?.skillKind === 'mp_mastery') {
+            sum += be.computeMpMasteryBonus(row.level || 1, meta.mpPerLevel);
+        }
+    }
+    return sum;
+}
+
+async function fetchMasteryHpBonus(charId, txDb = null) {
+    if (!charId) return 0;
+    const be = await loadBattleEngine();
+    const skillDb = await loadSkillDB();
+    const rows = await loadCharSkillRows(charId, txDb);
+    let sum = 0;
+    for (const row of rows) {
+        const meta = skillDb.getSkillMeta(row.skill_key);
+        if (meta?.skillKind === 'hp_mastery') {
+            sum += be.computeHpMasteryBonus(row.level || 1, meta.hpPerLevel);
+        }
+    }
+    return sum;
+}
+
+async function enrichPartyUnitsMasteryAtk(partyUnits) {
+    for (const unit of partyUnits) {
+        if (unit.char_id) {
+            unit.masteryAtkBonus = await fetchMasteryAtkBonus(unit.char_id);
+            unit.masteryMpBonus = await fetchMasteryMpBonus(unit.char_id);
+            unit.masteryHpBonus = await fetchMasteryHpBonus(unit.char_id);
+        } else {
+            unit.masteryAtkBonus = 0;
+            unit.masteryMpBonus = 0;
+            unit.masteryHpBonus = 0;
+        }
+    }
+    return partyUnits;
+}
+
+async function loadEquippedWeaponStats(username) {
+    if (!username) return sumWeaponBonuses(null);
+    const rows = await dbAll(
+        'SELECT * FROM Player_Inventory WHERE username = ? AND slot_id = 22 LIMIT 1',
+        [username]
+    );
+    if (!rows?.length) return sumWeaponBonuses(null);
+    return sumWeaponBonuses(rows[0]);
+}
+
+async function enrichPartyUnitsWeaponStats(partyUnits) {
+    for (const unit of partyUnits) {
+        unit.weaponBonus = await loadEquippedWeaponStats(unit.username);
+    }
+    return partyUnits;
+}
+
 async function formatSkillRow(row, be, skillDb) {
     const meta = skillDb.getSkillMeta(row.skill_key);
     const level = row.level || 1;
     const exp = row.exp || 0;
     const maxLevel = row.max_level || skillDb.SKILL_MAX_LEVEL;
+    const computedStats = be.buildSkillComputedStats(meta, level);
+    let cooldownRemainingMs = null;
+    if (meta?.skillKind === 'mp_recovery' && row.last_used_at) {
+        const elapsed = Date.now() - Number(row.last_used_at);
+        const cd = be.MP_RECOVERY_COOLDOWN_MS || 600000;
+        if (elapsed < cd) cooldownRemainingMs = cd - elapsed;
+    }
     return {
         playerSkillId: row.player_skill_id,
         skillId: row.skill_id,
@@ -58,12 +150,17 @@ async function formatSkillRow(row, be, skillDb) {
         effectId: row.effect_id || meta?.effectId || null,
         description: row.description,
         expProgress: be.calcSkillExpProgress(level, exp, maxLevel),
-        computedStats: be.buildSkillComputedStats(meta, level),
+        computedStats,
+        cooldownRemainingMs,
         meta: meta ? {
             isMagic: meta.isMagic,
             isHeal: meta.isHeal,
             powerMult: meta.powerMult,
             baseMp: meta.baseMp,
+            skillKind: meta.skillKind,
+            weaponClass: meta.weaponClass,
+            mpPerLevel: meta.mpPerLevel,
+            hpPerLevel: meta.hpPerLevel,
         } : null,
     };
 }
@@ -113,6 +210,65 @@ async function applySkillUsesToDb(charId, skillUses, tx) {
     return report;
 }
 
+async function grantMasteryBattleExpForKey(charId, masteryKey, tx) {
+    const be = await loadBattleEngine();
+    const skillDb = await loadSkillDB();
+    const gained = skillDb.MASTERY_BATTLE_EXP ?? 10;
+    const rows = await tx.all(
+        `SELECT ps.level, ps.exp, ps.skill_id, sd.skill_key, sd.name, sd.max_level
+         FROM Player_Skills ps
+         JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+         WHERE ps.char_id = ? AND sd.skill_key = ?`,
+        [charId, masteryKey]
+    );
+    if (rows.length === 0) return null;
+    const row = rows[0];
+    const applied = be.applySkillExpGain(row.level, row.exp, gained, row.max_level || skillDb.SKILL_MAX_LEVEL);
+    await tx.run(
+        'UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
+        [applied.level, applied.exp, charId, row.skill_id]
+    );
+    const meta = skillDb.getSkillMeta(masteryKey);
+    return {
+        skillKey: masteryKey,
+        name: row.name,
+        gained,
+        level: applied.level,
+        exp: applied.exp,
+        leveledUp: applied.leveledUp,
+        expProgress: be.calcSkillExpProgress(applied.level, applied.exp, row.max_level || skillDb.SKILL_MAX_LEVEL),
+        computedStats: be.buildSkillComputedStats(meta, applied.level),
+    };
+}
+
+async function applyMasteryBattleExp(charId, weaponClass, tx) {
+    if (!charId) return [];
+    const skillDb = await loadSkillDB();
+    const reports = [];
+    if (weaponClass) {
+        const masteryKey = skillDb.getMasteryKeyByWeaponClass
+            ? skillDb.getMasteryKeyByWeaponClass(weaponClass)
+            : null;
+        if (masteryKey) {
+            const report = await grantMasteryBattleExpForKey(charId, masteryKey, tx);
+            if (report) reports.push(report);
+        }
+    }
+    const statKeys = skillDb.STAT_MASTERY_BATTLE_EXP_KEYS || ['life_magic_mastery', 'life_stamina_mastery'];
+    for (const masteryKey of statKeys) {
+        const report = await grantMasteryBattleExpForKey(charId, masteryKey, tx);
+        if (report) reports.push(report);
+    }
+    return reports;
+}
+
+function getShopSkillKeys(skillDb, shop) {
+    if (shop === 'magic') return skillDb.MAGIC_SHOP_SKILL_KEYS || [];
+    if (shop === 'adventure') return skillDb.ADVENTURE_SHOP_SKILL_KEYS || [];
+    return skillDb.WEAPON_SHOP_SKILL_KEYS
+        || skillDb.SHOP_SKILL_KEYS.filter((k) => k.startsWith('ml_v2_'));
+}
+
 function getSkillMetaFromCache(skillKey, skillCache) {
     if (!skillCache) return null;
     return skillCache.find(s => s.skillKey === skillKey) || null;
@@ -144,6 +300,16 @@ function skillShopDetailLabel(meta) {
     if (meta.skillKind === 'v2_magic') return `MP ${meta.baseMp ?? 10} · 元素魔法`;
     if (meta.isHeal) return `MP ${meta.baseMp ?? 10} · 恢復魔法`;
     if (meta.skillKey === 'life_meditate') return 'MP 0 · 冥想回魔';
+    if (meta.skillKind === 'mp_mastery') {
+        return `被動 · MP上限 +${meta.mpPerLevel || 0}/LV · 每場戰鬥練功`;
+    }
+    if (meta.skillKind === 'hp_mastery') {
+        return `被動 · HP上限 +${meta.hpPerLevel || 0}/LV · 每場戰鬥練功`;
+    }
+    if (meta.skillKind === 'mp_recovery') return '每10分鐘 · 回復10%上限MP（每升Lv +4%）';
+    if (meta.skillKind === 'weapon_mastery') {
+        return '被動 · 攻擊 +20/LV · 裝備同類武器戰鬥練功';
+    }
     return `MP ${meta.baseMp ?? 0}`;
 }
 
@@ -305,13 +471,53 @@ const ITEM_STACK_META = {
     0: { maxStack: 20, name: '回血藥', iconID: 0, price: 10, stackable: true },
     2: { maxStack: 1, name: '新手劍', iconID: 84, price: 10, stackable: false },
     3: { maxStack: 20, name: '犘拉村井水', iconID: 758, price: 5, stackable: true },
-    201: { maxStack: 100, name: '妖嬈曼陀羅印証', iconID: 298, price: 10, stackable: true },
+    4: { maxStack: 1, name: '新手劍 LV1', iconID: 84, price: 100, stackable: false },
+    5: { maxStack: 1, name: '新手斧 LV1', iconID: 61, price: 100, stackable: false },
+    6: { maxStack: 1, name: '新手短槍 LV1', iconID: 63, price: 100, stackable: false },
+    7: { maxStack: 1, name: '新手弓 LV1', iconID: 149, price: 100, stackable: false },
+    201: { maxStack: 100, name: '國度哥布林印証', iconID: 325, price: 10, stackable: true },
+    202: { maxStack: 100, name: '妖嬈曼陀羅印証', iconID: 298, price: 10, stackable: true },
     501: { maxStack: 50, name: '紅色藥水', iconID: 18, price: 10, stackable: true },
 };
 
+let cachedItemDatabase = null;
+function loadItemDatabase() {
+    if (cachedItemDatabase) return cachedItemDatabase;
+    try {
+        const src = fs.readFileSync(path.join(__dirname, 'item', 'item_database.js'), 'utf8');
+        const sandbox = { window: {} };
+        vm.createContext(sandbox);
+        vm.runInContext(src, sandbox);
+        cachedItemDatabase = sandbox.window.ITEM_DATABASE || {};
+    } catch (err) {
+        console.warn('[loadItemDatabase]', err.message);
+        cachedItemDatabase = {};
+    }
+    return cachedItemDatabase;
+}
+
+function getItemDisplayName(itemId) {
+    const id = parseInt(itemId, 10);
+    const db = loadItemDatabase();
+    const fromDb = db[String(id)]?.name || db[id]?.name;
+    if (fromDb) return fromDb;
+    const fromMeta = ITEM_STACK_META[id]?.name;
+    if (fromMeta) return fromMeta;
+    return `物品${id}`;
+}
+
+function getItemDisplayIconId(itemId) {
+    const id = parseInt(itemId, 10);
+    const db = loadItemDatabase();
+    return db[String(id)]?.iconID ?? db[id]?.iconID ?? ITEM_STACK_META[id]?.iconID ?? id;
+}
+
 const ITEM_SHOP_BUY_PRICES = {
-    2: 50,
     3: 5,
+    4: 100,
+    5: 100,
+    6: 100,
+    7: 100,
 };
 
 const ITEM_USE_EFFECTS = {
@@ -417,10 +623,15 @@ async function grantShopItem(username, itemId, qty, tx) {
     for (let i = 0; i < remaining; i++) {
         const slot = await findEmptyBagSlot(all, username);
         if (slot == null) throw new Error('背包已滿');
-        const maxDur = itemId === 2 ? 120 : 100;
+        const weaponMeta = WEAPON_ITEM_META[itemId];
+        const maxDur = weaponMeta?.durability ?? (itemId === 2 ? 120 : 100);
+        let cols = { atk: 0, def: 0, ext_mag: 0, ext_str: 0, ext_tgh: 0, ext_agi: 0 };
+        if (weaponMeta?.statsRange) {
+            cols = statsToDbColumns(rollWeaponStats(weaponMeta.statsRange));
+        }
         await run(
-            'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity, current_dur, max_dur) VALUES (?, ?, ?, 1, ?, ?)',
-            [username, itemId, slot, maxDur, maxDur]
+            'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity, current_dur, max_dur, atk, def, ext_mag, ext_str, ext_tgh, ext_agi) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [username, itemId, slot, maxDur, maxDur, cols.atk, cols.def, cols.ext_mag, cols.ext_str, cols.ext_tgh, cols.ext_agi]
         );
         grantedQty++;
     }
@@ -436,8 +647,7 @@ function mergeLootGrants(grantMap, drops) {
 function formatLootGranted(grantMap) {
     return Object.entries(grantMap).map(([itemId, qty]) => {
         const id = parseInt(itemId, 10);
-        const meta = ITEM_STACK_META[id] || {};
-        return { itemId: id, qty, name: meta.name || `物品${id}`, iconID: meta.iconID ?? id };
+        return { itemId: id, qty, name: getItemDisplayName(id), iconID: getItemDisplayIconId(id) };
     });
 }
 
@@ -598,6 +808,13 @@ const SKILL_SEED_DESCRIPTIONS = {
     ml_v2_magic_water: 'V2 水屬性固定傷害',
     ml_v2_magic_fire: 'V2 火屬性固定傷害',
     ml_v2_magic_wind: 'V2 風/雷屬性固定傷害',
+    life_sword_mastery: '被動：攻擊 +20/LV；裝備劍類武器戰鬥練功',
+    life_axe_mastery: '被動：攻擊 +20/LV；裝備斧類武器戰鬥練功',
+    life_spear_mastery: '被動：攻擊 +20/LV；裝備槍類武器戰鬥練功',
+    life_bow_mastery: '被動：攻擊 +20/LV；裝備弓類武器戰鬥練功',
+    life_magic_mastery: '被動：MP上限 +150/LV',
+    life_mp_recovery: '每10分鐘回復自身10%上限MP，每升Lv +4%',
+    life_stamina_mastery: '被動：HP上限 +70/LV',
 };
 
 async function ensureSkillSchema() {
@@ -630,6 +847,13 @@ async function ensureSkillSchema() {
             KEY idx_skill (skill_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     `);
+    try {
+        await dbPromise.query(
+            'ALTER TABLE Player_Skills ADD COLUMN last_used_at bigint UNSIGNED DEFAULT NULL'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
     try {
         await dbPromise.query(
             'ALTER TABLE users ADD COLUMN skill_slot_max tinyint(3) UNSIGNED NOT NULL DEFAULT 10'
@@ -731,7 +955,7 @@ app.post('/add-point', async (req, res) => {
     }
 });
 app.post('/update-battle-result', async (req, res) => {
-    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses } = req.body;
+    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses, equippedWeaponClass } = req.body;
     try {
         const result = await withTransaction(async ({ all, run }) => {
             const r = await all('SELECT id, level, exp, bp_points, bp_data FROM users WHERE username = ?', [username]);
@@ -769,6 +993,10 @@ app.post('/update-battle-result', async (req, res) => {
             let skillExpReport = [];
             if (!fled && Array.isArray(skillUses) && skillUses.length) {
                 skillExpReport = await applySkillUsesToDb(charId, skillUses, { all, run });
+            }
+            if (!fled) {
+                const masteryReport = await applyMasteryBattleExp(charId, equippedWeaponClass, { all, run });
+                if (masteryReport.length) skillExpReport = skillExpReport.concat(masteryReport);
             }
 
             return {
@@ -844,8 +1072,11 @@ app.post('/hospital-heal', async (req, res) => {
             const u = userRows[0];
             const bp = parseJsonField(u.bp_data, {});
             const stats = calculateCombatStats(bp);
-            const maxHp = stats.maxHp;
-            const maxMp = stats.maxMp;
+            const masteryHpBonus = await fetchMasteryHpBonus(charId, { all });
+            const maxHp = stats.maxHp + masteryHpBonus;
+            const baseMaxMp = stats.maxMp;
+            const masteryMpBonus = await fetchMasteryMpBonus(charId, { all });
+            const maxMp = baseMaxMp + masteryMpBonus;
             let hp = Math.max(0, Math.min(maxHp, Number(u.hp ?? maxHp)));
             let mp = Math.max(0, Math.min(maxMp, Number(u.mp ?? maxMp)));
             let gold = u.gold ?? 0;
@@ -1117,11 +1348,10 @@ app.get('/shop-skills/:charId', async (req, res) => {
     if (!charId) return res.status(400).json({ success: false, message: '無效角色 ID' });
     try {
         const skillDb = await loadSkillDB();
-        const shop = req.query.shop === 'magic' ? 'magic' : 'weapon';
-        const shopKeys = shop === 'magic'
-            ? (skillDb.MAGIC_SHOP_SKILL_KEYS || [])
-            : (skillDb.WEAPON_SHOP_SKILL_KEYS
-                || skillDb.SHOP_SKILL_KEYS.filter(k => k.startsWith('ml_v2_')));
+        const shop = req.query.shop === 'magic' ? 'magic'
+            : req.query.shop === 'adventure' ? 'adventure'
+            : 'weapon';
+        const shopKeys = getShopSkillKeys(skillDb, shop);
         for (const key of shopKeys) {
             await upsertSkillDefinition(key);
         }
@@ -1164,13 +1394,13 @@ app.post('/learn-skill', async (req, res) => {
         const skillDb = await loadSkillDB();
         const meta = skillDb.getSkillMeta(skillKey);
         if (!meta) return res.status(400).json({ success: false, message: '未知技能' });
-        const shop = shopType === 'magic' ? 'magic' : 'weapon';
-        const shopKeys = shop === 'magic'
-            ? (skillDb.MAGIC_SHOP_SKILL_KEYS || [])
-            : (skillDb.WEAPON_SHOP_SKILL_KEYS
-                || skillDb.SHOP_SKILL_KEYS.filter(k => k.startsWith('ml_v2_')));
+        const shop = shopType === 'magic' ? 'magic'
+            : shopType === 'adventure' ? 'adventure'
+            : 'weapon';
+        const shopKeys = getShopSkillKeys(skillDb, shop);
         if (shopKeys.length && !shopKeys.includes(skillKey)) {
-            const msg = shop === 'magic' ? '此技能不在魔術店販售' : '此技能不在武器店販售';
+            const shopLabels = { magic: '魔術店', adventure: '冒險者公會', weapon: '武器店' };
+            const msg = `此技能不在${shopLabels[shop] || '商店'}販售`;
             return res.status(400).json({ success: false, message: msg });
         }
         await upsertSkillDefinition(skillKey);
@@ -1316,7 +1546,7 @@ app.post('/use-life-skill', async (req, res) => {
         }
         const result = await withTransaction(async ({ all, run }) => {
             const rows = await all(
-                `SELECT ps.level, ps.exp, ps.skill_id, sd.max_level, u.hp, u.mp, u.max_hp, u.max_mp, u.bp_data
+                `SELECT ps.level, ps.exp, ps.skill_id, ps.last_used_at, sd.max_level, u.hp, u.mp, u.max_hp, u.max_mp, u.bp_data
                  FROM Player_Skills ps
                  JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
                  JOIN users u ON u.id = ps.char_id
@@ -1329,27 +1559,49 @@ app.post('/use-life-skill', async (req, res) => {
             let hp = Math.max(0, Number(row.hp ?? row.max_hp));
             let mp = Math.max(0, Number(row.mp ?? row.max_mp));
             const maxHp = row.max_hp || 100;
-            const maxMp = row.max_mp || 50;
+            const baseMaxMp = row.max_mp || 50;
+            const masteryMpBonus = await fetchMasteryMpBonus(cid, { all });
+            const effectiveMaxMp = baseMaxMp + masteryMpBonus;
             if (mpCost > 0 && mp < mpCost) return { success: false, message: `MP 不足，需要 ${mpCost}` };
             mp -= mpCost;
             let message = '';
+            let lastUsedAt = row.last_used_at ? Number(row.last_used_at) : null;
             if (skillKey === 'life_meditate') {
                 const restore = be.computeMeditateMp(row.level);
-                mp = Math.min(maxMp, mp + restore);
+                mp = Math.min(effectiveMaxMp, mp + restore);
                 message = `冥想回復 ${restore} MP`;
+            } else if (skillKey === 'life_mp_recovery') {
+                const cooldownMs = be.MP_RECOVERY_COOLDOWN_MS || 600000;
+                const now = Date.now();
+                if (lastUsedAt && now - lastUsedAt < cooldownMs) {
+                    const remainSec = Math.ceil((cooldownMs - (now - lastUsedAt)) / 1000);
+                    const mins = Math.floor(remainSec / 60);
+                    const secs = remainSec % 60;
+                    return { success: false, message: `冷卻中，尚餘 ${mins}分${secs}秒` };
+                }
+                const pct = be.computeMpRecoveryPercent(row.level);
+                const restore = be.computeMpRecoveryAmount(effectiveMaxMp, row.level);
+                mp = Math.min(effectiveMaxMp, mp + restore);
+                message = `魔力恢復 ${restore} MP（${pct}%）`;
+                lastUsedAt = now;
             } else if (skillKey === 'life_appraise') {
                 message = `鑑定等級 Lv${be.computeAppraiseMaxLevel(row.level)}`;
             } else {
                 return { success: false, message: '生活技能未實装' };
             }
             const applied = be.applySkillExpGain(row.level, row.exp, skillDb.SKILL_EXP_PER_USE, row.max_level || skillDb.SKILL_MAX_LEVEL);
-            await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
-                [applied.level, applied.exp, cid, row.skill_id]);
+            if (skillKey === 'life_mp_recovery') {
+                await run('UPDATE Player_Skills SET level = ?, exp = ?, last_used_at = ? WHERE char_id = ? AND skill_id = ?',
+                    [applied.level, applied.exp, lastUsedAt, cid, row.skill_id]);
+            } else {
+                await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
+                    [applied.level, applied.exp, cid, row.skill_id]);
+            }
             await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
             return {
                 success: true,
                 message,
-                hp, mp, maxHp, maxMp,
+                hp, mp, maxHp, maxMp: effectiveMaxMp,
                 skillKey,
                 level: applied.level,
                 exp: applied.exp,
@@ -1989,6 +2241,9 @@ function notifyPartyMembersMapSync(party, leaderData) {
         face: leaderData.face ?? 1,
         view: leaderData.currentView || leaderData.view || 'front',
     };
+    if (leaderData.currentMapId === 'map004') {
+        payload.map004Level = leaderData.map004Level ?? 1;
+    }
     for (const memberId of party.memberIds) {
         io.to(memberId).emit('party_map_sync', payload);
     }
@@ -2014,7 +2269,11 @@ function buildPvpInitialUnits(challengerMeta, opponentMeta, be) {
     const units = [];
 
     function addHeroAndPet(meta, heroUnitId, petUnitId, side, heroSlot) {
-        const stats = engine.calcStats(meta.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 });
+        const stats = engine.calcHeroStats(meta.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 }, {
+            atk: meta.masteryAtkBonus || 0,
+            mp: meta.masteryMpBonus || 0,
+            hp: meta.masteryHpBonus || 0,
+        });
         units.push({
             unitId: heroUnitId,
             name: meta.name,
@@ -2033,6 +2292,7 @@ function buildPvpInitialUnits(challengerMeta, opponentMeta, be) {
             ownerSocketId: meta.socketId,
             skin: meta.skin || 0,
         });
+        applyWeaponBonusesToUnit(units[units.length - 1], meta.weaponBonus);
         if (meta.pet && meta.pet.monster_id != null && petHpDeployable(meta.pet.hp)) {
             const pet = meta.pet;
             const petStats = engine.calcStats(calcPetBP(pet));
@@ -2101,11 +2361,49 @@ function buildPartyBattleUnit(socket, unitId) {
 
 async function buildEnemyUnits(tierInfo) {
     const be = await loadBattleEngine();
-    const { BattleEngine, resolveQuantity, calcMonsterBP, SLOT_RED_START, resolvePetMonsterId } = be;
+    const { BattleEngine, resolveQuantity, calcMonsterBP, SLOT_RED_START, resolvePetMonsterId, pickEncounterMonster } = be;
     const engine = new BattleEngine();
+
+    function normalizeRedSlotNumber(raw) {
+        const n = Number(raw);
+        if (n >= SLOT_RED_START && n <= 40) return n;
+        if (n >= 0 && n < 20) return SLOT_RED_START + n;
+        return SLOT_RED_START;
+    }
+
+    if (Array.isArray(tierInfo.enemies) && tierInfo.enemies.length > 0) {
+        const level = tierInfo.level || 1;
+        const enemies = [];
+        for (let i = 0; i < tierInfo.enemies.length; i++) {
+            const ed = tierInfo.enemies[i];
+            const monsterKey = ed.battleData?.monsterKey || ed.monsterKey || pickEncounterMonster(tierInfo);
+            const monsterBase = MonsterDB[monsterKey] || MonsterDB['monster_001'];
+            const absoluteBP = calcMonsterBP(monsterBase, level);
+            const stats = engine.calcStats(absoluteBP);
+            const slotNumber = normalizeRedSlotNumber(ed.slotNumber ?? ed.slotIndex ?? i);
+            enemies.push({
+                unitId: ed.unitId || `enemy-${i}`,
+                name: ed.name || monsterBase.name || `怪物${i + 1}`,
+                agi: stats.agi,
+                atk: stats.atk,
+                def: stats.def,
+                maxHp: stats.hp,
+                curHp: stats.hp,
+                type: 'enemy',
+                slotIndex: slotNumber - SLOT_RED_START,
+                slotNumber,
+                monsterKey,
+                level,
+                attributes: monsterBase.attributes || null,
+                petMonsterId: resolvePetMonsterId(monsterBase.id),
+                battleData: { level, monsterKey },
+            });
+        }
+        return enemies;
+    }
+
     const enemies = [];
     const quantity = resolveQuantity(tierInfo.quantity);
-    const monsterList = Array.isArray(tierInfo.monsters) ? tierInfo.monsters : [tierInfo.monsters];
     const slotIndices = Array.from({ length: 15 }, (_, i) => i);
     for (let i = slotIndices.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -2113,7 +2411,7 @@ async function buildEnemyUnits(tierInfo) {
     }
     const level = tierInfo.level || 1;
     for (let i = 0; i < quantity; i++) {
-        const monsterKey = monsterList[i % monsterList.length] || monsterList[0];
+        const monsterKey = pickEncounterMonster(tierInfo);
         const monsterBase = MonsterDB[monsterKey] || MonsterDB['monster_001'];
         const absoluteBP = calcMonsterBP(monsterBase, level);
         const stats = engine.calcStats(absoluteBP);
@@ -2140,7 +2438,7 @@ async function buildEnemyUnits(tierInfo) {
 }
 
 function buildInitialUnits(partyUnits, enemies, be) {
-    const { BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId } = be;
+    const { BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId, sumMasteryAtkFromSkills, sumMpMasteryFromSkills, sumHpMasteryFromSkills } = be;
     const engine = new BattleEngine();
     const units = [];
     const leaderEntry = partyUnits.find(u => u.unitId === 'player-main') || partyUnits[0];
@@ -2148,8 +2446,15 @@ function buildInitialUnits(partyUnits, enemies, be) {
 
     ordered.slice(0, 5).forEach((member, index) => {
         const heroSlot = PARTY_HERO_SLOTS[index] ?? 4;
-        const stats = engine.calcStats(member.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 });
-        units.push({
+        const masteryInput = member.skills?.length
+            ? member.skills
+            : {
+                atk: member.masteryAtkBonus ?? sumMasteryAtkFromSkills(member.skills),
+                mp: member.masteryMpBonus ?? sumMpMasteryFromSkills(member.skills),
+                hp: member.masteryHpBonus ?? sumHpMasteryFromSkills(member.skills),
+            };
+        const stats = engine.calcHeroStats(member.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 }, masteryInput);
+        const unit = {
             unitId: member.unitId,
             name: member.name,
             side: 'blue',
@@ -2166,7 +2471,9 @@ function buildInitialUnits(partyUnits, enemies, be) {
             isPet: false,
             ownerSocketId: member.socketId,
             skin: member.skin || 0,
-        });
+        };
+        applyWeaponBonusesToUnit(unit, member.weaponBonus);
+        units.push(unit);
         if (member.pet && member.pet.monster_id != null && petHpDeployable(member.pet.hp)) {
             const pet = member.pet;
             const petStats = engine.calcStats(calcPetBP(pet));
@@ -2217,6 +2524,24 @@ function buildInitialUnits(partyUnits, enemies, be) {
 
 function getSessionUnit(session, unitId) {
     return session.unitState.find(u => u.unitId === unitId);
+}
+
+function recordSessionKill(session, killer, victim) {
+    if (victim.side !== 'red' || victim.alive) return;
+    session.kills.push({
+        killerUnitId: killer.unitId,
+        victimUnitId: victim.unitId,
+        monsterKey: victim.monsterKey,
+    });
+}
+
+function applySessionMeleeHit(session, attacker, target, rng, be, options = {}) {
+    const onKill = (killer, victim) => recordSessionKill(session, killer, victim);
+    return be.applyMeleePhysicalHit(attacker, target, rng, {
+        getUnitId: (u) => u.unitId,
+        onKill,
+        ...options,
+    });
 }
 
 function disbandPartyRecord(partyId) {
@@ -2450,21 +2775,10 @@ async function simulateRound(battleId) {
                     if (!target) break;
                     target = resolveAttackTarget(attacker, target.unitId, session, be);
                     if (!target) break;
-                    const wasAlive = target.alive;
-                    const missed = !be.rollPhysicalHit(attacker, target, rng);
-                    let dmg = 0;
-                    if (!missed) {
-                        dmg = be.computeV2ComboHitDamage(attacker, target, level, rng);
-                        target.hp = Math.max(0, target.hp - dmg);
-                        if (target.hp <= 0) target.alive = false;
-                    }
-                    if (!missed && wasAlive && !target.alive && target.side === 'red') {
-                        session.kills.push({
-                            killerUnitId: attacker.unitId,
-                            victimUnitId: target.unitId,
-                            monsterKey: target.monsterKey,
-                        });
-                    }
+                    const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
+                        rollHit: () => be.rollPhysicalHit(attacker, target, rng),
+                        computeHitDamage: () => be.computeV2ComboHitDamageWithCrit(attacker, target, level, rng),
+                    });
                     timeline.push({
                         attackerId: act.attackerId,
                         attackerName: act.attackerName,
@@ -2473,15 +2787,17 @@ async function simulateRound(battleId) {
                         effectId: skillMeta.effectId || act.effectId,
                         targetId: target.unitId,
                         agi: act.agi,
-                        damage: dmg,
-                        missed,
+                        damage: hit.damage,
+                        missed: hit.missed,
+                        isCrit: hit.isCrit,
+                        counterChain: hit.counterChain,
                         isMagic: false,
                         comboHit: true,
                         hitIndex: i,
                         comboTotal: hitCount,
                         level,
-                        targetHpAfter: target.hp,
-                        targetAlive: target.alive,
+                        targetHpAfter: hit.targetHpAfter,
+                        targetAlive: hit.targetAlive,
                     });
                 }
                 continue;
@@ -2491,21 +2807,10 @@ async function simulateRound(battleId) {
             if (!target) continue;
 
             if (skillMeta.skillKind === 'v2_power_slash') {
-                const wasAlive = target.alive;
-                const missed = !be.rollV2PowerSlashHit(attacker, target, level, rng);
-                let dmg = 0;
-                if (!missed) {
-                    dmg = be.computeV2PowerSlashDamage(attacker, target, level, rng);
-                    target.hp = Math.max(0, target.hp - dmg);
-                    if (target.hp <= 0) target.alive = false;
-                }
-                if (!missed && wasAlive && !target.alive && target.side === 'red') {
-                    session.kills.push({
-                        killerUnitId: attacker.unitId,
-                        victimUnitId: target.unitId,
-                        monsterKey: target.monsterKey,
-                    });
-                }
+                const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
+                    rollHit: () => be.rollV2PowerSlashHit(attacker, target, level, rng),
+                    computeHitDamage: () => be.computeV2PowerSlashDamageWithCrit(attacker, target, level, rng),
+                });
                 timeline.push({
                     attackerId: act.attackerId,
                     attackerName: act.attackerName,
@@ -2514,12 +2819,14 @@ async function simulateRound(battleId) {
                     effectId: skillMeta.effectId || act.effectId,
                     targetId: target.unitId,
                     agi: act.agi,
-                    damage: dmg,
-                    missed,
+                    damage: hit.damage,
+                    missed: hit.missed,
+                    isCrit: hit.isCrit,
+                    counterChain: hit.counterChain,
                     isMagic: false,
                     level,
-                    targetHpAfter: target.hp,
-                    targetAlive: target.alive,
+                    targetHpAfter: hit.targetHpAfter,
+                    targetAlive: hit.targetAlive,
                 });
                 continue;
             }
@@ -2595,23 +2902,31 @@ async function simulateRound(battleId) {
         const target = resolveAttackTarget(attacker, act.targetId, session, be);
         if (!target) continue;
 
-        const wasAlive = target.alive;
         const isMagic = !!act.isMagic;
-        const missed = !be.rollPhysicalHit(attacker, target, rng, isMagic);
-        let dmg = 0;
-        if (!missed) {
-            dmg = be.computeDamage(attacker, target, target.isDefending, rng);
-            target.hp = Math.max(0, target.hp - dmg);
-            if (target.hp <= 0) target.alive = false;
-        }
-
-        if (!missed && wasAlive && !target.alive && target.side === 'red') {
-            session.kills.push({
-                killerUnitId: attacker.unitId,
-                victimUnitId: target.unitId,
-                monsterKey: target.monsterKey,
-            });
-        }
+        const hit = isMagic
+            ? (() => {
+                const missed = !be.rollPhysicalHit(attacker, target, rng, true);
+                let dmg = 0;
+                let isCrit = false;
+                if (!missed) {
+                    const result = be.computeDamageWithCrit(attacker, target, target.isDefending, rng);
+                    dmg = result.dmg;
+                    isCrit = result.isCrit;
+                    const wasAlive = target.alive;
+                    target.hp = Math.max(0, target.hp - dmg);
+                    if (target.hp <= 0) target.alive = false;
+                    if (wasAlive && !target.alive) recordSessionKill(session, attacker, target);
+                }
+                return {
+                    damage: dmg,
+                    missed,
+                    isCrit,
+                    counterChain: [],
+                    targetHpAfter: target.hp,
+                    targetAlive: target.alive,
+                };
+            })()
+            : applySessionMeleeHit(session, attacker, target, rng, be);
 
         timeline.push({
             attackerId: act.attackerId,
@@ -2619,11 +2934,13 @@ async function simulateRound(battleId) {
             type: 'attack',
             targetId: target.unitId,
             agi: act.agi,
-            damage: dmg,
-            missed,
+            damage: hit.damage,
+            missed: hit.missed,
+            isCrit: hit.isCrit,
+            counterChain: hit.counterChain || [],
             isMagic,
-            targetHpAfter: target.hp,
-            targetAlive: target.alive,
+            targetHpAfter: hit.targetHpAfter,
+            targetAlive: hit.targetAlive,
         });
     }
 
@@ -2675,8 +2992,8 @@ async function settlePartyBattleExp(session, win) {
         const heroKills = killCounts[meta.unitId] || 0;
         const petUnitId = meta.unitId === 'player-main' ? 'pet-main' : `pet-${meta.socketId}`;
         const petKills = killCounts[petUnitId] || 0;
-        const heroExp = win ? heroKills * be.KILL_EXP_PER_MONSTER : 0;
-        const petExp = win ? petKills * be.KILL_EXP_PER_MONSTER : 0;
+        const heroExp = win ? be.sumKillExpForSessionKills(session, meta.unitId) : 0;
+        const petExp = win ? be.sumKillExpForSessionKills(session, petUnitId) : 0;
 
         let heroLeveledUp = false;
         let petLeveledUp = false;
@@ -2726,6 +3043,11 @@ async function settlePartyBattleExp(session, win) {
                     if (charId && session.skillUses?.[charId]) {
                         const uses = Object.entries(session.skillUses[charId]).map(([skillKey, count]) => ({ skillKey, count }));
                         if (uses.length) skillExpReport = await applySkillUsesToDb(charId, uses, { all, run });
+                    }
+
+                    if (charId) {
+                        const masteryReport = await applyMasteryBattleExp(charId, meta.equippedWeaponClass, { all, run });
+                        if (masteryReport.length) skillExpReport = skillExpReport.concat(masteryReport);
                     }
 
                     if (petExp > 0 && charId && petId) {
@@ -2825,13 +3147,18 @@ function finalizeBattleSession(battleId) {
     simulateRound(battleId).catch(err => console.error('[simulateRound]', err));
 }
 
-function maybeNotifyPartyMapSync(socket, prevMapId) {
+function maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level) {
     const partyId = playerPartyMap.get(socket.id);
     if (!partyId) return;
     const party = parties.get(partyId);
     if (!party || party.leaderId !== socket.id) return;
     const newMapId = socket.data.currentMapId;
-    if (!newMapId || prevMapId === newMapId) return;
+    if (!newMapId) return;
+    const newFloor = newMapId === 'map004' ? (socket.data.map004Level ?? 1) : null;
+    const prevFloor = prevMapId === 'map004' ? (prevMap004Level ?? 1) : null;
+    const mapChanged = prevMapId !== newMapId;
+    const floorChanged = newMapId === 'map004' && prevFloor !== newFloor;
+    if (!mapChanged && !floorChanged) return;
     notifyPartyMembersMapSync(party, socket.data);
 }
 
@@ -3468,6 +3795,7 @@ io.on('connection', socket => {
         try {
             if (!data.state) return;
             const prevMapId = socket.data.currentMapId;
+            const prevMap004Level = socket.data.map004Level;
             const charId = data.state.char_id || socket.data.char_id;
 
             if (charId) {
@@ -3485,7 +3813,7 @@ io.on('connection', socket => {
                 socket.data.isBattling = !!data.state.isBattling;
             }
 
-            maybeNotifyPartyMapSync(socket, prevMapId);
+            maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level);
             io.emit('player_update', { player: socket.data });
         } catch(e) { console.error("Error in player_state handler:", e) }
     });
@@ -3497,8 +3825,9 @@ io.on('connection', socket => {
 
     socket.on('move', (data) => {
         const prevMapId = socket.data.currentMapId;
+        const prevMap004Level = socket.data.map004Level;
         socket.data = { ...socket.data, ...data.state, id: clientId };
-        maybeNotifyPartyMapSync(socket, prevMapId);
+        maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level);
         socket.broadcast.emit('player_update', { player: socket.data });
     });
 
@@ -3570,6 +3899,9 @@ io.on('connection', socket => {
             const memberSocket = io.sockets.sockets.get(memberId);
             if (memberSocket && memberSocket.data) partyUnits.push(buildPartyBattleUnit(memberSocket, `player-${memberId}`));
         });
+
+        await enrichPartyUnitsMasteryAtk(partyUnits);
+        await enrichPartyUnitsWeaponStats(partyUnits);
 
         const battleId = `party-${partyId}-${Date.now()}`;
         const enemies = await buildEnemyUnits(data.tierInfo);
@@ -3648,6 +3980,8 @@ io.on('connection', socket => {
 
             const challengerUnit = buildPartyBattleUnit(socket, 'player-main');
             const opponentUnit = buildPartyBattleUnit(targetSocket, 'player-opponent');
+            await enrichPartyUnitsMasteryAtk([challengerUnit, opponentUnit]);
+            await enrichPartyUnitsWeaponStats([challengerUnit, opponentUnit]);
             const battleId = `pvp-${socket.id}-${targetId}-${Date.now()}`;
             const be = await loadBattleEngine();
             const units = buildPvpInitialUnits(challengerUnit, opponentUnit, be);

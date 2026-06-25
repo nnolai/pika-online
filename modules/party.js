@@ -31,7 +31,8 @@ export async function applyPartyMapSync(payload) {
     const party = window.myCurrentParty;
     if (!party || party.leader !== payload.leaderId) return;
 
-    const syncKey = `${payload.mapId}:${payload.gridX}:${payload.gridY}`;
+    const map004Level = payload.mapId === 'map004' ? (payload.map004Level ?? 1) : 0;
+    const syncKey = `${payload.mapId}:${map004Level}:${payload.gridX}:${payload.gridY}`;
     if (lastMapSyncKey === syncKey && player.currentMapId === payload.mapId) return;
     lastMapSyncKey = syncKey;
 
@@ -49,7 +50,7 @@ export async function applyPartyMapSync(payload) {
     if (!transition) return;
 
     player.isMoving = false;
-    await transition(payload.mapId, slot.x, slot.y);
+    await transition(payload.mapId, slot.x, slot.y, { map004Level });
 
     resetTrainState();
     trainState.frontId = party.leader;

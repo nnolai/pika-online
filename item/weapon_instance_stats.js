@@ -1,0 +1,152 @@
+// weapon_instance_stats.js — 武器實例屬性 roll / DB 映射 / 加成匯總（伺服器 + 客戶端共用）
+
+const STAT_DB_MAP = {
+    atk: 'atk',
+    hit: 'ext_mag',
+    crit: 'ext_str',
+    ctr: 'ext_tgh',
+    agi: 'ext_agi',
+};
+
+const DB_STAT_KEYS = Object.entries(STAT_DB_MAP).map(([stat, col]) => ({ stat, col }));
+
+/** 伺服器用：精簡武器 meta（購買 roll / durability） */
+const WEAPON_ITEM_META = {
+    2: { stackable: false, maxStack: 1, name: '新手劍', iconID: 84, price: 10, durability: 120, statsRange: { atk: [10, 22], attackerAgi: [1, 5] } },
+    4: { stackable: false, maxStack: 1, name: '新手劍 LV1', iconID: 84, price: 100, durability: 50, statsRange: { atk: [10, 20], hit: [1, 5] } },
+    5: { stackable: false, maxStack: 1, name: '新手斧 LV1', iconID: 61, price: 100, durability: 50, statsRange: { atk: [12, 25], crit: [1, 5] } },
+    6: { stackable: false, maxStack: 1, name: '新手短槍 LV1', iconID: 63, price: 100, durability: 50, statsRange: { atk: [10, 20], ctr: [1, 5] } },
+    7: { stackable: false, maxStack: 1, name: '新手弓 LV1', iconID: 149, price: 100, durability: 50, statsRange: { atk: [5, 10], agi: [1, 5] } },
+};
+
+function rollFromRange(range) {
+    if (!Array.isArray(range) || range.length < 2) return 0;
+    const min = Number(range[0]) || 0;
+    const max = Number(range[1]) || min;
+    if (max <= min) return min;
+    return min + Math.floor(Math.random() * (max - min + 1));
+}
+
+function rollWeaponStats(statsRange) {
+    if (!statsRange || typeof statsRange !== 'object') return {};
+    const stats = {};
+    for (const key of Object.keys(statsRange)) {
+        const statKey = key === 'attackerAgi' ? 'agi' : key;
+        const val = rollFromRange(statsRange[key]);
+        if (val > 0) stats[statKey] = val;
+    }
+    return stats;
+}
+
+function statsFromDbRow(row) {
+    if (!row) return {};
+    const stats = {};
+    for (const { stat, col } of DB_STAT_KEYS) {
+        const val = Number(row[col]) || 0;
+        if (val > 0) stats[stat] = val;
+    }
+    if (stats.def === undefined && row.def) {
+        const def = Number(row.def) || 0;
+        if (def > 0) stats.def = def;
+    }
+    return stats;
+}
+
+function statsToDbColumns(stats) {
+    const cols = { atk: 0, def: 0, ext_mag: 0, ext_str: 0, ext_tgh: 0, ext_agi: 0 };
+    if (!stats) return cols;
+    for (const { stat, col } of DB_STAT_KEYS) {
+        if (stats[stat] != null) cols[col] = Number(stats[stat]) || 0;
+    }
+    if (stats.def != null) cols.def = Number(stats.def) || 0;
+    return cols;
+}
+
+function sumWeaponBonuses(weaponRowOrStats) {
+    const stats = weaponRowOrStats?.stats
+        ? weaponRowOrStats.stats
+        : statsFromDbRow(weaponRowOrStats);
+    return {
+        atk: Number(stats.atk) || 0,
+        agi: Number(stats.agi) || 0,
+        hit: Number(stats.hit) || 0,
+        crit: Number(stats.crit) || 0,
+        ctr: Number(stats.ctr) || 0,
+    };
+}
+
+function formatStatsRangePreview(dbData) {
+    if (!dbData) return '';
+    const range = dbData.statsRange || {};
+    const parts = [];
+    if (range.atk) parts.push('ATK ' + range.atk[0] + '–' + range.atk[1]);
+    if (range.hit) parts.push('命中 +' + range.hit[0] + '–' + range.hit[1] + '%');
+    if (range.crit) parts.push('暴擊 +' + range.crit[0] + '–' + range.crit[1] + '%');
+    if (range.ctr) parts.push('反擊 +' + range.ctr[0] + '–' + range.ctr[1] + '%');
+    if (range.agi) parts.push('敏捷 +' + range.agi[0] + '–' + range.agi[1]);
+    return parts.join(' · ');
+}
+
+function formatRolledStats(stats, dbData) {
+    const parts = [];
+    const s = stats || {};
+    const range = (dbData && dbData.statsRange) || {};
+    const hasRolledAtk = (Number(s.atk) || 0) > 0;
+
+    if (s.atk) parts.push('ATK ' + s.atk);
+    else if (range.atk) parts.push('ATK ' + range.atk[0] + '–' + range.atk[1]);
+
+    if (s.def) parts.push('DEF ' + s.def);
+
+    if (s.hit) parts.push('命中 +' + s.hit + '%');
+    else if (!hasRolledAtk && range.hit) parts.push('命中 +' + range.hit[0] + '–' + range.hit[1] + '%');
+
+    if (s.crit) parts.push('暴擊 +' + s.crit + '%');
+    else if (!hasRolledAtk && range.crit) parts.push('暴擊 +' + range.crit[0] + '–' + range.crit[1] + '%');
+
+    if (s.ctr) parts.push('反擊 +' + s.ctr + '%');
+    else if (!hasRolledAtk && range.ctr) parts.push('反擊 +' + range.ctr[0] + '–' + range.ctr[1] + '%');
+
+    if (s.agi) parts.push('敏捷 +' + s.agi);
+    else if (!hasRolledAtk && range.agi) parts.push('敏捷 +' + range.agi[0] + '–' + range.agi[1]);
+
+    return parts.join(' · ');
+}
+
+function truncateText(text, maxLen) {
+    const s = String(text || '');
+    if (s.length <= maxLen) return s;
+    return s.slice(0, maxLen - 1) + '…';
+}
+
+function applyWeaponBonusesToUnit(unit, bonus) {
+    if (!unit || !bonus) return unit;
+    unit.atk = (Number(unit.atk) || 0) + (Number(bonus.atk) || 0);
+    unit.agi = (Number(unit.agi) || 0) + (Number(bonus.agi) || 0);
+    unit.hitBonus = (Number(unit.hitBonus) || 0) + (Number(bonus.hit) || 0);
+    unit.critBonus = (Number(unit.critBonus) || 0) + (Number(bonus.crit) || 0);
+    unit.ctrBonus = (Number(unit.ctrBonus) || 0) + (Number(bonus.ctr) || 0);
+    return unit;
+}
+
+const api = {
+    STAT_DB_MAP,
+    WEAPON_ITEM_META,
+    rollFromRange,
+    rollWeaponStats,
+    statsFromDbRow,
+    statsToDbColumns,
+    sumWeaponBonuses,
+    applyWeaponBonusesToUnit,
+    formatStatsRangePreview,
+    formatRolledStats,
+    truncateText,
+};
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+}
+
+if (typeof window !== 'undefined') {
+    window.WeaponInstanceStats = api;
+}

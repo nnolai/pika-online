@@ -3,155 +3,126 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>魔力寶貝道具 - 最終對位測試</title>
+    <title>道具座標定位工具</title>
     <style>
-        body { background: #121212; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; padding: 20px; }
-        .card { background: #1e1e1e; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.7); border: 1px solid #333; max-width: 900px; }
-        h2 { color: #00ffcc; margin-top: 0; text-align: center; text-transform: uppercase; letter-spacing: 2px; }
-        
-        .preview-area { display: flex; gap: 30px; justify-content: center; align-items: flex-start; margin-bottom: 30px; flex-wrap: wrap; }
-        
-        canvas#bigCanvas {
-            border: 3px solid #00ffcc;
-            background-color: #000;
-            image-rendering: pixelated;
-            box-shadow: 0 0 15px rgba(0, 255, 204, 0.3);
-        }
-
-        .controls { background: #252525; padding: 15px; border-radius: 8px; display: flex; flex-direction: column; gap: 10px; width: 250px; }
-        input { background: #333; border: 1px solid #444; color: #00ffcc; padding: 10px; border-radius: 5px; font-size: 18px; text-align: center; }
-        
-        .batch-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
-            gap: 12px;
-            width: 100%;
-            background: #252525;
-            padding: 15px;
-            border-radius: 8px;
-        }
-        .icon-unit { background: #111; border: 1px solid #444; padding: 5px; text-align: center; transition: transform 0.2s; }
-        .icon-unit:hover { transform: scale(1.1); border-color: #00ffcc; }
-        .icon-unit div { font-size: 10px; color: #888; margin-bottom: 4px; }
-        canvas.small-icon { background: #000; display: block; margin: 0 auto; }
-
-        .status-bar { margin-top: 15px; font-size: 13px; font-family: monospace; color: #00ffcc; background: rgba(0,255,204,0.1); padding: 8px; border-radius: 4px; width: 100%; box-sizing: border-box; }
+        body { background: #222; color: #eee; font-family: sans-serif; margin: 0; display: flex; height: 100vh; overflow: hidden; }
+        #main { flex: 1; overflow: auto; background: #000; position: relative; cursor: crosshair; }
+        canvas { image-rendering: pixelated; display: block; }
+        #sidebar { width: 320px; background: #333; padding: 15px; display: flex; flex-direction: column; border-left: 2px solid #444; }
+        .info { background: #444; padding: 10px; border-radius: 4px; margin-bottom: 10px; border-left: 4px solid #00ffcc; }
+        .log { flex: 1; background: #111; padding: 10px; font-family: monospace; font-size: 12px; overflow-y: auto; color: #0f0; border: 1px solid #555; }
+        select { margin-bottom: 15px; width: 100%; padding: 10px; background: #444; color: #fff; border: 1px solid #555; }
+        button { background: #00ffcc; color: #000; border: none; padding: 10px; font-weight: bold; cursor: pointer; margin-top: 5px; }
+        button:hover { background: #00d4aa; }
+        h3 { margin-top: 0; font-size: 16px; color: #00ffcc; }
+        .hint { font-size: 12px; color: #aaa; margin-top: 5px; }
     </style>
 </head>
 <body>
 
-    <div class="card">
-        <h2>道具 Icon 最終校正版</h2>
+<div id="main">
+    <canvas id="canvas"></canvas>
+</div>
 
-        <div class="preview-area">
-            <div style="text-align: center;">
-                <canvas id="bigCanvas" width="164" height="160"></canvas>
-                <div style="margin-top: 8px; font-size: 12px; color: #ff5555;">(紅框代表 41x40 裁切範圍)</div>
-            </div>
-
-            <div class="controls">
-                <label>測試 Item ID:</label>
-                <input type="number" id="itemIdInput" value="26" min="0" max="447">
-                <div style="font-size: 12px; color: #aaa;">
-                    提示：試試輸入 <b>0</b>、<b>6</b> 和 <b>26</b> 檢查是否全部居中。
-                </div>
-            </div>
-        </div>
-
-        <div class="status-bar" id="debugInfo">正在載入 item_list01.webp ...</div>
-
-        <h3 style="color: #888; font-size: 16px; margin-bottom: 10px;">批量測試 (關鍵 ID 預覽)</h3>
-        <div class="batch-grid" id="batchContainer"></div>
+<div id="sidebar">
+    <h3>1. 選擇道具圖檔</h3>
+    <select id="imageSelector">
+        <option value="">-- 請選擇圖片 --</option>
+        <option value="https://molai.mycloudnas.com/molai-online/item/item_list01.webp">道具圖檔 01</option>
+        <option value="https://molai.mycloudnas.com/molai-online/item/item_list02.webp">道具圖檔 02</option>
+        <option value="https://molai.mycloudnas.com/molai-online/item/item_list03.webp">道具圖檔 03</option>
+    </select>
+    
+    <div class="info">
+        <div>座標 (X, Y): <strong id="pos">0, 0</strong></div>
+        <div>網格索引: <strong id="grid">--</strong></div>
     </div>
 
-    <script>
-        const bigCanvas = document.getElementById('bigCanvas');
-        const bigCtx = bigCanvas.getContext('2d');
-        const debugInfo = document.getElementById('debugInfo');
-        const batchContainer = document.getElementById('batchContainer');
-        const input = document.getElementById('itemIdInput');
+    <h3>2. 座標記錄</h3>
+    <div class="log" id="log">點擊圖片來記錄座標...</div>
+    
+    <button onclick="copyAll()">複製所有座標</button>
+    <button onclick="clearAll()" style="background:#ff5555; color:#fff;">清除全部</button>
+    
+    <div class="hint">
+        提示：<br>
+        • 點擊每個道具的<b>左上角</b><br>
+        • 程式會自動幫你計算 ID<br>
+        • 複製後貼給我就好
+    </div>
+</div>
 
-        // 使用 ID 0 到 ID 26 計算出的最終神數據
-        const SPRITE_CONFIG = {
-            cols: 28,
-            rows: 16,
-            itemWidth: 41,    // 道具寬度
-            itemHeight: 40,   // 道具高度
-            startX: 5,        // ID 0 起點 X
-            startY: 2,        // ID 0 起點 Y
-            stepX: 50.27,     // 極精確步長 (1312-5)/26
-            stepY: 48         // 縱向步長
-        };
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const log = document.getElementById('log');
+    const selector = document.getElementById('imageSelector');
+    let img = new Image();
+    img.crossOrigin = "Anonymous"; // 避免跨網域畫布污染問題
+    let records = [];
 
-        const img = new Image();
-        img.src = 'item_list01.webp';
-
-        function getItemSpriteInfo(itemID) {
-            const localIndex = itemID % (SPRITE_CONFIG.cols * SPRITE_CONFIG.rows);
-            const row = Math.floor(localIndex / SPRITE_CONFIG.cols);
-            const col = localIndex % SPRITE_CONFIG.cols;
-            
-            return {
-                sx: SPRITE_CONFIG.startX + (col * SPRITE_CONFIG.stepX),
-                sy: SPRITE_CONFIG.startY + (row * SPRITE_CONFIG.stepY),
-                sw: SPRITE_CONFIG.itemWidth,
-                sh: SPRITE_CONFIG.itemHeight
+    // 當選單變更時載入圖片
+    selector.onchange = function() {
+        if (this.value) {
+            img.onload = function() {
+                canvas.width = img.width;
+                canvas.height = img.height;
+                draw();
             };
+            img.src = this.value;
         }
+    };
 
-        function render() {
-            if (!img.complete) return;
-            const id = parseInt(input.value) || 0;
-            const info = getItemSpriteInfo(id);
-
-            // 清除並繪製放大版 (4x)
-            bigCtx.clearRect(0, 0, bigCanvas.width, bigCanvas.height);
-            bigCtx.imageSmoothingEnabled = false;
-            
-            const zoom = 4;
-            bigCtx.drawImage(
-                img,
-                info.sx, info.sy, info.sw, info.sh,
-                0, 0, info.sw * zoom, info.sh * zoom
-            );
-
-            // 畫輔助紅框
-            bigCtx.strokeStyle = "rgba(255, 0, 0, 0.8)";
-            bigCtx.lineWidth = 2;
-            bigCtx.strokeRect(0, 0, info.sw * zoom, info.sh * zoom);
-
-            debugInfo.innerText = `[ID ${id}] 裁切座標 - X: ${info.sx.toFixed(2)}, Y: ${info.sy.toFixed(2)} | 步長: ${SPRITE_CONFIG.stepX}`;
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0);
+        
+        // 畫 28x16 參考線
+        ctx.strokeStyle = 'rgba(0, 255, 204, 0.2)';
+        const cw = canvas.width / 28;
+        const ch = canvas.height / 16;
+        for(let i=0; i<=28; i++) {
+            ctx.beginPath(); ctx.moveTo(i*cw, 0); ctx.lineTo(i*cw, canvas.height); ctx.stroke();
         }
-
-        function createBatch() {
-            const testIDs = [0, 1, 2, 3, 4, 5, 6, 26, 27, 28, 56]; // 測試關鍵點：行首、行尾、換行
-            batchContainer.innerHTML = '';
-            
-            testIDs.forEach(id => {
-                const unit = document.createElement('div');
-                unit.className = 'icon-unit';
-                unit.innerHTML = `<div>ID ${id}</div>`;
-                
-                const cvs = document.createElement('canvas');
-                cvs.width = 41;
-                cvs.height = 40;
-                cvs.className = 'small-icon';
-                unit.appendChild(cvs);
-                batchContainer.appendChild(unit);
-
-                const info = getItemSpriteInfo(id);
-                const sCtx = cvs.getContext('2d');
-                sCtx.imageSmoothingEnabled = false;
-                sCtx.drawImage(img, info.sx, info.sy, info.sw, info.sh, 0, 0, 41, 40);
-            });
+        for(let i=0; i<=16; i++) {
+            ctx.beginPath(); ctx.moveTo(0, i*ch); ctx.lineTo(canvas.width, i*ch); ctx.stroke();
         }
+    }
 
-        img.onload = () => {
-            render();
-            createBatch();
-        };
+    canvas.onclick = function(e) {
+        if(!img.src) return;
+        const x = Math.floor(e.offsetX);
+        const y = Math.floor(e.offsetY);
+        
+        const col = Math.floor(x / (canvas.width / 28));
+        const row = Math.floor(y / (canvas.height / 16));
+        const id = row * 28 + col;
 
-        input.oninput = render;
-    </script>
+        document.getElementById('pos').innerText = x + ", " + y;
+        document.getElementById('grid').innerText = "ID: " + id + " (欄" + col + ", 列" + row + ")";
+
+        const entry = "ID " + id + ": { x: " + x + ", y: " + y + " }";
+        records.push(entry);
+        
+        const div = document.createElement('div');
+        div.innerText = entry;
+        log.prepend(div);
+
+        // 畫個小標記
+        ctx.fillStyle = 'red';
+        ctx.fillRect(x-2, y-2, 5, 5);
+    };
+
+    function copyAll() {
+        const text = records.join('\n');
+        navigator.clipboard.writeText(text).then(() => alert('已複製！'));
+    }
+
+    function clearAll() {
+        records = [];
+        log.innerHTML = '';
+        if(img.src) draw();
+    }
+</script>
 </body>
 </html>

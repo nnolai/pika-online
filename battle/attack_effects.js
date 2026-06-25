@@ -67,6 +67,48 @@ class AttackEffects {
         };
     }
 
+    // --- 狀態 / 標籤文字（Critical、Counter）---
+    _createLabelText(x, y, text, color = '#FFB300', fontSize = 36) {
+        return {
+            x, y,
+            text,
+            color,
+            fontSize,
+            life: 1.0,
+            vy: -4.5,
+            type: 'labelText',
+        };
+    }
+
+    handleLabelText(x, y, text, opts = {}) {
+        const color = opts.color || '#FFB300';
+        const fontSize = opts.fontSize || 36;
+        this.damageTexts.push(this._createLabelText(x, y - 70, text, color, fontSize));
+    }
+
+    handleCritAttack(x, y, amount) {
+        this.handleAttack(x, y, amount);
+        this.screenShake = 22;
+        for (let i = 0; i < 8; i++) {
+            const angle = (i / 8) * Math.PI * 2 + Math.random() * 0.2;
+            const len = 50 + Math.random() * 40;
+            this.particles.push({
+                x, y,
+                life: 1.0,
+                angle,
+                length: len,
+                type: 'critRay',
+            });
+        }
+        for (let i = 0; i < 12; i++) {
+            const p = this._createSpark(x, y);
+            p.color = Math.random() > 0.4 ? '#FFB300' : '#FF6600';
+            p.vx *= 1.4;
+            p.vy *= 1.4;
+            this.particles.push(p);
+        }
+    }
+
     handleAttack(x, y, amount) {
         this.screenShake = 15;
         this.damageTexts.push(this._createDamageText(x, y - 50, amount));
@@ -202,6 +244,8 @@ class AttackEffects {
                 p.life -= 0.15;
             } else if (p.type === 'dodgeTrail') {
                 p.life -= 0.12;
+            } else if (p.type === 'critRay') {
+                p.life -= 0.18;
             }
             return p.life > 0;
         });
@@ -209,7 +253,7 @@ class AttackEffects {
         // Update damage texts
         this.damageTexts = this.damageTexts.filter(d => {
             d.y += d.vy;
-            d.vy += d.type === 'missText' ? 0.15 : 0.4;
+            d.vy += (d.type === 'missText' || d.type === 'labelText') ? 0.15 : 0.4;
             d.life -= 0.02;
             return d.life > 0;
         });
@@ -285,6 +329,22 @@ class AttackEffects {
                 ctx.lineWidth = 2;
                 ctx.stroke();
                 ctx.restore();
+            } else if (p.type === 'critRay') {
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.angle);
+                const grad = ctx.createLinearGradient(0, 0, p.length, 0);
+                grad.addColorStop(0, 'rgba(255,180,0,0)');
+                grad.addColorStop(0.4, `rgba(255,220,80,${p.life * 0.9})`);
+                grad.addColorStop(1, 'rgba(255,100,0,0)');
+                ctx.strokeStyle = grad;
+                ctx.lineWidth = 4;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(p.length, 0);
+                ctx.stroke();
+                ctx.restore();
             } else if (p.type === 'dodgeTrail') {
                 ctx.save();
                 ctx.translate(p.x, p.y);
@@ -308,6 +368,15 @@ class AttackEffects {
                 ctx.font = "bold 36px Arial";
                 ctx.textAlign = "center";
                 ctx.fillText("MISS", d.x, d.y);
+            } else if (d.type === 'labelText') {
+                const hex = d.color || '#FFB300';
+                const r = parseInt(hex.slice(1, 3), 16);
+                const g = parseInt(hex.slice(3, 5), 16);
+                const b = parseInt(hex.slice(5, 7), 16);
+                ctx.fillStyle = `rgba(${r},${g},${b},${d.life})`;
+                ctx.font = `bold ${d.fontSize || 36}px Arial`;
+                ctx.textAlign = "center";
+                ctx.fillText(d.text, d.x, d.y);
             } else {
                 ctx.fillStyle = `rgba(255, 50, 50, ${d.life})`;
                 ctx.font = "bold 40px Arial";

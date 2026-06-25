@@ -8,19 +8,20 @@ import { getV2MagicImpactMs } from './skill_v2_effects.js';
 import { MonsterDB } from './MonsterDB.js';
 import {
     BattleEngine,
-    KILL_EXP_PER_MONSTER,
-    computeDamage,
+    sumKillExpForKills,
+    applyMeleePhysicalHit,
+    computeV2ComboHitDamageWithCrit,
+    computeV2PowerSlashDamageWithCrit,
     computeSkillDamage,
     computeSkillHeal,
     computeSkillMpCost,
     computeV2ComboHitCount,
-    computeV2ComboHitDamage,
-    computeV2PowerSlashDamage,
     computeV2MagicDamage,
     rollPhysicalHit,
     rollSkillHit,
     rollV2PowerSlashHit,
     rollMonsterDrops,
+    pickEncounterMonster,
     isTargetBlocked as beIsTargetBlocked,
     findBlocker as beFindBlocker,
 } from './BattleEngine.js';
@@ -88,11 +89,50 @@ function getBattleUsername() {
     }
 }
 
+function resolveEquippedWeaponClass() {
+    const eq = window.playerEquipment?.weapon;
+    if (!eq?.id) return null;
+    const db = window.ITEM_DATABASE?.[String(eq.id)];
+    return db?.weaponClass || null;
+}
+
+function getEquippedWeaponBattleBonus() {
+    const w = window.WeaponInstanceStats;
+    const eq = window.playerEquipment?.weapon;
+    if (!eq) return { atk: 0, agi: 0, hit: 0, crit: 0, ctr: 0 };
+    if (w?.sumWeaponBonuses) return w.sumWeaponBonuses(eq);
+    return {
+        atk: Number(eq.stats?.atk) || 0,
+        agi: Number(eq.stats?.agi) || 0,
+        hit: Number(eq.stats?.hit) || 0,
+        crit: Number(eq.stats?.crit) || 0,
+        ctr: Number(eq.stats?.ctr) || 0,
+    };
+}
+
+function applyWeaponBonusesToBattleUnit(unit, bonus) {
+    if (!unit || !bonus) return unit;
+    unit.atk = (Number(unit.atk) || 0) + (Number(bonus.atk) || 0);
+    unit.agi = (Number(unit.agi) || 0) + (Number(bonus.agi) || 0);
+    unit.hitBonus = (Number(unit.hitBonus) || 0) + (Number(bonus.hit) || 0);
+    unit.critBonus = (Number(unit.critBonus) || 0) + (Number(bonus.crit) || 0);
+    unit.ctrBonus = (Number(unit.ctrBonus) || 0) + (Number(bonus.ctr) || 0);
+    return unit;
+}
+
 function resolvePetMonsterId(raw) {
     if (raw == null) return 1;
     const s = String(raw);
     if (s.includes('_')) return parseInt(s.split('_')[1], 10) || 1;
     return parseInt(s, 10) || 1;
+}
+
+function resolveLootDisplayName(itemId, fallbackName) {
+    const id = Number(itemId) || 0;
+    const info = typeof window.getItemInfo === 'function' ? window.getItemInfo(String(id)) : null;
+    if (info?.name) return info.name;
+    if (fallbackName && !/^物品\d+$/.test(fallbackName)) return fallbackName;
+    return `物品${id}`;
 }
 
 export class GameController {
@@ -516,7 +556,9 @@ export class GameController {
         const rawData = this.tierInfo || {};
 
         const pBP = rawData.bp || { vit: 10, str: 10, tgh: 10, agi: 10, mag: 5 };
-        const heroStats = this.engine.calcStats(pBP);
+        const masterySkills = this.playerSkills?.length ? this.playerSkills : (window.playerSkills || []);
+        const heroStats = this.engine.calcHeroStats(pBP, masterySkills);
+        const localWeaponBonus = getEquippedWeaponBattleBonus();
 
         if (this.partyBattle && Array.isArray(this.tierInfo?.units) && this.tierInfo.units.length > 0) {
             this.tierInfo.units.forEach(ud => {
@@ -528,6 +570,9 @@ export class GameController {
                     atk: ud.atk,
                     def: ud.def,
                     agi: ud.agi,
+                    hitBonus: ud.hitBonus || 0,
+                    critBonus: ud.critBonus || 0,
+                    ctrBonus: ud.ctrBonus || 0,
                     curHp: ud.hp,
                     maxHp: ud.maxHp,
                     alive: ud.alive !== false,
@@ -551,7 +596,10 @@ export class GameController {
             partyList.slice(0, 5).forEach((member, index) => {
                 const slotNumber = partySlotNumbers[index] ?? 4;
                 const memberBP = (member && member.bp) || (index === 0 ? pBP : { vit: 10, str: 10, tgh: 10, agi: 10, mag: 5 });
-                const memberStats = this.engine.calcStats(memberBP);
+                const memberSkills = (member && member.skills && member.skills.length)
+                    ? member.skills
+                    : (index === 0 ? masterySkills : []);
+                const memberStats = this.engine.calcHeroStats(memberBP, memberSkills);
                 const unitId = member.unitId || (index === 0 ? 'player-main' : `player-${member.socketId || index}`);
                 const unit = {
                     id: unitId, side: 'blue', isHero: true, slotNumber,
@@ -561,6 +609,7 @@ export class GameController {
                     skin: Number((member && member.skin) || (index === 0 ? rawData.skin || 0 : 0)),
                     alive: true, isDefending: false, isFleeing: false
                 };
+                if (index === 0) applyWeaponBonusesToBattleUnit(unit, localWeaponBonus);
                 this.initUnitPos3D(unit, true);
                 this.units.push(unit);
             });
@@ -574,6 +623,7 @@ export class GameController {
                 skin: Number(rawData.skin || 0),
                 alive: true, isDefending: false, isFleeing: false
             };
+            applyWeaponBonusesToBattleUnit(unit, localWeaponBonus);
             this.initUnitPos3D(unit, true);
             this.units.push(unit);
         }
@@ -608,12 +658,11 @@ export class GameController {
                 ? Math.floor(Math.random() * (this.tierInfo.quantity[1] - this.tierInfo.quantity[0] + 1)) + this.tierInfo.quantity[0]
                 : this.tierInfo.quantity)
             : 1;
-        const monsterList = this.tierInfo?.monsters || ["monster_001"];
 
         if (this.enemyDefinitions && this.enemyDefinitions.length > 0) {
             for (let i = 0; i < this.enemyDefinitions.length; i++) {
                 const ed = this.enemyDefinitions[i];
-                const mIdString = ed.battleData?.monsterKey || monsterList[Math.floor(Math.random() * monsterList.length)];
+                const mIdString = ed.battleData?.monsterKey || pickEncounterMonster(this.tierInfo);
                 const eData = MonsterDB[mIdString] || MonsterDB["monster_001"];
                 const rawSlot = ed.slotNumber ?? ed.slotIndex ?? i;
                 const slotNumber = this.normalizeRedSlotNumber(rawSlot);
@@ -632,7 +681,7 @@ export class GameController {
                 const enemyStats = this.engine.calcStats(calculatedBP);
                 const unit = {
                     id: ed.unitId || `enemy-${i}`, side: 'red', isHero: false, slotNumber,
-                    name: eData.name, level: monsterLevel, ...enemyStats,
+                    name: ed.name || eData.name, level: monsterLevel, ...enemyStats,
                     curHp: enemyStats.hp, maxHp: enemyStats.hp,
                     alive: true, isDefending: false, isFleeing: false,
                     pet_id: parseInt(eData.id), monsterKey: mIdString,
@@ -646,7 +695,7 @@ export class GameController {
             for (let i = 0; i < enemyCount; i++) {
                 const slotNumber = availableSlots[i];
                 if (slotNumber === undefined) continue;
-                const mIdString = monsterList[Math.floor(Math.random() * monsterList.length)];
+                const mIdString = pickEncounterMonster(this.tierInfo);
                 const eData = MonsterDB[mIdString] || MonsterDB["monster_001"];
 
                 const statMap = { v: 'vit', s: 'str', t: 'tgh', q: 'agi', m: 'mag' };
@@ -954,14 +1003,25 @@ export class GameController {
     }
 
     formatBattleLootItems(source) {
-        if (Array.isArray(source) && source.length) return source;
+        if (Array.isArray(source) && source.length) {
+            return source.map(i => {
+                const id = parseInt(i.itemId ?? i.id, 10);
+                const info = typeof window.getItemInfo === 'function' ? window.getItemInfo(String(id)) : null;
+                return {
+                    itemId: id,
+                    qty: i.qty,
+                    name: resolveLootDisplayName(id, i.name),
+                    iconID: info?.iconID ?? i.iconID ?? id,
+                };
+            });
+        }
         return Object.entries(source || {}).map(([itemId, qty]) => {
             const id = parseInt(itemId, 10);
             const info = typeof window.getItemInfo === 'function' ? window.getItemInfo(String(id)) : null;
             return {
                 itemId: id,
                 qty,
-                name: info?.name || `物品${id}`,
+                name: resolveLootDisplayName(id, null),
                 iconID: info?.iconID ?? id,
             };
         });
@@ -1513,7 +1573,7 @@ export class GameController {
                 petKills: mine?.petKills || 0,
                 heroLeveledUp: !!mine?.leveledUp,
                 petLeveledUp: !!mine?.petLeveledUp,
-                lootItems: mine?.lootItems || [],
+                lootItems: this.formatBattleLootItems(mine?.lootItems || []),
                 skillExpReport: mine?.skillExpReport || [],
             };
         }
@@ -1525,17 +1585,24 @@ export class GameController {
         );
         const heroKills = win ? this.killLog.filter(k => k.killerId === playerUnit?.id).length : 0;
         const petKills = win ? this.killLog.filter(k => k.killerId === myPetUnit?.id).length : 0;
+        const resolveVictimLevel = (k) => {
+            if (k.victimLevel != null) return k.victimLevel;
+            const victim = this.units.find(u => u.id === k.victimId);
+            return victim?.level ?? 1;
+        };
         return {
             win: !!win,
             heroName,
             petName,
-            heroExp: heroKills * KILL_EXP_PER_MONSTER,
-            petExp: petKills * KILL_EXP_PER_MONSTER,
+            heroExp: win ? sumKillExpForKills(this.killLog, playerUnit?.id, resolveVictimLevel) : 0,
+            petExp: win ? sumKillExpForKills(this.killLog, myPetUnit?.id, resolveVictimLevel) : 0,
             heroKills,
             petKills,
             heroLeveledUp: !!this._heroLeveledUp,
             petLeveledUp: false,
-            lootItems: this.lootGrantedFromServer || this.formatBattleLootItems(this.battleLoot),
+            lootItems: this.formatBattleLootItems(
+                this.lootGrantedFromServer || this.battleLoot
+            ),
             skillExpReport: this.skillExpReport || [],
         };
     }
@@ -1561,7 +1628,11 @@ export class GameController {
         if (!items.length) {
             return '<div class="battle-result-line muted">獲得物品：無</div>';
         }
-        const text = items.map(i => `${i.name} ×${i.qty}`).join('、');
+        const text = items.map(i => {
+            const id = Number(i.itemId ?? i.id ?? 0);
+            const name = resolveLootDisplayName(id, i.name);
+            return `${name} ×${i.qty}`;
+        }).join('、');
         return `<div class="battle-result-line">獲得物品：${text}</div>`;
     }
 
@@ -1687,6 +1758,8 @@ export class GameController {
                     targetAlive: cmd.targetAlive,
                     missed: cmd.missed,
                     isMagic: cmd.isMagic,
+                    isCrit: cmd.isCrit,
+                    counterChain: cmd.counterChain || [],
                 });
             } else if (cmd.type === 'skill') {
                 const target = this.findUnit(cmd.targetId);
@@ -1710,6 +1783,8 @@ export class GameController {
                         noReturnHome: cmd.hitIndex < cmd.comboTotal - 1,
                         damage: cmd.damage,
                         missed: cmd.missed,
+                        isCrit: cmd.isCrit,
+                        counterChain: cmd.counterChain || [],
                         targetHpAfter: cmd.targetHpAfter,
                         targetAlive: cmd.targetAlive,
                     });
@@ -1726,6 +1801,8 @@ export class GameController {
                         level: cmd.level ?? 1,
                         damage: cmd.damage,
                         missed: cmd.missed,
+                        isCrit: cmd.isCrit,
+                        counterChain: cmd.counterChain || [],
                         targetHpAfter: cmd.targetHpAfter,
                         targetAlive: cmd.targetAlive,
                     });
@@ -2015,7 +2092,7 @@ export class GameController {
         } else {
             target.alive = target.curHp > 0;
         }
-        if (dmg > 0) target.shake = 10;
+        if (dmg > 0 && !opts.skipShake) target.shake = 10;
 
         const killed = wasAlive && !target.alive && target.side === 'red';
         if (killed) {
@@ -2023,9 +2100,156 @@ export class GameController {
                 killerId: attacker.id,
                 victimId: target.id,
                 monsterKey: target.monsterKey,
+                victimLevel: target.level ?? 1,
             });
         }
         return { dmg: dmg || 0, missed: false, wasAlive, killed };
+    }
+
+    playCritHitReact(victim, attacker) {
+        return new Promise(resolve => {
+            if (!victim || !attacker) {
+                resolve();
+                return;
+            }
+            const home = this.getUnitHome3D(victim);
+            if (!victim.pos3D) victim.pos3D = { ...home };
+
+            const vPos = victim.pos3D;
+            const aPos = attacker.pos3D || this.getUnitHome3D(attacker);
+            let dx = vPos.x - aPos.x;
+            let dz = vPos.z - aPos.z;
+            const len = Math.hypot(dx, dz) || 1;
+            dx /= len;
+            dz /= len;
+            const knockDist = 0.7 * BATTLE_VISUAL_SCALE;
+            const backX = home.x + dx * knockDist;
+            const backZ = home.z + dz * knockDist;
+
+            const phase1 = 550;
+            const phase2 = 350;
+            let startTs = null;
+
+            const anim = (ts) => {
+                if (startTs == null) startTs = ts;
+                const elapsed = ts - startTs;
+
+                if (elapsed < phase1) {
+                    const t = elapsed / phase1;
+                    const ease = t * (2 - t);
+                    victim.pos3D.x = home.x + (backX - home.x) * ease;
+                    victim.pos3D.z = home.z + (backZ - home.z) * ease;
+                    victim.critSpinAngle = ease * Math.PI * 4;
+                } else if (elapsed < phase1 + phase2) {
+                    const t = (elapsed - phase1) / phase2;
+                    const ease = t * (2 - t);
+                    victim.pos3D.x = backX + (home.x - backX) * ease;
+                    victim.pos3D.z = backZ + (home.z - backZ) * ease;
+                    victim.critSpinAngle = (1 - ease) * Math.PI * 4;
+                } else {
+                    victim.pos3D.x = home.x;
+                    victim.pos3D.z = home.z;
+                    victim.pos3D.y = home.y;
+                    victim.critSpinAngle = 0;
+                    resolve();
+                    return;
+                }
+                requestAnimationFrame(anim);
+            };
+            requestAnimationFrame(anim);
+        });
+    }
+
+    async playMeleeHitFx(attacker, target, { dmg = 0, missed = false, isCrit = false } = {}) {
+        if (!this.renderer) return;
+        const targetPos3D = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
+        const attackerPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
+
+        if (missed) {
+            if (this.renderer.trigger3DMissParticle) {
+                this.renderer.trigger3DMissParticle(targetPos3D);
+            }
+            return;
+        }
+
+        if (isCrit) {
+            if (this.renderer.trigger3DCritAttack) {
+                this.renderer.trigger3DCritAttack(targetPos3D, dmg);
+            } else if (this.renderer.trigger3DAttackParticle) {
+                this.renderer.trigger3DAttackParticle(targetPos3D, dmg);
+            }
+            if (this.renderer.trigger3DLabelText) {
+                this.renderer.trigger3DLabelText(attackerPos3D, 'Critical', '#FFB300', 38);
+            }
+            await this.playCritHitReact(target, attacker);
+            return;
+        }
+
+        if (this.renderer.trigger3DAttackParticle) {
+            this.renderer.trigger3DAttackParticle(targetPos3D, dmg);
+        }
+    }
+
+    async performCounterStrike(counterer, target, opts = {}) {
+        if (!counterer || !target) return;
+
+        counterer.isAttacking = true;
+        const countererPos = counterer.pos3D || this.getUnitHome3D(counterer);
+
+        if (this.renderer?.playCounterGatherEffect) {
+            await this.renderer.playCounterGatherEffect(countererPos);
+        }
+        if (this.renderer?.trigger3DLabelText) {
+            this.renderer.trigger3DLabelText(countererPos, 'Counter', '#00E5FF', 34);
+        }
+        await delay(100);
+
+        if (opts.targetHpAfter != null) {
+            this.applyHitResult(counterer, target, { ...opts, skipShake: opts.isCrit });
+        }
+
+        await this.playMeleeHitFx(counterer, target, {
+            dmg: opts.damage || 0,
+            missed: !!opts.missed,
+            isCrit: !!opts.isCrit,
+        });
+
+        counterer.isAttacking = false;
+        await delay(Math.floor(COMBAT_HIT_PAUSE_MS * 0.65));
+    }
+
+    async playCounterChain(chain) {
+        if (!Array.isArray(chain) || chain.length === 0) return;
+        for (const entry of chain) {
+            const counterer = this.findUnit(entry.attackerId);
+            const target = this.findUnit(entry.targetId);
+            if (!counterer || !target) continue;
+            await this.performCounterStrike(counterer, target, entry);
+            if (this.checkBattleEnd()) break;
+        }
+    }
+
+    recordClientKillOnMeleeHit(attacker, defender) {
+        if (defender.side === 'red' && !defender.alive) {
+            const already = this.killLog.some(k => k.victimId === defender.id);
+            if (!already) {
+                this.killLog.push({
+                    killerId: attacker.id,
+                    victimId: defender.id,
+                    monsterKey: defender.monsterKey,
+                    victimLevel: defender.level ?? 1,
+                });
+            }
+        }
+    }
+
+    resolveLocalMeleeHit(attacker, target, options = {}) {
+        const onKill = (killer, victim) => this.recordClientKillOnMeleeHit(killer, victim);
+        return applyMeleePhysicalHit(attacker, target, Math.random, {
+            getUnitId: (u) => u.id,
+            onKill,
+            ...options,
+        });
     }
 
     async performSkillMoveHit(attacker, target, opts = {}) {
@@ -2049,6 +2273,22 @@ export class GameController {
         const effectId = opts.effectId;
         const isTechnique = effectId?.startsWith('ml_v2_') && !effectId?.includes('magic');
 
+        let hit = opts;
+        let hpResolved = false;
+        if (opts.damage == null && !this.partyBattle) {
+            hit = this.resolveLocalMeleeHit(attacker, target, opts.meleeResolve || {});
+            hpResolved = true;
+            opts = {
+                ...opts,
+                damage: hit.damage,
+                missed: hit.missed,
+                isCrit: hit.isCrit,
+                counterChain: hit.counterChain,
+                targetHpAfter: hit.targetHpAfter,
+                targetAlive: hit.targetAlive,
+            };
+        }
+
         if (opts.missed) {
             target.evadeShift = 14;
             target.evadeDir = Math.random() > 0.5 ? 1 : -1;
@@ -2071,20 +2311,32 @@ export class GameController {
                 });
             }
 
-            const { dmg, killed } = this.applyHitResult(attacker, target, opts);
+            if (!hpResolved && (opts.damage != null || opts.targetHpAfter != null)) {
+                this.applyHitResult(attacker, target, { ...opts, skipShake: opts.isCrit });
+            } else if (hpResolved && hit.damage > 0 && !hit.isCrit) {
+                target.shake = 10;
+            }
 
-            if (dmg > 0) {
+            if (opts.isCrit) {
+                await this.playMeleeHitFx(attacker, target, {
+                    dmg: opts.damage || 0,
+                    missed: false,
+                    isCrit: true,
+                });
+            } else if ((opts.damage || 0) > 0) {
                 if (this.renderer?.trigger3DDamageNumber) {
-                    this.renderer.trigger3DDamageNumber(targetPos3D, dmg);
+                    this.renderer.trigger3DDamageNumber(targetPos3D, opts.damage);
                 } else if (this.renderer?.trigger3DAttackParticle) {
-                    this.renderer.trigger3DAttackParticle(targetPos3D, dmg);
+                    this.renderer.trigger3DAttackParticle(targetPos3D, opts.damage);
                 }
             }
+        }
 
-            if (killed) {
-                const loot = this.playKillLootVFX(target, attacker).catch(() => {});
-                if (!opts.noReturnHome) await loot;
-            }
+        await this.playCounterChain(opts.counterChain || []);
+
+        const killed = !opts.missed && target.side === 'red' && !target.alive;
+        if (killed && !opts.noReturnHome) {
+            await this.playKillLootVFX(target, attacker).catch(() => {});
         }
 
         if (!opts.noReturnHome) {
@@ -2104,88 +2356,75 @@ export class GameController {
             attacker.combatSlowMove = true;
             attacker.isAttacking = false;
 
-            const home3D = this.getUnitHome3D(attacker);
             const attackPos = this.getAttackApproachPos(attacker, target);
 
             if (!opts.skipCamera) {
                 this.playExecutionCameraIfNeeded(attacker, target);
             }
 
-            this.moveSmooth3D(attacker, attackPos, () => {
+            this.moveSmooth3D(attacker, attackPos, async () => {
                 attacker.isAttacking = true;
 
-                const wasAlive = target.alive && target.curHp > 0;
-                let dmg = 0;
-                let missed = false;
-
+                let hit;
                 if (opts.damage != null) {
-                    missed = !!opts.missed;
-                    dmg = opts.damage;
-                    if (missed) {
+                    hit = {
+                        damage: opts.damage,
+                        missed: !!opts.missed,
+                        isCrit: !!opts.isCrit,
+                        counterChain: opts.counterChain || [],
+                        targetHpAfter: opts.targetHpAfter,
+                        targetAlive: opts.targetAlive,
+                    };
+                    if (hit.missed) {
                         target.evadeShift = 14;
                         target.evadeDir = Math.random() > 0.5 ? 1 : -1;
                     } else {
-                        target.curHp = opts.targetHpAfter != null ? opts.targetHpAfter : Math.max(0, target.curHp - dmg);
-                        target.alive = opts.targetAlive != null ? opts.targetAlive : target.curHp > 0;
-                        if (dmg > 0) target.shake = 10;
+                        this.applyHitResult(attacker, target, { ...opts, skipShake: hit.isCrit });
                     }
                 } else {
-                    const isMagic = !!opts.isMagic;
-                    missed = !rollPhysicalHit(attacker, target, Math.random, isMagic);
-                    if (missed) {
+                    hit = this.resolveLocalMeleeHit(attacker, target, {
+                        rollHit: () => rollPhysicalHit(attacker, target, Math.random, !!opts.isMagic),
+                    });
+                    if (hit.missed) {
                         target.evadeShift = 14;
                         target.evadeDir = Math.random() > 0.5 ? 1 : -1;
-                    } else {
-                        dmg = computeDamage(attacker, target, target.isDefending);
-                        target.curHp = Math.max(0, target.curHp - dmg);
-                        target.alive = target.curHp > 0;
+                    } else if (hit.damage > 0 && !hit.isCrit) {
                         target.shake = 10;
                     }
                 }
 
-                if (!missed && wasAlive && !target.alive && target.side === 'red') {
-                    this.killLog.push({
-                        killerId: attacker.id,
-                        victimId: target.id,
-                        monsterKey: target.monsterKey,
+                if (!opts.skipAttackFx && this.renderer) {
+                    await this.playMeleeHitFx(attacker, target, {
+                        dmg: hit.damage || 0,
+                        missed: hit.missed,
+                        isCrit: hit.isCrit,
                     });
                 }
 
-                if (!opts.skipAttackFx && this.renderer) {
-                    const targetPos3D = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
-                    if (typeof this.renderer.trigger3DAttackParticle === 'function') {
-                        if (missed) {
-                            if (typeof this.renderer.trigger3DMissParticle === 'function') {
-                                this.renderer.trigger3DMissParticle(targetPos3D);
-                            }
-                        } else {
-                            this.renderer.trigger3DAttackParticle(targetPos3D, dmg);
-                        }
-                    }
-                }
+                await this.playCounterChain(hit.counterChain || []);
 
-                const afterHitFx = () => {
-                    setTimeout(() => {
-                        if (opts.noReturnHome) {
-                            attacker.isAttacking = false;
-                            attacker.combatSlowMove = false;
-                            resolve();
-                            return;
-                        }
-                        const returnPos = this.getUnitHome3D(attacker);
+                const finishReturn = () => {
+                    if (opts.noReturnHome) {
                         attacker.isAttacking = false;
-                        this.moveSmooth3D(attacker, returnPos, () => {
-                            attacker.combatSlowMove = false;
-                            resolve();
-                        }, COMBAT_MOVE_FRAMES);
-                    }, COMBAT_HIT_PAUSE_MS);
+                        attacker.combatSlowMove = false;
+                        resolve();
+                        return;
+                    }
+                    const returnPos = this.getUnitHome3D(attacker);
+                    attacker.isAttacking = false;
+                    this.moveSmooth3D(attacker, returnPos, () => {
+                        attacker.combatSlowMove = false;
+                        resolve();
+                    }, COMBAT_MOVE_FRAMES);
                 };
 
-                const killed = !missed && wasAlive && !target.alive && target.side === 'red';
+                const killed = !hit.missed && target.side === 'red' && !target.alive;
                 if (killed) {
-                    this.playKillLootVFX(target, attacker).then(afterHitFx).catch(afterHitFx);
+                    await delay(COMBAT_HIT_PAUSE_MS);
+                    this.playKillLootVFX(target, attacker).then(finishReturn).catch(finishReturn);
                 } else {
-                    afterHitFx();
+                    await delay(COMBAT_HIT_PAUSE_MS);
+                    finishReturn();
                 }
             }, COMBAT_MOVE_FRAMES);
         });
@@ -2260,6 +2499,7 @@ export class GameController {
                                 killerId: attacker.id,
                                 victimId: target.id,
                                 monsterKey: target.monsterKey,
+                                victimLevel: target.level ?? 1,
                             });
                         }
                     }
@@ -2321,8 +2561,10 @@ export class GameController {
             if (!target) break;
             target = this.resolveSkillTarget(attacker, target);
 
-            const missed = !rollPhysicalHit(attacker, target, Math.random);
-            const dmg = missed ? 0 : computeV2ComboHitDamage(attacker, target, level);
+            const hit = this.resolveLocalMeleeHit(attacker, target, {
+                rollHit: () => rollPhysicalHit(attacker, target, Math.random),
+                computeHitDamage: () => computeV2ComboHitDamageWithCrit(attacker, target, level),
+            });
 
             await this.performSkillMoveHit(attacker, target, {
                 effectId,
@@ -2331,8 +2573,12 @@ export class GameController {
                 skipCamera: i > 0,
                 fastMove: i > 0,
                 noReturnHome: i < hits - 1,
-                damage: dmg,
-                missed,
+                damage: hit.damage,
+                missed: hit.missed,
+                isCrit: hit.isCrit,
+                counterChain: hit.counterChain,
+                targetHpAfter: hit.targetHpAfter,
+                targetAlive: hit.targetAlive,
             });
             if (this.checkBattleEnd()) {
                 attacker.isAttacking = false;
@@ -2351,14 +2597,20 @@ export class GameController {
         this.playExecutionCameraIfNeeded(attacker, target, 0);
         await this.playTechChargeAtHome(attacker, target, effectId, level);
 
-        const missed = !rollV2PowerSlashHit(attacker, target, level);
-        const dmg = missed ? 0 : computeV2PowerSlashDamage(attacker, target, level);
+        const hit = this.resolveLocalMeleeHit(attacker, target, {
+            rollHit: () => rollV2PowerSlashHit(attacker, target, level),
+            computeHitDamage: () => computeV2PowerSlashDamageWithCrit(attacker, target, level),
+        });
 
         await this.performSkillMoveHit(attacker, target, {
             effectId,
             level,
-            damage: dmg,
-            missed,
+            damage: hit.damage,
+            missed: hit.missed,
+            isCrit: hit.isCrit,
+            counterChain: hit.counterChain,
+            targetHpAfter: hit.targetHpAfter,
+            targetAlive: hit.targetAlive,
         });
         attacker.isAttacking = false;
     }
@@ -2457,7 +2709,12 @@ export class GameController {
                 console.warn('[endBattle] 無法取得 username，跳過 DB 結算（HP/EXP/掉落）');
             } else if (playerUnit) {
                 const heroKills = win ? this.killLog.filter(k => k.killerId === playerUnit.id).length : 0;
-                const heroExp = heroKills * KILL_EXP_PER_MONSTER;
+                const resolveVictimLevel = (k) => {
+                    if (k.victimLevel != null) return k.victimLevel;
+                    const victim = this.units.find(u => u.id === k.victimId);
+                    return victim?.level ?? 1;
+                };
+                const heroExp = win ? sumKillExpForKills(this.killLog, playerUnit.id, resolveVictimLevel) : 0;
                 const kills = win
                     ? this.killLog.filter(k => k.monsterKey).map(k => ({ monsterKey: k.monsterKey }))
                     : [];
@@ -2474,6 +2731,7 @@ export class GameController {
                             win: !!win,
                             kills,
                             skillUses: this.buildSkillUsesPayload(),
+                            equippedWeaponClass: resolveEquippedWeaponClass(),
                         })
                     });
                     const resData = await response.json();
@@ -2509,7 +2767,12 @@ export class GameController {
                 const charId = window.player?.char_id;
                 const finalHp = Math.max(0, myPetUnit.curHp);
                 const petKills = win ? this.killLog.filter(k => k.killerId === myPetUnit.id).length : 0;
-                const petExp = win ? petKills * KILL_EXP_PER_MONSTER : 0;
+                const resolveVictimLevel = (k) => {
+                    if (k.victimLevel != null) return k.victimLevel;
+                    const victim = this.units.find(u => u.id === k.victimId);
+                    return victim?.level ?? 1;
+                };
+                const petExp = win ? sumKillExpForKills(this.killLog, myPetUnit.id, resolveVictimLevel) : 0;
                 if (charId) {
                     try {
                         const resp = await fetch('https://molai.mycloudnas.com:3001/update-pet-battle-result', {
@@ -2561,6 +2824,13 @@ export class GameController {
             window.sendPlayerState({ ...window.player, isBattling: false });
         }
         this.shutdownBattleCanvas();
+
+        if (win && this.tierInfo?.floor5GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && window.currentMapConfig.currentLevel === 5
+            && typeof window.currentMapConfig.onFloor5GuardVictory === 'function') {
+            window.currentMapConfig.onFloor5GuardVictory();
+        }
     }
 
     shutdownBattleCanvas() {

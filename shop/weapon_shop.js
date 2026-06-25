@@ -40,7 +40,7 @@ const GOLD_BADGE = { x: 218, y: 8, w: 94, h: 28, r: 6 };
 const MAIN_PANEL = { x: 12, y: 8, w: 214, h: 142, r: 8 };
 const MAIN_ROW_H = 24;
 const MAIN_OPTS_START = 38;
-const BUY_PANEL = { x: 12, y: 8, w: 220, h: 200, r: 8 };
+const BUY_PANEL = { x: 12, y: 8, w: 220, h: 240, r: 8 };
 const BACK_BTN = { x: 16, y: 274, w: 88, h: 28 };
 const BUY_DIALOG = { x: 36, y: 64, w: 248, h: 168, r: 10 };
 
@@ -58,9 +58,14 @@ const mainOptions = [
     { icon: '📖', label: '學習技能', action: 'skill' },
 ];
 
-const buyCatalog = [{ itemId: 2, price: 50 }];
+const buyCatalog = [
+    { itemId: 4, price: 100 },
+    { itemId: 5, price: 100 },
+    { itemId: 6, price: 100 },
+    { itemId: 7, price: 100 },
+];
 
-const BUY_ROW_H = 52;
+const BUY_ROW_H = 56;
 const BUY_ICON_BOX = 42;
 
 let canvas = null;
@@ -641,6 +646,21 @@ function buyRowRect(index) {
     return { x: p.x + 8, y, w: p.w - 16, h: BUY_ROW_H - 4 };
 }
 
+function formatShopStatsPreview(dbData) {
+    if (window.WeaponInstanceStats?.formatStatsRangePreview) {
+        return window.WeaponInstanceStats.formatStatsRangePreview(dbData);
+    }
+    return '';
+}
+
+function truncateShopText(text, maxLen) {
+    if (window.WeaponInstanceStats?.truncateText) {
+        return window.WeaponInstanceStats.truncateText(text, maxLen);
+    }
+    const s = String(text || '');
+    return s.length <= maxLen ? s : s.slice(0, maxLen - 1) + '…';
+}
+
 function drawBuyView() {
     const p = BUY_PANEL;
     drawParchmentRect(p.x, p.y, p.w, p.h, p.r);
@@ -672,13 +692,23 @@ function drawBuyView() {
         drawItemIconInBox(entry.itemId, iconX, iconY, BUY_ICON_BOX, BUY_ICON_BOX);
 
         const textX = iconX + BUY_ICON_BOX + 10;
-        const textMidY = row.y + row.h / 2;
+        const textTopY = row.y + 10;
         ctx.fillStyle = PARCH.ink;
         ctx.font = FONT.menu;
-        ctx.fillText(info?.name || `物品${entry.itemId}`, textX, textMidY - 2);
+        ctx.fillText(info?.name || `物品${entry.itemId}`, textX, textTopY);
+        ctx.fillStyle = PARCH.inkMuted;
+        ctx.font = FONT.hint;
+        if (info?.description) {
+            ctx.fillText(truncateShopText(info.description, 22), textX, textTopY + 14);
+        }
+        const statsPreview = formatShopStatsPreview(info);
+        if (statsPreview) {
+            ctx.fillStyle = PARCH.inkSoft;
+            ctx.fillText(truncateShopText(statsPreview, 24), textX, textTopY + 28);
+        }
         ctx.fillStyle = PARCH.gold;
         ctx.font = FONT.gold;
-        ctx.fillText(`${entry.price}G`, textX, textMidY + 14);
+        ctx.fillText(`${entry.price}G`, textX, row.y + row.h - 8);
     });
 }
 
@@ -837,10 +867,19 @@ function drawBuyConfirmDialog() {
     const tx = btns.iconBox.x + btns.iconBox.w + 12;
     ctx.fillStyle = PARCH.ink;
     ctx.font = FONT.menu;
-    ctx.fillText(info?.name || `物品${entry.itemId}`, tx, d.y + 48);
+    ctx.fillText(info?.name || `物品${entry.itemId}`, tx, d.y + 44);
+    ctx.fillStyle = PARCH.inkMuted;
+    ctx.font = FONT.hint;
+    if (info?.description) {
+        ctx.fillText(truncateShopText(info.description, 26), tx, d.y + 58);
+    }
+    const statsPreview = formatShopStatsPreview(info);
+    if (statsPreview) {
+        ctx.fillText(truncateShopText(statsPreview, 28), tx, d.y + 72);
+    }
     ctx.fillStyle = PARCH.inkMuted;
     ctx.font = FONT.body;
-    ctx.fillText(`單價 ${entry.price}G`, tx, d.y + 66);
+    ctx.fillText(`單價 ${entry.price}G`, tx, d.y + 88);
 
     const drawQtyBtn = (r, label, key) => {
         const hov = hoverBtn === key;

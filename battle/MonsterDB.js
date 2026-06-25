@@ -287,7 +287,7 @@ export const MonsterDB = {
     },
     "bp": {
       "v": 22,
-      "s": 15,
+      "s": 25,
       "t": 15,
       "q": 18,
       "m": 40
@@ -337,7 +337,7 @@ export const MonsterDB = {
     },
     "bp": {
       "v": 15,
-      "s": 10,
+      "s": 20,
       "t": 10,
       "q": 45,
       "m": 30
@@ -859,10 +859,10 @@ export const MonsterDB = {
     },
     "bp": {
       "v": 25,
-      "s": 10,
+      "s": 15,
       "t": 20,
       "q": 15,
-      "m": 45
+      "m": 40
     },
     "skillSlot": 8
   },
@@ -933,5 +933,31 @@ export const MonsterDB = {
       "m": 40
     },
     "skillSlot": 7
+  },
+  "monster_056": {
+    id: "051",
+    name: "新手妖草",
+    race: "植物",
+    attributes: { earth: 8, water: 2 },
+    bp: { v: 25, s: 15, t: 20, q: 15, m: 45 },
+    skillSlot: 8
+  },
+  "boss_001": {
+    "id": "011",
+    "name": "第五層地下城守衛",
+    "race": "人型",
+    "attributes": {
+      "wind": 8,
+      "fire": 2
+    },
+    "bp": {
+      "v": 128,
+      "s": 22,
+      "t": 28,
+      "q": 17,
+      "m": 15
+    },
+    "skillSlot": 7
   }
+
 };

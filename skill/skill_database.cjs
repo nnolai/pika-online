@@ -2,6 +2,13 @@
 
 const LEARN_PRICE = 200;
 const SKILL_EXP_PER_USE = 10;
+const MASTERY_BATTLE_EXP = 10;
+const MASTERY_ATK_PER_LEVEL = 20;
+const MAGIC_MASTERY_MP_PER_LEVEL = 150;
+const STAMINA_MASTERY_HP_PER_LEVEL = 70;
+const MP_RECOVERY_BASE_PCT = 10;
+const MP_RECOVERY_PCT_PER_LEVEL = 4;
+const MP_RECOVERY_COOLDOWN_MS = 10 * 60 * 1000;
 const SKILL_MAX_LEVEL = 10;
 
 const SKILL_CATALOG = {
@@ -75,6 +82,41 @@ const SKILL_CATALOG = {
         baseMp: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_wind',
         skillKind: 'v2_magic', element: 'wind',
     },
+    life_sword_mastery: {
+        skillKey: 'life_sword_mastery', name: '劍術精通', category: 'life', subCategory: 'mastery',
+        baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'weapon_mastery', weaponClass: 'sword',
+    },
+    life_axe_mastery: {
+        skillKey: 'life_axe_mastery', name: '斧術精通', category: 'life', subCategory: 'mastery',
+        baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'weapon_mastery', weaponClass: 'axe',
+    },
+    life_spear_mastery: {
+        skillKey: 'life_spear_mastery', name: '槍術精通', category: 'life', subCategory: 'mastery',
+        baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'weapon_mastery', weaponClass: 'spear',
+    },
+    life_bow_mastery: {
+        skillKey: 'life_bow_mastery', name: '弓術精通', category: 'life', subCategory: 'mastery',
+        baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'weapon_mastery', weaponClass: 'bow',
+    },
+    life_magic_mastery: {
+        skillKey: 'life_magic_mastery', name: '魔力精通', category: 'life', subCategory: 'mastery',
+        baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'mp_mastery', mpPerLevel: MAGIC_MASTERY_MP_PER_LEVEL,
+    },
+    life_mp_recovery: {
+        skillKey: 'life_mp_recovery', name: '魔力恢復', category: 'life', subCategory: 'support',
+        baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'mp_recovery',
+    },
+    life_stamina_mastery: {
+        skillKey: 'life_stamina_mastery', name: '體力精通', category: 'life', subCategory: 'mastery',
+        baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'hp_mastery', hpPerLevel: STAMINA_MASTERY_HP_PER_LEVEL,
+    },
 };
 
 const WEAPON_SHOP_SKILL_KEYS = [
@@ -89,6 +131,21 @@ const MAGIC_SHOP_SKILL_KEYS = [
     'ml_v2_magic_wind',
     'ml_recover',
     'life_meditate',
+    'life_magic_mastery',
+    'life_mp_recovery',
+];
+
+const ADVENTURE_SHOP_SKILL_KEYS = [
+    'life_sword_mastery',
+    'life_axe_mastery',
+    'life_spear_mastery',
+    'life_bow_mastery',
+    'life_stamina_mastery',
+];
+
+const STAT_MASTERY_BATTLE_EXP_KEYS = [
+    'life_magic_mastery',
+    'life_stamina_mastery',
 ];
 
 const SHOP_SKILL_KEYS = Object.keys(SKILL_CATALOG);
@@ -97,13 +154,30 @@ function getSkillMeta(skillKey) {
     return SKILL_CATALOG[skillKey] || null;
 }
 
+function getMasteryKeyByWeaponClass(weaponClass) {
+    const meta = Object.values(SKILL_CATALOG).find(
+        (m) => m.skillKind === 'weapon_mastery' && m.weaponClass === weaponClass
+    );
+    return meta?.skillKey || null;
+}
+
 module.exports = {
     LEARN_PRICE,
     SKILL_EXP_PER_USE,
+    MASTERY_BATTLE_EXP,
+    MASTERY_ATK_PER_LEVEL,
+    MAGIC_MASTERY_MP_PER_LEVEL,
+    STAMINA_MASTERY_HP_PER_LEVEL,
+    MP_RECOVERY_BASE_PCT,
+    MP_RECOVERY_PCT_PER_LEVEL,
+    MP_RECOVERY_COOLDOWN_MS,
     SKILL_MAX_LEVEL,
     SKILL_CATALOG,
     SHOP_SKILL_KEYS,
     WEAPON_SHOP_SKILL_KEYS,
     MAGIC_SHOP_SKILL_KEYS,
+    ADVENTURE_SHOP_SKILL_KEYS,
+    STAT_MASTERY_BATTLE_EXP_KEYS,
     getSkillMeta,
+    getMasteryKeyByWeaponClass,
 };
