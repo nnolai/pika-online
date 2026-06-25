@@ -4,6 +4,7 @@ import { animateMode7Zoom, getMode7ZoomFactor } from '../modules/rendering.js';
 import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
 import { drawShopScene, fillShopFallback } from './shop_bg.js';
+import { isAnyShopBlocking } from './trade_shop_mutex.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -958,10 +959,7 @@ export function initAdventureShop() {
 
 export function startAdventureShopEntry(gridX, gridY) {
     if (window.isInAdventureShop || window.adventureShopEntryLock) return;
-    if (window.isInHospital || window.hospitalEntryLock) return;
-    if (window.isInWeaponShop || window.weaponShopEntryLock) return;
-    if (window.isInWellShop) return;
-    if (window.isInMagicShop || window.magicShopEntryLock) return;
+    if (isAnyShopBlocking(['isInAdventureShop'])) return;
     if (window.currentMapConfig?.mapId !== 'map003') return;
 
     window.adventureShopEntryLock = true;

@@ -265,6 +265,10 @@ async function applyMasteryBattleExp(charId, weaponClass, tx) {
 function getShopSkillKeys(skillDb, shop) {
     if (shop === 'magic') return skillDb.MAGIC_SHOP_SKILL_KEYS || [];
     if (shop === 'adventure') return skillDb.ADVENTURE_SHOP_SKILL_KEYS || [];
+    if (shop === 'item') return skillDb.ITEM_SHOP_SKILL_KEYS || [];
+    if (shop === 'pet') return skillDb.PET_SHOP_SKILL_KEYS || [];
+    if (shop === 'armor') return skillDb.ARMOR_SHOP_SKILL_KEYS || [];
+    if (shop === 'grocery') return skillDb.GROCERY_SHOP_SKILL_KEYS || [];
     return skillDb.WEAPON_SHOP_SKILL_KEYS
         || skillDb.SHOP_SKILL_KEYS.filter((k) => k.startsWith('ml_v2_'));
 }
@@ -1350,6 +1354,10 @@ app.get('/shop-skills/:charId', async (req, res) => {
         const skillDb = await loadSkillDB();
         const shop = req.query.shop === 'magic' ? 'magic'
             : req.query.shop === 'adventure' ? 'adventure'
+            : req.query.shop === 'item' ? 'item'
+            : req.query.shop === 'pet' ? 'pet'
+            : req.query.shop === 'armor' ? 'armor'
+            : req.query.shop === 'grocery' ? 'grocery'
             : 'weapon';
         const shopKeys = getShopSkillKeys(skillDb, shop);
         for (const key of shopKeys) {
@@ -1396,10 +1404,22 @@ app.post('/learn-skill', async (req, res) => {
         if (!meta) return res.status(400).json({ success: false, message: '未知技能' });
         const shop = shopType === 'magic' ? 'magic'
             : shopType === 'adventure' ? 'adventure'
+            : shopType === 'item' ? 'item'
+            : shopType === 'pet' ? 'pet'
+            : shopType === 'armor' ? 'armor'
+            : shopType === 'grocery' ? 'grocery'
             : 'weapon';
         const shopKeys = getShopSkillKeys(skillDb, shop);
         if (shopKeys.length && !shopKeys.includes(skillKey)) {
-            const shopLabels = { magic: '魔術店', adventure: '冒險者公會', weapon: '武器店' };
+            const shopLabels = {
+                magic: '魔術店',
+                adventure: '冒險者公會',
+                weapon: '武器店',
+                item: '道具店',
+                pet: '寵物店',
+                armor: '防具店',
+                grocery: '雜貨店',
+            };
             const msg = `此技能不在${shopLabels[shop] || '商店'}販售`;
             return res.status(400).json({ success: false, message: msg });
         }

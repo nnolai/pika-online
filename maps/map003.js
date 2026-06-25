@@ -53,6 +53,11 @@ export const map003Config = {
         { type: 'magic_shop', x: 6, y: 31 },
         { type: 'magic_shop', x: 7, y: 31 },
         { type: 'adventure_shop', x: 39, y: 22 },
-        { type: 'adventure_shop', x: 40, y: 22 }
+        { type: 'adventure_shop', x: 40, y: 22 },
+        { type: 'item_shop', x: 20, y: 17 },
+        { type: 'pet_shop', x: 31, y: 12 },
+        { type: 'armor_shop', x: 30, y: 18 },
+        { type: 'armor_shop', x: 31, y: 18 },
+        { type: 'grocery_shop', x: 15, y: 32 },
     ]
 };

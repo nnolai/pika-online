@@ -17,6 +17,10 @@ import { initWeaponShop, startWeaponShopEntry, exitWeaponShop } from '../shop/we
 import { initMagicShop, startMagicShopEntry, exitMagicShop } from '../shop/magic_shop.js';
 import { initAdventureShop, startAdventureShopEntry, exitAdventureShop } from '../shop/adventure_shop.js';
 import { initWellShop, openWellShop, exitWellShop } from '../shop/well_shop.js';
+import { initItemShop, startItemShopEntry, exitItemShop } from '../shop/item_shop.js';
+import { initPetShop, startPetShopEntry, exitPetShop } from '../shop/pet_shop.js';
+import { initArmorShop, startArmorShopEntry, exitArmorShop } from '../shop/armor_shop.js';
+import { initGroceryShop, startGroceryShopEntry, exitGroceryShop } from '../shop/grocery_shop.js';
 import { initGuardQuest } from './guard_quest.js';
 import { returnToGameplay, playReloginFadeIn } from './relogin.js';
 
@@ -311,6 +315,18 @@ async function initGame() {
         initWellShop();
         window.openWellShop = openWellShop;
         window.exitWellShop = exitWellShop;
+        initItemShop();
+        window.startItemShopEntry = startItemShopEntry;
+        window.exitItemShop = exitItemShop;
+        initPetShop();
+        window.startPetShopEntry = startPetShopEntry;
+        window.exitPetShop = exitPetShop;
+        initArmorShop();
+        window.startArmorShopEntry = startArmorShopEntry;
+        window.exitArmorShop = exitArmorShop;
+        initGroceryShop();
+        window.startGroceryShopEntry = startGroceryShopEntry;
+        window.exitGroceryShop = exitGroceryShop;
         initGuardQuest();
         setMapTransitionCallback(executeMapTransition);
         initPlayerCounter();

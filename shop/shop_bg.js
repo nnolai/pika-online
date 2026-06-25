@@ -30,6 +30,34 @@ export const SHOP_BG_PRESETS = {
         vignette: 0.38,
         fallback: '#0a1410',
     },
+    item: {
+        focusX: 0.52,
+        focusY: 0.42,
+        tint: 'rgba(200, 150, 60, 0.055)',
+        vignette: 0.42,
+        fallback: '#1a1408',
+    },
+    pet: {
+        focusX: 0.48,
+        focusY: 0.40,
+        tint: 'rgba(80, 160, 100, 0.055)',
+        vignette: 0.40,
+        fallback: '#0e140a',
+    },
+    armor: {
+        focusX: 0.54,
+        focusY: 0.44,
+        tint: 'rgba(100, 120, 150, 0.055)',
+        vignette: 0.44,
+        fallback: '#121418',
+    },
+    grocery: {
+        focusX: 0.50,
+        focusY: 0.46,
+        tint: 'rgba(90, 140, 70, 0.05)',
+        vignette: 0.38,
+        fallback: '#141a0c',
+    },
 };
 
 /**

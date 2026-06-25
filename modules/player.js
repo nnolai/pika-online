@@ -118,6 +118,10 @@ export function tryStepMove(dx, dy, timestamp, opts = {}) {
     if (window.weaponShopEntryLock || window.isInWeaponShop) return false;
     if (window.magicShopEntryLock || window.isInMagicShop) return false;
     if (window.adventureShopEntryLock || window.isInAdventureShop) return false;
+    if (window.itemShopEntryLock || window.isInItemShop) return false;
+    if (window.petShopEntryLock || window.isInPetShop) return false;
+    if (window.armorShopEntryLock || window.isInArmorShop) return false;
+    if (window.groceryShopEntryLock || window.isInGroceryShop) return false;
     if (window.isInWellShop) return false;
     if (player.isMoving || (dx === 0 && dy === 0)) return false;
 
@@ -170,7 +174,9 @@ export function tryStepMove(dx, dy, timestamp, opts = {}) {
 export function updatePlayerMovement(timestamp) {
     if (player.isMoving || isPartyMember()) return;
 
-    if (window.hospitalEntryLock || window.weaponShopEntryLock || window.adventureShopEntryLock) return;
+    if (window.hospitalEntryLock || window.weaponShopEntryLock || window.adventureShopEntryLock
+        || window.itemShopEntryLock || window.petShopEntryLock || window.armorShopEntryLock
+        || window.groceryShopEntryLock) return;
 
     if (window.isInWellShop) {
         const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
@@ -208,6 +214,38 @@ export function updatePlayerMovement(timestamp) {
         const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
         if (down && typeof window.exitAdventureShop === 'function') {
             window.exitAdventureShop();
+        }
+        return;
+    }
+
+    if (window.isInItemShop) {
+        const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
+        if (down && typeof window.exitItemShop === 'function') {
+            window.exitItemShop();
+        }
+        return;
+    }
+
+    if (window.isInPetShop) {
+        const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
+        if (down && typeof window.exitPetShop === 'function') {
+            window.exitPetShop();
+        }
+        return;
+    }
+
+    if (window.isInArmorShop) {
+        const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
+        if (down && typeof window.exitArmorShop === 'function') {
+            window.exitArmorShop();
+        }
+        return;
+    }
+
+    if (window.isInGroceryShop) {
+        const down = keys['ArrowDown'] || keys['KeyS'] || (joyInput.isTouching && joyInput.y > 0.3);
+        if (down && typeof window.exitGroceryShop === 'function') {
+            window.exitGroceryShop();
         }
         return;
     }
@@ -342,6 +380,30 @@ export function interpolatePlayerPosition(timestamp) {
                 if (trigger.type === 'adventure_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
                     if (!window.isInAdventureShop && !window.adventureShopEntryLock && typeof window.startAdventureShopEntry === 'function') {
                         window.startAdventureShopEntry(player.gridX, player.gridY);
+                    }
+                    break;
+                }
+                if (trigger.type === 'item_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInItemShop && !window.itemShopEntryLock && typeof window.startItemShopEntry === 'function') {
+                        window.startItemShopEntry(player.gridX, player.gridY);
+                    }
+                    break;
+                }
+                if (trigger.type === 'pet_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInPetShop && !window.petShopEntryLock && typeof window.startPetShopEntry === 'function') {
+                        window.startPetShopEntry(player.gridX, player.gridY);
+                    }
+                    break;
+                }
+                if (trigger.type === 'armor_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInArmorShop && !window.armorShopEntryLock && typeof window.startArmorShopEntry === 'function') {
+                        window.startArmorShopEntry(player.gridX, player.gridY);
+                    }
+                    break;
+                }
+                if (trigger.type === 'grocery_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInGroceryShop && !window.groceryShopEntryLock && typeof window.startGroceryShopEntry === 'function') {
+                        window.startGroceryShopEntry(player.gridX, player.gridY);
                     }
                     break;
                 }

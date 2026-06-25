@@ -1097,13 +1097,17 @@ export const map004Config = {
 
     setupKeyboardOverride: function() {
         this.three.keys = {};
+        const moveKeys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
         window.addEventListener('keydown', e => {
-            if (window.currentMapConfig?.mapId === 'map004') {
+            if (window.currentMapConfig?.mapId !== 'map004') return;
+            if (moveKeys.includes(e.code)) {
                 this.three.keys[e.code] = true;
-                if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyS", "KeyA", "KeyD"].includes(e.code)) e.preventDefault();
+                e.preventDefault();
             }
         });
-        window.addEventListener('keyup', e => this.three.keys[e.code] = false);
+        window.addEventListener('keyup', e => {
+            if (moveKeys.includes(e.code)) this.three.keys[e.code] = false;
+        });
     },
 
     setupPartyJoinControls: function(element) {
@@ -1884,10 +1888,10 @@ export const map004Config = {
             if (window.joyInputY > 0.3) ry = 1; else if (window.joyInputY < -0.3) ry = -1;
         } else {
             const k = this.three.keys || {};
-            if (k.KeyW || k.ArrowUp) ry = -1;
-            if (k.KeyS || k.ArrowDown) ry = 1;
-            if (k.KeyA || k.ArrowLeft) rx = -1;
-            if (k.KeyD || k.ArrowRight) rx = 1;
+            if (k.ArrowUp) ry = -1;
+            if (k.ArrowDown) ry = 1;
+            if (k.ArrowLeft) rx = -1;
+            if (k.ArrowRight) rx = 1;
         }
 
         if (rx !== 0 || ry !== 0) {

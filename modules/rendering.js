@@ -1209,7 +1209,7 @@ function initMap003ZoomControls() {
     gCanvas.addEventListener('wheel', (e) => {
         const mapConfig = window.currentMapConfig;
         if (!mapConfig || mapConfig.mapId !== 'map003') return;
-        if (zoomAnimating || window.isInTrade || window.hospitalEntryLock || window.isInHospital || window.weaponShopEntryLock || window.isInWeaponShop || window.magicShopEntryLock || window.isInMagicShop || window.adventureShopEntryLock || window.isInAdventureShop || window.isInWellShop) return;
+        if (zoomAnimating || window.isInTrade || window.hospitalEntryLock || window.isInHospital || window.weaponShopEntryLock || window.isInWeaponShop || window.magicShopEntryLock || window.isInMagicShop || window.adventureShopEntryLock || window.isInAdventureShop || window.isInWellShop || window.itemShopEntryLock || window.isInItemShop || window.petShopEntryLock || window.isInPetShop || window.armorShopEntryLock || window.isInArmorShop || window.groceryShopEntryLock || window.isInGroceryShop) return;
         e.preventDefault();
         mode7ZoomFactor = clampMode7Zoom(mode7ZoomFactor + e.deltaY * 0.002);
     }, { passive: false });
@@ -1231,7 +1231,7 @@ function initMap003ZoomControls() {
     gCanvas.addEventListener('touchmove', (e) => {
         const mapConfig = window.currentMapConfig;
         if (!mapConfig || mapConfig.mapId !== 'map003') return;
-        if (zoomAnimating || window.isInTrade || window.hospitalEntryLock || window.isInHospital || window.weaponShopEntryLock || window.isInWeaponShop || window.magicShopEntryLock || window.isInMagicShop || window.adventureShopEntryLock || window.isInAdventureShop || window.isInWellShop) return;
+        if (zoomAnimating || window.isInTrade || window.hospitalEntryLock || window.isInHospital || window.weaponShopEntryLock || window.isInWeaponShop || window.magicShopEntryLock || window.isInMagicShop || window.adventureShopEntryLock || window.isInAdventureShop || window.isInWellShop || window.itemShopEntryLock || window.isInItemShop || window.petShopEntryLock || window.isInPetShop || window.armorShopEntryLock || window.isInArmorShop || window.groceryShopEntryLock || window.isInGroceryShop) return;
         if (e.touches.length === 2 && startTouchDist > 0) {
             let dx = e.touches[0].clientX - e.touches[1].clientX;
             let dy = e.touches[0].clientY - e.touches[1].clientY;

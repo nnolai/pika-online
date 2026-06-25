@@ -2,6 +2,7 @@
 
 import { player } from '../modules/player.js';
 import { handleQtyPointerDown, hideShopQtyInput } from './shop_qty.js';
+import { isAnyShopBlocking } from './trade_shop_mutex.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -582,10 +583,7 @@ export function initWellShop() {
 
 export async function openWellShop() {
     if (window.isInWellShop) return;
-    if (window.isInWeaponShop || window.weaponShopEntryLock) return;
-    if (window.isInMagicShop || window.magicShopEntryLock) return;
-    if (window.isInAdventureShop || window.adventureShopEntryLock) return;
-    if (window.isInHospital || window.hospitalEntryLock) return;
+    if (isAnyShopBlocking(['isInWellShop'])) return;
     pendingBuy = null;
     await loadShopGold();
     showOverlay();

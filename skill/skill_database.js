@@ -146,6 +146,18 @@ export const ADVENTURE_SHOP_SKILL_KEYS = [
     'life_stamina_mastery',
 ];
 
+/** 道具店：鑑定 */
+export const ITEM_SHOP_SKILL_KEYS = ['life_appraise'];
+
+/** 寵物店：單體治療 */
+export const PET_SHOP_SKILL_KEYS = ['ml_recover'];
+
+/** 防具店：體力精通 */
+export const ARMOR_SHOP_SKILL_KEYS = ['life_stamina_mastery'];
+
+/** 雜貨店：冥想 */
+export const GROCERY_SHOP_SKILL_KEYS = ['life_meditate'];
+
 /** 魔力／體力精通：每場戰鬥結算 +10 EXP */
 export const STAT_MASTERY_BATTLE_EXP_KEYS = [
     'life_magic_mastery',

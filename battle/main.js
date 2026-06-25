@@ -957,6 +957,7 @@ export class GameController {
             if (u) {
                 if (su.hp != null) u.curHp = su.hp;
                 if (su.alive != null) u.alive = su.alive;
+                if (u.curHp <= 0) u.alive = false;
             }
         });
     }
@@ -2087,14 +2088,12 @@ export class GameController {
         } else if (dmg != null) {
             target.curHp = Math.max(0, target.curHp - dmg);
         }
-        if (opts.targetAlive != null) {
-            target.alive = opts.targetAlive;
-        } else {
+        if (!opts.deferDeath) {
             target.alive = target.curHp > 0;
         }
         if (dmg > 0 && !opts.skipShake) target.shake = 10;
 
-        const killed = wasAlive && !target.alive && target.side === 'red';
+        const killed = !opts.deferDeath && wasAlive && !target.alive && target.side === 'red';
         if (killed) {
             this.killLog.push({
                 killerId: attacker.id,
@@ -2104,6 +2103,42 @@ export class GameController {
             });
         }
         return { dmg: dmg || 0, missed: false, wasAlive, killed };
+    }
+
+    finalizeTargetDeath(attacker, target, opts = {}) {
+        target.alive = target.curHp > 0;
+        if (target.displayHp != null) target.displayHp = target.curHp;
+        if (!target.alive && target.side === 'red') {
+            this.recordClientKillOnMeleeHit(attacker, target);
+        }
+    }
+
+    async animateTargetHpBar(target, toHp, durationMs = 420) {
+        const fromHp = target.displayHp ?? target.curHp ?? target.hp ?? 0;
+        target.displayHp = fromHp;
+        const endHp = Math.max(0, Math.floor(toHp));
+        if (fromHp === endHp) {
+            target.curHp = endHp;
+            if (target.hp !== undefined) target.hp = endHp;
+            target.displayHp = endHp;
+            return;
+        }
+        const start = performance.now();
+        await new Promise(resolve => {
+            const step = (now) => {
+                const t = Math.min(1, (now - start) / durationMs);
+                const eased = t * (2 - t);
+                target.displayHp = Math.max(0, Math.round(fromHp + (endHp - fromHp) * eased));
+                if (t < 1) requestAnimationFrame(step);
+                else {
+                    target.displayHp = endHp;
+                    target.curHp = endHp;
+                    if (target.hp !== undefined) target.hp = endHp;
+                    resolve();
+                }
+            };
+            requestAnimationFrame(step);
+        });
     }
 
     playCritHitReact(victim, attacker) {
@@ -2276,7 +2311,11 @@ export class GameController {
         let hit = opts;
         let hpResolved = false;
         if (opts.damage == null && !this.partyBattle) {
-            hit = this.resolveLocalMeleeHit(attacker, target, opts.meleeResolve || {});
+            hit = this.resolveLocalMeleeHit(attacker, target, {
+                deferDeath: true,
+                deferHpUpdate: true,
+                ...(opts.meleeResolve || {}),
+            });
             hpResolved = true;
             opts = {
                 ...opts,
@@ -2300,21 +2339,20 @@ export class GameController {
             const techFxScale = (this.renderer.getBattleFxScale?.() ?? 0.56) * 1.32;
 
             if (isTechnique && effectId && this.renderer?.playSkillEffect) {
-                this.renderer.playSkillEffect(effectId, targetPos3D, casterPos3D, {
+                await this.renderer.playSkillEffect(effectId, targetPos3D, casterPos3D, {
                     level: opts.level ?? 1,
                     hitCount: opts.hitCount ?? 1,
                     skipTechCharge: true,
                     strikeOnly: true,
                     fxScale: techFxScale,
-                    fireAndForget: true,
                     ...this.skillFxAnchors(attacker, target),
                 });
             }
 
-            if (!hpResolved && (opts.damage != null || opts.targetHpAfter != null)) {
-                this.applyHitResult(attacker, target, { ...opts, skipShake: opts.isCrit });
-            } else if (hpResolved && hit.damage > 0 && !hit.isCrit) {
+            if (hpResolved && hit.damage > 0 && !hit.isCrit) {
                 target.shake = 10;
+            } else if (!hpResolved && (opts.damage != null || opts.targetHpAfter != null)) {
+                if (!opts.isCrit && (opts.damage || 0) > 0) target.shake = 10;
             }
 
             if (opts.isCrit) {
@@ -2329,7 +2367,15 @@ export class GameController {
                 } else if (this.renderer?.trigger3DAttackParticle) {
                     this.renderer.trigger3DAttackParticle(targetPos3D, opts.damage);
                 }
+                await delay(180);
             }
+
+            const toHp = opts.targetHpAfter ?? Math.max(0, (target.curHp ?? target.hp ?? 0) - (opts.damage || 0));
+            if ((opts.damage || 0) > 0 || opts.targetHpAfter != null) {
+                await this.animateTargetHpBar(target, toHp);
+            }
+
+            this.finalizeTargetDeath(attacker, target, opts);
         }
 
         await this.playCounterChain(opts.counterChain || []);
@@ -2379,11 +2425,12 @@ export class GameController {
                         target.evadeShift = 14;
                         target.evadeDir = Math.random() > 0.5 ? 1 : -1;
                     } else {
-                        this.applyHitResult(attacker, target, { ...opts, skipShake: hit.isCrit });
+                        this.applyHitResult(attacker, target, { ...opts, skipShake: hit.isCrit, deferDeath: true });
                     }
                 } else {
                     hit = this.resolveLocalMeleeHit(attacker, target, {
                         rollHit: () => rollPhysicalHit(attacker, target, Math.random, !!opts.isMagic),
+                        deferDeath: true,
                     });
                     if (hit.missed) {
                         target.evadeShift = 14;
@@ -2399,6 +2446,10 @@ export class GameController {
                         missed: hit.missed,
                         isCrit: hit.isCrit,
                     });
+                }
+
+                if (!hit.missed) {
+                    this.finalizeTargetDeath(attacker, target, hit);
                 }
 
                 await this.playCounterChain(hit.counterChain || []);
@@ -2452,11 +2503,7 @@ export class GameController {
             };
 
             const finalizeTargetAlive = () => {
-                if (opts.targetAlive != null) {
-                    target.alive = opts.targetAlive;
-                } else {
-                    target.alive = target.curHp > 0;
-                }
+                target.alive = target.curHp > 0;
             };
 
             const afterFx = () => {
@@ -2561,11 +2608,6 @@ export class GameController {
             if (!target) break;
             target = this.resolveSkillTarget(attacker, target);
 
-            const hit = this.resolveLocalMeleeHit(attacker, target, {
-                rollHit: () => rollPhysicalHit(attacker, target, Math.random),
-                computeHitDamage: () => computeV2ComboHitDamageWithCrit(attacker, target, level),
-            });
-
             await this.performSkillMoveHit(attacker, target, {
                 effectId,
                 level,
@@ -2573,12 +2615,10 @@ export class GameController {
                 skipCamera: i > 0,
                 fastMove: i > 0,
                 noReturnHome: i < hits - 1,
-                damage: hit.damage,
-                missed: hit.missed,
-                isCrit: hit.isCrit,
-                counterChain: hit.counterChain,
-                targetHpAfter: hit.targetHpAfter,
-                targetAlive: hit.targetAlive,
+                meleeResolve: {
+                    rollHit: () => rollPhysicalHit(attacker, target, Math.random),
+                    computeHitDamage: () => computeV2ComboHitDamageWithCrit(attacker, target, level),
+                },
             });
             if (this.checkBattleEnd()) {
                 attacker.isAttacking = false;
@@ -2597,20 +2637,13 @@ export class GameController {
         this.playExecutionCameraIfNeeded(attacker, target, 0);
         await this.playTechChargeAtHome(attacker, target, effectId, level);
 
-        const hit = this.resolveLocalMeleeHit(attacker, target, {
-            rollHit: () => rollV2PowerSlashHit(attacker, target, level),
-            computeHitDamage: () => computeV2PowerSlashDamageWithCrit(attacker, target, level),
-        });
-
         await this.performSkillMoveHit(attacker, target, {
             effectId,
             level,
-            damage: hit.damage,
-            missed: hit.missed,
-            isCrit: hit.isCrit,
-            counterChain: hit.counterChain,
-            targetHpAfter: hit.targetHpAfter,
-            targetAlive: hit.targetAlive,
+            meleeResolve: {
+                rollHit: () => rollV2PowerSlashHit(attacker, target, level),
+                computeHitDamage: () => computeV2PowerSlashDamageWithCrit(attacker, target, level),
+            },
         });
         attacker.isAttacking = false;
     }
@@ -2652,8 +2685,9 @@ export class GameController {
 
     checkBattleEnd() {
         if (this.partyBattle) return false;
-        const blueAlive = this.units.some(u => u.side === 'blue' && u.alive);
-        const redAlive = this.units.some(u => u.side === 'red' && u.alive);
+        const isLiving = (u) => u.alive && u.curHp > 0;
+        const blueAlive = this.units.some(u => u.side === 'blue' && isLiving(u));
+        const redAlive = this.units.some(u => u.side === 'red' && isLiving(u));
         if (!redAlive) {
             if (!this.isFinalizingBattle) {
                 this.isFinalizingBattle = true;

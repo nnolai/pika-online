@@ -143,6 +143,11 @@ const ADVENTURE_SHOP_SKILL_KEYS = [
     'life_stamina_mastery',
 ];
 
+const ITEM_SHOP_SKILL_KEYS = ['life_appraise'];
+const PET_SHOP_SKILL_KEYS = ['ml_recover'];
+const ARMOR_SHOP_SKILL_KEYS = ['life_stamina_mastery'];
+const GROCERY_SHOP_SKILL_KEYS = ['life_meditate'];
+
 const STAT_MASTERY_BATTLE_EXP_KEYS = [
     'life_magic_mastery',
     'life_stamina_mastery',
@@ -177,6 +182,10 @@ module.exports = {
     WEAPON_SHOP_SKILL_KEYS,
     MAGIC_SHOP_SKILL_KEYS,
     ADVENTURE_SHOP_SKILL_KEYS,
+    ITEM_SHOP_SKILL_KEYS,
+    PET_SHOP_SKILL_KEYS,
+    ARMOR_SHOP_SKILL_KEYS,
+    GROCERY_SHOP_SKILL_KEYS,
     STAT_MASTERY_BATTLE_EXP_KEYS,
     getSkillMeta,
     getMasteryKeyByWeaponClass,

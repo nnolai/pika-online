@@ -170,16 +170,24 @@ export function getUnitHp(unit) {
     return unit.hp ?? unit.curHp ?? 0;
 }
 
-export function setUnitHp(unit, hp) {
+export function setUnitHp(unit, hp, options = {}) {
     const clamped = Math.max(0, Math.floor(hp));
     if (unit.hp !== undefined) unit.hp = clamped;
     if (unit.curHp !== undefined) unit.curHp = clamped;
-    unit.alive = clamped > 0;
+    if (!options.deferDeath) {
+        unit.alive = clamped > 0;
+    }
 }
 
-export function applyDamageToUnit(unit, dmg) {
+/** 依當前 HP 同步 alive（deferDeath 結算後呼叫） */
+export function syncUnitAliveFromHp(unit) {
+    if (!unit) return;
+    unit.alive = getUnitHp(unit) > 0;
+}
+
+export function applyDamageToUnit(unit, dmg, options = {}) {
     const wasAlive = !!unit?.alive && getUnitHp(unit) > 0;
-    setUnitHp(unit, getUnitHp(unit) - dmg);
+    setUnitHp(unit, getUnitHp(unit) - dmg, options);
     return wasAlive;
 }
 
@@ -273,26 +281,35 @@ export function applyMeleePhysicalHit(attacker, defender, rng = Math.random, opt
     let dmg = 0;
     let isCrit = false;
 
+    const deferDeath = !!options.deferDeath;
+    const deferHpUpdate = !!options.deferHpUpdate;
+
     if (!missed) {
         const result = computeHitDamage();
         dmg = result.dmg;
         isCrit = result.isCrit;
-        const wasAlive = applyDamageToUnit(defender, dmg);
-        if (wasAlive && !defender.alive && options.onKill) {
-            options.onKill(attacker, defender);
+        if (!deferHpUpdate) {
+            const wasAlive = applyDamageToUnit(defender, dmg, { deferDeath });
+            if (!deferDeath && wasAlive && !defender.alive && options.onKill) {
+                options.onKill(attacker, defender);
+            }
         }
     }
 
-    const counterChain = defender.alive
+    const defenderHp = getUnitHp(defender);
+    const projectedHp = missed ? defenderHp : Math.max(0, defenderHp - dmg);
+    const counterChain = projectedHp > 0
         ? resolveCounterChain(attacker, defender, rng, { getUnitId, onKill: options.onKill })
         : [];
+
+    const finalHp = deferHpUpdate ? projectedHp : getUnitHp(defender);
 
     return {
         damage: dmg,
         missed,
         isCrit,
-        targetHpAfter: getUnitHp(defender),
-        targetAlive: !!defender.alive,
+        targetHpAfter: finalHp,
+        targetAlive: finalHp > 0,
         counterChain,
     };
 }

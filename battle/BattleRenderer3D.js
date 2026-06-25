@@ -1484,7 +1484,8 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         targetCtx.fillStyle = "#2d1f10";
         targetCtx.fillRect(bx, by, bw, bh);
 
-        const hpPercent = Math.max(0, u.curHp / u.maxHp);
+        const displayHp = u.displayHp ?? u.curHp;
+        const hpPercent = Math.max(0, displayHp / u.maxHp);
         if (hpPercent > 0) {
             let colorStart, colorEnd;
             if (hpPercent > 0.5) { colorStart = "#81c784"; colorEnd = "#2e7d32"; }
