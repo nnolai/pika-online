@@ -54,12 +54,12 @@ export const SKILL_CATALOG = {
     },
     ml_v2_combo: {
         skillKey: 'ml_v2_combo', name: '連擊', category: 'battle', subCategory: 'physical',
-        baseMp: 10, mpPerLevel: 10, powerMult: 0.7, isMagic: false, isHeal: false, effectId: 'ml_v2_combo',
+        baseMp: 10, mpPerLevel: 5, powerMult: 0.7, isMagic: false, isHeal: false, effectId: 'ml_v2_combo',
         skillKind: 'v2_combo',
     },
     ml_v2_power_slash: {
         skillKey: 'ml_v2_power_slash', name: '強力斬', category: 'battle', subCategory: 'physical',
-        baseMp: 10, mpPerLevel: 10, powerMult: 1.4, isMagic: false, isHeal: false, effectId: 'ml_v2_power_slash',
+        baseMp: 10, mpPerLevel: 5, powerMult: 1.4, isMagic: false, isHeal: false, effectId: 'ml_v2_power_slash',
         skillKind: 'v2_power_slash',
     },
     ml_v2_magic_earth: {

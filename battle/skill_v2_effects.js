@@ -418,6 +418,8 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         this.elapsed = (options.skipTechCharge || options.strikeOnly) ? TECH_CHARGE * 1000 : 0;
         this.active = true;
         this.onComplete = typeof onComplete === 'function' ? onComplete : null;
+        this._onStrike = typeof options.onStrike === 'function' ? options.onStrike : null;
+        this._strikeFired = false;
         this._lastTime = performance.now();
 
         if (this.battleDriven) {
@@ -430,6 +432,18 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         return true;
     }
 
+    _maybeFireStrike() {
+        if (this._strikeFired || !this._onStrike) return;
+        if (!this.crossgate.isTechnique(this._effectId)) return;
+        const t = this.elapsed / 1000;
+        const strikeAt = TECH_CHARGE + TECH_DASH;
+        const particleHit = this.particles.some(p => p.age >= 0 && p.life > 0);
+        if (particleHit || t >= strikeAt) {
+            this._strikeFired = true;
+            this._onStrike();
+        }
+    }
+
     /** 由 BattleRenderer3D 每幀驅動（與普通攻擊同一張 effectCanvas） */
     tickBattle(dt) {
         if (!this.active) return;
@@ -437,6 +451,7 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         const step = Math.min(Math.max(dt > 0 ? dt : (1 / 60), 0), 0.05);
         this.elapsed += step * 1000;
         this._update(step);
+        this._maybeFireStrike();
         this._draw();
         const cgAlive = this.crossgate.hasParticles();
         const luxeAlive = this.particles.some(p => p.life > 0 && p.age >= 0);
@@ -455,6 +470,8 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         this._gatherOnly = false;
         this._battleAnchor = null;
         this._lastBattleScreen = null;
+        this._onStrike = null;
+        this._strikeFired = false;
         if (this._raf) {
             cancelAnimationFrame(this._raf);
             this._raf = null;

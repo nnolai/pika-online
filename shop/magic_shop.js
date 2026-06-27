@@ -38,10 +38,13 @@ const FONT = {
 
 // 版面常數
 const GOLD_BADGE = { x: 218, y: 8, w: 94, h: 28, r: 6 };
-const MAIN_PANEL = { x: 12, y: 8, w: 214, h: 142, r: 8 };
+const MAIN_PANEL = { x: 12, y: 8, w: 296, h: 142, r: 8 };
 const MAIN_ROW_H = 24;
 const MAIN_OPTS_START = 38;
-const BUY_PANEL = { x: 12, y: 8, w: 220, h: 200, r: 8 };
+const BUY_PANEL = { x: 12, y: 8, w: 296, h: 280, r: 8 };
+const BUY_LIST_TOP = 34;
+const BUY_LIST_PAD = 8;
+const BUY_LIST_BOTTOM_PAD = 10;
 const BACK_BTN = { x: 16, y: 274, w: 88, h: 28 };
 const BUY_DIALOG = { x: 36, y: 64, w: 248, h: 168, r: 10 };
 
@@ -62,7 +65,7 @@ const mainOptions = [
 const buyCatalog = [{ itemId: 2, price: 50 }];
 
 const BUY_ROW_H = 52;
-const BUY_ICON_BOX = 42;
+const BUY_ICON_BOX = 40;
 
 let canvas = null;
 let ctx = null;
@@ -96,10 +99,12 @@ let skillCanLearnMore = true;
 let skillSlotMax = 10;
 let hoverSkillIndex = -1;
 let skillScrollOffset = 0;
+let buyScrollOffset = 0;
 let pendingLearn = null;
 let pendingForget = null;
 let forgetCatalog = [];
 let skillTouchScroll = { active: false, startY: 0, startOffset: 0, moved: false };
+let buyTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false };
 let drag = { active: false, fromSlot: -1, ghostX: 0, ghostY: 0 };
 let sellZoneHot = false;
 
@@ -788,10 +793,69 @@ async function executeForgetSkill(skillKey) {
     }
 }
 
+function buyListMetrics() {
+    const p = BUY_PANEL;
+    const listY = p.y + BUY_LIST_TOP;
+    const listH = p.h - BUY_LIST_TOP - BUY_LIST_BOTTOM_PAD;
+    const contentH = buyCatalog.length * BUY_ROW_H;
+    const maxScroll = Math.max(0, contentH - listH);
+    if (buyScrollOffset > maxScroll) buyScrollOffset = maxScroll;
+    return { listY, listH, contentH, maxScroll };
+}
+
 function buyRowRect(index) {
     const p = BUY_PANEL;
-    const y = p.y + 34 + index * BUY_ROW_H;
-    return { x: p.x + 8, y, w: p.w - 16, h: BUY_ROW_H - 4 };
+    const { listY } = buyListMetrics();
+    const y = listY + index * BUY_ROW_H - buyScrollOffset;
+    return { x: p.x + BUY_LIST_PAD, y, w: p.w - BUY_LIST_PAD * 2 - 12, h: BUY_ROW_H - 4 };
+}
+
+function drawBuyScrollbar(listY, listH, contentH, maxScroll) {
+    if (maxScroll <= 0) return;
+    const trackX = BUY_PANEL.x + BUY_PANEL.w - 10;
+    const trackY = listY + 4;
+    const trackH = listH - 8;
+    const thumbH = Math.max(24, trackH * (listH / contentH));
+    const thumbY = trackY + (buyScrollOffset / maxScroll) * (trackH - thumbH);
+    ctx.fillStyle = 'rgba(92, 58, 33, 0.15)';
+    ctx.fillRect(trackX, trackY, 6, trackH);
+    ctx.fillStyle = 'rgba(92, 58, 33, 0.55)';
+    ctx.fillRect(trackX, thumbY, 6, thumbH);
+}
+
+function drawBuyRow(entry, index, listY, listH) {
+    const row = buyRowRect(index);
+    if (row.y + row.h < listY || row.y > listY + listH) return;
+
+    const isHover = hoverBuyIndex === index;
+    const info = window.getItemInfo?.(entry.itemId);
+
+    if (isHover) {
+        ctx.fillStyle = PARCH.hover;
+        ctx.fillRect(row.x, row.y, row.w, row.h);
+        ctx.strokeStyle = PARCH.select;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(row.x, row.y, row.w, row.h);
+    } else {
+        ctx.strokeStyle = 'rgba(92, 58, 33, 0.15)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(row.x, row.y, row.w, row.h);
+    }
+
+    const iconX = row.x + 6;
+    const iconY = row.y + (row.h - BUY_ICON_BOX) / 2;
+    drawInvSlot(iconX, iconY, BUY_ICON_BOX, false);
+    drawItemIconInBox(entry.itemId, iconX, iconY, BUY_ICON_BOX, BUY_ICON_BOX);
+
+    const textX = iconX + BUY_ICON_BOX + 8;
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.fillText(info?.name || `物品${entry.itemId}`, textX, row.y + row.h / 2 - 2);
+    ctx.fillStyle = PARCH.gold;
+    ctx.font = FONT.gold;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${entry.price}G`, row.x + row.w - 8, row.y + row.h / 2 + 5);
+    ctx.textAlign = 'left';
 }
 
 function drawBuyView() {
@@ -806,33 +870,27 @@ function drawBuyView() {
     ctx.lineTo(p.x + p.w - 12, p.y + 28);
     ctx.stroke();
 
-    buyCatalog.forEach((entry, index) => {
-        const row = buyRowRect(index);
-        const isHover = hoverBuyIndex === index;
-        const info = window.getItemInfo?.(entry.itemId);
+    if (!buyCatalog.length) return;
 
-        if (isHover) {
-            ctx.fillStyle = PARCH.hover;
-            ctx.fillRect(row.x, row.y, row.w, row.h);
-            ctx.strokeStyle = PARCH.select;
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(row.x, row.y, row.w, row.h);
-        }
+    const { listY, listH, contentH, maxScroll } = buyListMetrics();
 
-        const iconX = row.x + 4;
-        const iconY = row.y + (row.h - BUY_ICON_BOX) / 2;
-        drawInvSlot(iconX, iconY, BUY_ICON_BOX, false);
-        drawItemIconInBox(entry.itemId, iconX, iconY, BUY_ICON_BOX, BUY_ICON_BOX);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(p.x + 4, listY, p.w - 8, listH);
+    ctx.clip();
 
-        const textX = iconX + BUY_ICON_BOX + 10;
-        const textMidY = row.y + row.h / 2;
-        ctx.fillStyle = PARCH.ink;
-        ctx.font = FONT.menu;
-        ctx.fillText(info?.name || `物品${entry.itemId}`, textX, textMidY - 2);
-        ctx.fillStyle = PARCH.gold;
-        ctx.font = FONT.gold;
-        ctx.fillText(`${entry.price}G`, textX, textMidY + 14);
-    });
+    buyCatalog.forEach((entry, index) => drawBuyRow(entry, index, listY, listH));
+
+    ctx.restore();
+
+    drawBuyScrollbar(listY, listH, contentH, maxScroll);
+    if (maxScroll > 0) {
+        ctx.fillStyle = PARCH.inkMuted;
+        ctx.font = FONT.hint;
+        ctx.textAlign = 'center';
+        ctx.fillText('↕ 滑動查看更多', p.x + p.w / 2, p.y + p.h - 6);
+        ctx.textAlign = 'left';
+    }
 }
 
 function drawSellView() {
@@ -1227,6 +1285,8 @@ function hitTestMain(px, py) {
 }
 
 function hitTestBuy(px, py) {
+    const { listY, listH } = buyListMetrics();
+    if (py < listY || py > listY + listH) return -1;
     for (let i = 0; i < buyCatalog.length; i++) {
         const row = buyRowRect(i);
         if (inRect(px, py, row)) return i;
@@ -1384,6 +1444,7 @@ function handleMainClick(index) {
     if (opt.action === 'buy') {
         currentView = VIEW.BUY;
         pendingBuy = null;
+        buyScrollOffset = 0;
         hoverIndex = -1;
     } else if (opt.action === 'sell') {
         currentView = VIEW.SELL;
@@ -1624,6 +1685,7 @@ function hideOverlay() {
     pendingLearn = null;
     pendingForget = null;
     skillScrollOffset = 0;
+    buyScrollOffset = 0;
     drag.active = false;
     particles = [];
 }
@@ -1644,6 +1706,11 @@ export function initMagicShop() {
         e.preventDefault();
         try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
         const { px, py } = canvasPoint(e.clientX, e.clientY);
+        if (currentView === VIEW.BUY && !pendingBuy) {
+            buyTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: buyScrollOffset, moved: false };
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
         if (canSkillScroll()) {
             if (tryOpenSkillRowTap(px, py)) return;
             skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false };
@@ -1654,6 +1721,14 @@ export function initMagicShop() {
         onPointerDown(e.clientX, e.clientY);
     });
     canvas.addEventListener('pointermove', (e) => {
+        if (buyTouchScroll.active && e.pointerId === buyTouchScroll.pointerId) {
+            const dy = buyTouchScroll.startY - e.clientY;
+            if (Math.abs(dy) > 6) buyTouchScroll.moved = true;
+            const { maxScroll } = buyListMetrics();
+            buyScrollOffset = Math.max(0, Math.min(maxScroll, buyTouchScroll.startOffset + dy));
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
         if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
             const dy = skillTouchScroll.startY - e.clientY;
             if (Math.abs(dy) > 6) skillTouchScroll.moved = true;
@@ -1665,6 +1740,15 @@ export function initMagicShop() {
         onPointerMove(e.clientX, e.clientY);
     });
     canvas.addEventListener('pointerup', (e) => {
+        if (buyTouchScroll.active && e.pointerId === buyTouchScroll.pointerId) {
+            if (!buyTouchScroll.moved && !pendingBuy) {
+                onPointerMove(e.clientX, e.clientY);
+                onPointerDown(e.clientX, e.clientY);
+            }
+            buyTouchScroll.active = false;
+            try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+            return;
+        }
         if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
             if (!skillTouchScroll.moved && canSkillScroll()) {
                 onPointerMove(e.clientX, e.clientY);
@@ -1679,13 +1763,22 @@ export function initMagicShop() {
     });
     canvas.addEventListener('pointercancel', () => {
         skillTouchScroll.active = false;
+        buyTouchScroll.active = false;
         drag.active = false;
         drag.fromSlot = -1;
         sellZoneHot = false;
     });
     canvas.style.touchAction = 'none';
     canvas.addEventListener('wheel', (e) => {
-        if (!visible || !canSkillScroll()) return;
+        if (!visible) return;
+        if (currentView === VIEW.BUY && !pendingBuy) {
+            const { maxScroll } = buyListMetrics();
+            if (maxScroll <= 0) return;
+            buyScrollOffset = Math.max(0, Math.min(maxScroll, buyScrollOffset + e.deltaY * 0.6));
+            e.preventDefault();
+            return;
+        }
+        if (!canSkillScroll()) return;
         const { maxScroll } = skillListMetrics();
         if (maxScroll <= 0) return;
         skillScrollOffset = Math.max(0, Math.min(maxScroll, skillScrollOffset + e.deltaY * 0.6));

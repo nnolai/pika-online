@@ -22,6 +22,9 @@ import {
     rollV2PowerSlashHit,
     rollMonsterDrops,
     pickEncounterMonster,
+    parsePetSkillCommand,
+    isPetTechniqueSkillKey,
+    isPetMagicSkillKey,
     isTargetBlocked as beIsTargetBlocked,
     findBlocker as beFindBlocker,
 } from './BattleEngine.js';
@@ -1875,20 +1878,55 @@ export class GameController {
             if (unit.id.startsWith('player-pet')) {
                 if (unit.ai_commands && unit.ai_commands.length > 0) {
                     const command = unit.ai_commands[Math.floor(Math.random() * unit.ai_commands.length)];
-                    switch (command) {
-                        case 'attack':
-                        case 'force_attack': {
-                            const attackableEnemies = this.units.filter(u => u.side === 'red' && u.alive);
-                            const validTargets = attackableEnemies.filter(t => !this.isTargetBlocked(t, unit));
-                            const finalTargets = validTargets.length > 0 ? validTargets : attackableEnemies;
-                            if (finalTargets.length > 0) {
-                                const target = finalTargets[Math.floor(Math.random() * finalTargets.length)];
-                                this.commandQueue.push({ attackerId: unit.id, type: 'attack', targetId: target.id });
+                    const pushPetAttack = () => {
+                        const attackableEnemies = this.units.filter(u => u.side === 'red' && u.alive);
+                        const validTargets = attackableEnemies.filter(t => !this.isTargetBlocked(t, unit));
+                        const finalTargets = validTargets.length > 0 ? validTargets : attackableEnemies;
+                        if (finalTargets.length > 0) {
+                            const target = finalTargets[Math.floor(Math.random() * finalTargets.length)];
+                            this.commandQueue.push({ attackerId: unit.id, type: 'attack', targetId: target.id });
+                        } else {
+                            this.commandQueue.push({ attackerId: unit.id, type: 'skip' });
+                        }
+                    };
+                    const parsed = parsePetSkillCommand(command);
+                    if (parsed) {
+                        const catalogMeta = getSkillMeta(parsed.skillKey);
+                        const mpCost = computeSkillMpCost(catalogMeta?.baseMp || 10, parsed.level, catalogMeta);
+                        if ((unit.curMp ?? 0) < mpCost) {
+                            if (isPetTechniqueSkillKey(parsed.skillKey)) {
+                                pushPetAttack();
                             } else {
                                 this.commandQueue.push({ attackerId: unit.id, type: 'skip' });
                             }
-                            break;
+                        } else {
+                            unit.curMp = Math.max(0, (unit.curMp ?? 0) - mpCost);
+                            let targetId = null;
+                            const attackableEnemies = this.units.filter(u => u.side === 'red' && u.alive);
+                            if (catalogMeta?.skillKind !== 'v2_combo' && attackableEnemies.length > 0) {
+                                const validTargets = attackableEnemies.filter(t => !this.isTargetBlocked(t, unit));
+                                const finalTargets = validTargets.length > 0 ? validTargets : attackableEnemies;
+                                targetId = finalTargets[Math.floor(Math.random() * finalTargets.length)].id;
+                            } else if (catalogMeta?.skillKind === 'v2_combo') {
+                                const preview = attackableEnemies[Math.floor(Math.random() * attackableEnemies.length)];
+                                targetId = preview?.id ?? null;
+                            }
+                            this.commandQueue.push({
+                                attackerId: unit.id,
+                                type: 'skill',
+                                skillKey: parsed.skillKey,
+                                level: parsed.level,
+                                targetId,
+                                mpCost,
+                                mpPrepaid: true,
+                                effectId: catalogMeta?.effectId,
+                            });
                         }
+                    } else switch (command) {
+                        case 'attack':
+                        case 'force_attack':
+                            pushPetAttack();
+                            break;
                         case 'defense':
                         case 'force_defense':
                             this.commandQueue.push({ attackerId: unit.id, type: 'defense' });
@@ -1950,9 +1988,13 @@ export class GameController {
                     const level = skillEntry?.level || cmd.level || 1;
                     if (!this.partyBattle) {
                         const mpCost = cmd.mpCost ?? computeSkillMpCost(catalogMeta?.baseMp || 0, level, catalogMeta);
-                        if ((attacker.curMp ?? 0) < mpCost) continue;
-                        attacker.curMp = Math.max(0, (attacker.curMp ?? 0) - mpCost);
-                        this.recordSkillUse(cmd.skillKey);
+                        if (!cmd.mpPrepaid) {
+                            if ((attacker.curMp ?? 0) < mpCost) continue;
+                            attacker.curMp = Math.max(0, (attacker.curMp ?? 0) - mpCost);
+                        }
+                        if (!attacker.id.startsWith('player-pet')) {
+                            this.recordSkillUse(cmd.skillKey);
+                        }
                     }
                     if (catalogMeta?.isHeal || cmd.healAmount != null) {
                         if (!target || !target.alive) continue;
@@ -2338,6 +2380,20 @@ export class GameController {
             const casterPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
             const techFxScale = (this.renderer.getBattleFxScale?.() ?? 0.56) * 1.32;
 
+            let strikeDamageShown = false;
+            const showStrikeDamage = () => {
+                if (strikeDamageShown || opts.isCrit) return;
+                strikeDamageShown = true;
+                if ((opts.damage || 0) > 0) target.shake = 10;
+                if ((opts.damage || 0) > 0) {
+                    if (this.renderer?.trigger3DDamageNumber) {
+                        this.renderer.trigger3DDamageNumber(targetPos3D, opts.damage);
+                    } else if (this.renderer?.trigger3DAttackParticle) {
+                        this.renderer.trigger3DAttackParticle(targetPos3D, opts.damage);
+                    }
+                }
+            };
+
             if (isTechnique && effectId && this.renderer?.playSkillEffect) {
                 await this.renderer.playSkillEffect(effectId, targetPos3D, casterPos3D, {
                     level: opts.level ?? 1,
@@ -2345,14 +2401,11 @@ export class GameController {
                     skipTechCharge: true,
                     strikeOnly: true,
                     fxScale: techFxScale,
+                    onStrike: showStrikeDamage,
                     ...this.skillFxAnchors(attacker, target),
                 });
-            }
-
-            if (hpResolved && hit.damage > 0 && !hit.isCrit) {
+            } else if (!opts.isCrit && (opts.damage || 0) > 0) {
                 target.shake = 10;
-            } else if (!hpResolved && (opts.damage != null || opts.targetHpAfter != null)) {
-                if (!opts.isCrit && (opts.damage || 0) > 0) target.shake = 10;
             }
 
             if (opts.isCrit) {
@@ -2362,11 +2415,7 @@ export class GameController {
                     isCrit: true,
                 });
             } else if ((opts.damage || 0) > 0) {
-                if (this.renderer?.trigger3DDamageNumber) {
-                    this.renderer.trigger3DDamageNumber(targetPos3D, opts.damage);
-                } else if (this.renderer?.trigger3DAttackParticle) {
-                    this.renderer.trigger3DAttackParticle(targetPos3D, opts.damage);
-                }
+                if (!strikeDamageShown) showStrikeDamage();
                 await delay(180);
             }
 
@@ -2817,6 +2866,7 @@ export class GameController {
                                 petId: activePet.pet_id,
                                 expGained: petExp,
                                 currentHp: finalHp,
+                                currentMp: Math.max(0, myPetUnit.curMp ?? myPetUnit.mp ?? 0),
                             })
                         });
                         const data = await resp.json();
@@ -2830,6 +2880,7 @@ export class GameController {
                                 console.log('[戰鬥結算] 寵物 HP 歸零，已自動休戰');
                             } else if (window.player?.active_pet) {
                                 window.player.active_pet.hp = data.hp ?? finalHp;
+                                if (data.mp != null) window.player.active_pet.mp = data.mp;
                             }
                         }
                         if (petExp > 0) console.log(`[戰鬥結算] 寵物 +${petExp} EXP（${petKills} 擊殺）`);

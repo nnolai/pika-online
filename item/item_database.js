@@ -37,7 +37,7 @@ window.ITEM_DATABASE = {
     "7": { name: "新手弓 LV1", description: "獵戶常用的輕弓，ATK 不高但靈活順手。無精通要求即可裝備，能提升敏捷，利於搶先出手與拉開距離。", type: "weapon", weaponClass: "bow", weaponTier: 1, stackable: false, durability: 50, iconID: 149, price: 100, statsRange: { atk: [5, 10], agi: [1, 5] } },
     "8": { name: "地下城5層通行証", description: "通關地下城5層的証明。", type: "token", stackable: false, maxStack: 1, iconID: 430 },
     
-    "101": {
+    "100": {
         name: "國民木杖",
         iconID: 13, 
         description: "新人法師嘅起始武器。",
@@ -47,6 +47,16 @@ window.ITEM_DATABASE = {
         stats: { atk: 2, matk: 10 },
         durability: 100
     },
+    "101": { name: "攻擊指令書（待戰）", description: "將寵物一格「待戰」指令改為「攻擊」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 709, petCommandPatch: { from: "standby", to: "attack" } },
+    "102": { name: "防禦指令書（待戰）", description: "將寵物一格「待戰」指令改為「防禦」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 711, petCommandPatch: { from: "standby", to: "defense" } },
+    "103": { name: "待戰指令書（攻擊）", description: "將寵物一格「攻擊」指令改為「待戰」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 718, petCommandPatch: { from: "attack", to: "standby" } },
+    "104": { name: "待戰指令書（防禦）", description: "將寵物一格「防禦」指令改為「待戰」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 718, petCommandPatch: { from: "defense", to: "standby" } },
+    "105": { name: "連擊指令書（攻擊）", description: "將寵物一格「攻擊」指令改為「連擊 Lv1」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 709, petCommandPatch: { from: "attack", to: "skill", skillKey: "ml_v2_combo", level: 1 } },
+    "106": { name: "強力斬指令書（攻擊）", description: "將寵物一格「攻擊」指令改為「強力斬 Lv1」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 709, petCommandPatch: { from: "attack", to: "skill", skillKey: "ml_v2_power_slash", level: 1 } },
+    "107": { name: "落石魔法指令書（待戰）", description: "將寵物一格「待戰」指令改為「落石魔法 Lv1」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 710, petCommandPatch: { from: "standby", to: "skill", skillKey: "ml_v2_magic_earth", level: 1 } },
+    "108": { name: "火焰魔法指令書（待戰）", description: "將寵物一格「待戰」指令改為「火焰魔法 Lv1」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 710, petCommandPatch: { from: "standby", to: "skill", skillKey: "ml_v2_magic_fire", level: 1 } },
+    "109": { name: "水螺旋魔法指令書（待戰）", description: "將寵物一格「待戰」指令改為「水螺旋魔法 Lv1」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 710, petCommandPatch: { from: "standby", to: "skill", skillKey: "ml_v2_magic_water", level: 1 } },
+    "110": { name: "閃電魔法指令書（待戰）", description: "將寵物一格「待戰」指令改為「閃電魔法 Lv1」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 710, petCommandPatch: { from: "standby", to: "skill", skillKey: "ml_v2_magic_wind", level: 1 } },
     "201": { name: "國度哥布林印記", description: "擊敗國度哥布林後獲得的証明。", type: "token", stackable: true, maxStack: 100, price: 10, iconID: 325 },
     "202": { name: "妖嬈曼陀羅印記", description: "擊敗妖嬈曼陀羅後獲得的証明。", type: "token", stackable: true, maxStack: 100, price: 10, iconID: 298 },
     "203": { name: "紅帽哥布林印記", description: "擊敗紅帽哥布林後獲得的証明。", type: "token", stackable: true, maxStack: 100, price: 10, iconID: 326 },

@@ -435,15 +435,62 @@ export function resolvePetMonsterId(raw) {
     return parseInt(s, 10) || 1;
 }
 
-export function buildPetAiCommand(petUnit, enemies, units, rng = Math.random) {
+export function parsePetSkillCommand(cmd) {
+    const m = String(cmd || '').match(/^skill_(.+)_lv(\d+)$/);
+    return m ? { skillKey: m[1], level: parseInt(m[2], 10) || 1 } : null;
+}
+
+export function isPetTechniqueSkillKey(skillKey) {
+    return skillKey === 'ml_v2_combo' || skillKey === 'ml_v2_power_slash';
+}
+
+export function isPetMagicSkillKey(skillKey) {
+    return typeof skillKey === 'string' && skillKey.startsWith('ml_v2_magic_');
+}
+
+export function applyPetCommandPatch(patch) {
+    if (!patch) return null;
+    if (patch.to === 'skill' && patch.skillKey) {
+        return `skill_${patch.skillKey}_lv${patch.level || 1}`;
+    }
+    return patch.to || null;
+}
+
+export function buildPetAiCommand(petUnit, enemies, units, rng = Math.random, skillMetaResolver = null) {
     const cmds = petUnit.ai_commands;
     if (!cmds || cmds.length === 0) return { type: 'skip' };
     const command = cmds[Math.floor(rng() * cmds.length)];
+    const parsed = parsePetSkillCommand(command);
+    if (parsed) {
+        const meta = skillMetaResolver ? skillMetaResolver(parsed.skillKey) : null;
+        const mpCost = computeSkillMpCost(meta?.baseMp || 10, parsed.level, meta);
+        const curMp = petUnit.curMp ?? petUnit.mp ?? 0;
+        if (curMp < mpCost) {
+            if (isPetTechniqueSkillKey(parsed.skillKey)) {
+                const target = pickAttackTarget(petUnit, enemies, units, rng);
+                const tid = target?.id ?? target?.unitId;
+                return tid ? { type: 'attack', targetId: tid } : { type: 'skip' };
+            }
+            return { type: 'skip' };
+        }
+        const target = pickAttackTarget(petUnit, enemies, units, rng);
+        const tid = target?.id ?? target?.unitId;
+        return {
+            type: 'skill',
+            skillKey: parsed.skillKey,
+            level: parsed.level,
+            targetId: tid,
+            mpCost,
+            mpPrepaid: true,
+            effectId: meta?.effectId,
+        };
+    }
     switch (command) {
         case 'attack':
         case 'force_attack': {
             const target = pickAttackTarget(petUnit, enemies, units, rng);
-            return target ? { type: 'attack', targetId: target.unitId } : { type: 'skip' };
+            const tid = target?.id ?? target?.unitId;
+            return tid ? { type: 'attack', targetId: tid } : { type: 'skip' };
         }
         case 'defense':
         case 'force_defense':
@@ -507,9 +554,12 @@ export function computeSkillMpCost(baseMp, level, meta = null) {
     return Math.max(1, Math.floor(baseMp * mult));
 }
 
+export const V2_TECHNIQUE_BASE_MP = 10;
+export const V2_TECHNIQUE_MP_STEP = 5;
+
 export function computeV2TechniqueMpCost(level) {
     const lv = Math.max(1, level);
-    return 10 * lv;
+    return V2_TECHNIQUE_BASE_MP + (lv - 1) * V2_TECHNIQUE_MP_STEP;
 }
 
 export function computeSkillPowerMult(powerMult, level) {
@@ -747,13 +797,13 @@ export function buildSkillComputedStats(meta, level) {
             powerPct: 70,
             hitCount: computeV2ComboHitCount(lv),
             hitBonus: 0,
-            mpPerLevel: 10,
+            mpPerLevel: V2_TECHNIQUE_MP_STEP,
         };
     }
     if (meta.skillKind === 'v2_power_slash') {
         const powerPct = Math.round(1.4 * (1 + (lv - 1) * 0.2) * 100);
         const hitPenalty = 10 + (lv - 1) * 5;
-        return { mpCost, powerPct, hitPenalty, hitBonus: -hitPenalty, mpPerLevel: 10 };
+        return { mpCost, powerPct, hitPenalty, hitBonus: -hitPenalty, mpPerLevel: V2_TECHNIQUE_MP_STEP };
     }
     if (meta.skillKind === 'v2_magic') {
         return { mpCost, fixedDamage: computeV2MagicDamage(lv), hitBonus: 0 };

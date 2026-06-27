@@ -279,6 +279,10 @@ function initBookSystem() {
         .command-card.force-atk { background: linear-gradient(to bottom, #1c1c1c, #7b241c); border-color: rgba(192,57,43,0.9); }
         .command-card.force-def { background: linear-gradient(to bottom, #1c1c1c, #1f618d); border-color: rgba(46,134,193,0.9); }
         .command-card.force-standby { background: linear-gradient(to bottom, #1c1c1c, #4d5656); border-color: rgba(127,140,141,0.9); }
+        .command-card.tech { background: linear-gradient(to bottom, #d35400, #a04000); border-color: rgba(230,126,34,0.9); }
+        .command-card.magic { background: linear-gradient(to bottom, #8e44ad, #6c3483); border-color: rgba(155,89,182,0.9); }
+        .command-card.selectable { cursor: pointer; box-shadow: 0 0 0 2px #f1c40f; }
+        .command-card.disabled { opacity: 0.35; pointer-events: none; }
         .command-slot { font-size: 10px; font-weight: bold; opacity: 0.95; }
         .command-name { font-size: 11px; font-weight: bold; margin-top: 2px; }
         .command-sub { font-size: 9px; opacity: 0.9; margin-top: 1px; }
@@ -305,6 +309,8 @@ function initBookSystem() {
             border: 1px solid rgba(0,0,0,0.25);
         }
         .legend-atk { background: #a93226; }
+        .legend-tech { background: #d35400; }
+        .legend-magic { background: #8e44ad; }
         .legend-def { background: #2874a6; }
         .legend-standby { background: #626567; }
 
@@ -449,7 +455,7 @@ function initBookSystem() {
         HTML_TO_SQL_MAP: { head: 21, weapon: 22, body: 23, feet: 24, acc1: 25, acc2: 26, acc3: 27, acc4: 28 },
         SQL_TO_HTML_MAP: { 21: 'head', 22: 'weapon', 23: 'body', 24: 'feet', 25: 'acc1', 26: 'acc2', 27: 'acc3', 28: 'acc4' },
         EQUIPPABLE_TYPES: ['weapon', 'armor', 'head', 'feet', 'acc', 'body'],
-        USABLE_TYPES: ['consumable', 'consume'],
+        USABLE_TYPES: ['consumable', 'consume', 'pet_command'],
         dragData: {
             sourceType: null,
             startIndex: null,
@@ -692,6 +698,29 @@ function initBookSystem() {
 
         getCommandCardMeta: function(cmd) {
             const raw = String(cmd || '').trim();
+            const skillMatch = raw.match(/^skill_(.+)_lv(\d+)$/);
+            if (skillMatch) {
+                const skillKey = skillMatch[1];
+                const lv = skillMatch[2];
+                const fallbackNames = {
+                    ml_v2_combo: '連擊',
+                    ml_v2_power_slash: '強力斬',
+                    ml_v2_magic_earth: '落石魔法',
+                    ml_v2_magic_fire: '火焰魔法',
+                    ml_v2_magic_water: '水螺旋魔法',
+                    ml_v2_magic_wind: '閃電魔法',
+                };
+                const dbName = window.SKILL_DATABASE?.[skillKey]?.name || fallbackNames[skillKey];
+                const label = dbName ? `${dbName} Lv${lv}` : `${skillKey} Lv${lv}`;
+                const isMagic = skillKey.startsWith('ml_v2_magic_');
+                return {
+                    cls: isMagic ? 'magic' : 'tech',
+                    name: label,
+                    sub: isMagic ? '魔法指令' : '鬥技指令',
+                    type: isMagic ? 'standby' : 'atk',
+                    forced: false,
+                };
+            }
             if (raw === 'attack' || raw === 'force_attack') {
                 const forced = raw === 'force_attack';
                 return { cls: forced ? 'force-atk' : 'atk', name: '攻擊', sub: forced ? '攻擊指令' : '一般攻擊', type: 'atk', forced };
@@ -1289,6 +1318,11 @@ function initBookSystem() {
             const ctx = this.detailContext;
             if (!ctx || ctx.source !== 'inv') return;
 
+            if (ctx.dbData?.type === 'pet_command') {
+                await this.usePetCommandItemFromDetail();
+                return;
+            }
+
             const username = this.getUsername();
             const charId = this.getCharId();
             if (!username || !charId) return;
@@ -1314,6 +1348,121 @@ function initBookSystem() {
             } catch (e) {
                 console.error('使用物品失敗', e);
                 alert('連線失敗，無法使用物品');
+            }
+        },
+
+        usePetCommandItemFromDetail: async function() {
+            const ctx = this.detailContext;
+            if (!ctx || ctx.source !== 'inv' || !ctx.dbData?.petCommandPatch) return;
+            const charId = this.getCharId();
+            if (!charId) return;
+            this.closeItemDetail();
+            const pets = await this.fetchPets(charId);
+            if (!pets.length) {
+                alert('你還沒有寵物');
+                return;
+            }
+            this._petCmdItemCtx = {
+                patch: ctx.dbData.petCommandPatch,
+                itemName: ctx.dbData.name,
+                instanceId: ctx.item.instanceId,
+                fromLabel: ctx.dbData.petCommandPatch.from,
+            };
+            this.renderPetCommandItemPickPet(pets);
+        },
+
+        renderPetCommandItemPickPet: function(pets) {
+            this.petAnimationManager.stop();
+            const menu = document.getElementById('parchment-menu');
+            const ctx = this._petCmdItemCtx;
+            if (!ctx) return this.renderInventoryPage();
+            const rows = pets.map(p => {
+                const name = (p.pet_name || p.name || '寵物').replace(/'/g, "\\'");
+                return `<div class="pet-card" onclick="BookSystem.renderPetCommandItemPickSlot(${p.pet_id})">
+                    <div class="pet-image"><canvas class="pet-canvas" data-monster-id="${p.monster_id}" width="40" height="40"></canvas></div>
+                    <div><div style="font-weight:bold;">${p.pet_name || p.name || '寵物'}</div><div style="font-size:10px;">Lv.${p.level || 1}</div></div>
+                </div>`;
+            }).join('');
+            menu.innerHTML =
+                '<div class="menu-title">🐾 選擇寵物</div>' +
+                `<div style="font-size:11px;text-align:center;margin-bottom:8px;color:#4a3728;">使用「${ctx.itemName}」</div>` +
+                rows +
+                '<div class="menu-item" style="margin-top:10px;" onclick="BookSystem.renderInventoryPage()">⬅️ 取消</div>';
+            document.querySelectorAll('.pet-canvas').forEach(canvas => {
+                this.petAnimationManager.add(canvas, canvas.dataset.monsterId, 0.55, 'run');
+            });
+            this.petAnimationManager.start();
+        },
+
+        renderPetCommandItemPickSlot: async function(petId) {
+            const ctx = this._petCmdItemCtx;
+            const charId = this.getCharId();
+            if (!ctx || !charId) return;
+            const pets = await this.fetchPets(charId);
+            const pet = pets.find(p => Number(p.pet_id) === Number(petId));
+            if (!pet) {
+                alert('找不到寵物');
+                return;
+            }
+            const cmds = Array.isArray(pet.ai_commands) ? pet.ai_commands.slice(0, 20) : [];
+            while (cmds.length < 20) cmds.push('standby');
+            const from = ctx.patch.from;
+            const hasAny = cmds.some(c => c === from);
+            if (!hasAny) {
+                alert(`「${pet.pet_name || pet.name}」沒有可轉換的「${from}」指令格`);
+                return;
+            }
+            this.petAnimationManager.stop();
+            const menu = document.getElementById('parchment-menu');
+            const cards = cmds.map((cmd, idx) => {
+                const meta = this.getCommandCardMeta(cmd);
+                const canPick = cmd === from;
+                const cls = 'command-card ' + meta.cls + (canPick ? ' selectable' : ' disabled');
+                const onclick = canPick ? ` onclick="BookSystem.confirmPetCommandItemSlot(${petId}, ${idx})"` : '';
+                return `<div class="${cls}"${onclick}>` +
+                    `<div class="command-slot">#${idx + 1}</div>` +
+                    `<div class="command-name">${meta.name}</div>` +
+                    `<div class="command-sub">${meta.sub}</div>` +
+                    (canPick ? '<div class="command-force-tag">可轉換</div>' : '') +
+                '</div>';
+            }).join('');
+            this._petCmdPickList = pets;
+            menu.innerHTML =
+                '<div class="menu-title">🧠 選擇指令格</div>' +
+                `<div style="font-size:12px;font-weight:bold;color:#2b1a0a;text-align:center;">${pet.pet_name || pet.name} · 點選一格「${from}」</div>` +
+                '<div class="command-grid">' + cards + '</div>' +
+                '<div class="menu-item" style="margin-top:10px;" onclick="BookSystem.renderPetCommandItemPickPet(BookSystem._petCmdPickList)">⬅️ 返回選寵物</div>';
+        },
+
+        confirmPetCommandItemSlot: async function(petId, slotIndex) {
+            const ctx = this._petCmdItemCtx;
+            const username = this.getUsername();
+            const charId = this.getCharId();
+            if (!ctx || !username || !charId) return;
+            try {
+                const res = await fetch(this.API_BASE + '/use-pet-command-item', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username,
+                        charId,
+                        instanceId: ctx.instanceId,
+                        petId,
+                        slotIndex,
+                    }),
+                });
+                const data = await res.json();
+                if (!data.success) {
+                    alert(data.message || '使用失敗');
+                    return;
+                }
+                alert(`成功！第 ${slotIndex + 1} 格已更新指令`);
+                this._petCmdItemCtx = null;
+                this._petCmdPickList = null;
+                await this.renderInventoryPage();
+            } catch (e) {
+                console.error('use-pet-command-item failed', e);
+                alert('連線失敗');
             }
         },
 
@@ -1996,6 +2145,8 @@ function initBookSystem() {
                     '<span class="command-legend-item legend-atk">攻擊</span>' +
                     '<span class="command-legend-item legend-def">防禦</span>' +
                     '<span class="command-legend-item legend-standby">待機</span>' +
+                    '<span class="command-legend-item legend-tech">鬥技</span>' +
+                    '<span class="command-legend-item legend-magic">魔法</span>' +
                 '</div>' +
                 '<div class="detail-hint">本頁為只讀展示，顯示寵物目前 20 格 AI 指令。</div>' +
                 '<div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #4d7ec4, #2e538a); color:white;" onclick=\'BookSystem.renderPetStatusPage(' + petDataString + ')\'>⬅️ 返回寵物狀態</div>';

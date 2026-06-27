@@ -284,7 +284,7 @@ function resolveSkillMpCost(skillMeta, level, be) {
         if (be && typeof be.computeV2TechniqueMpCost === 'function') {
             return be.computeV2TechniqueMpCost(level || 1);
         }
-        return 10 * Math.max(1, level || 1);
+        return 10 + (Math.max(1, level || 1) - 1) * 5;
     }
     if (be && typeof be.computeSkillMpCost === 'function') {
         return be.computeSkillMpCost(skillMeta.baseMp ?? skillMeta.base_mp_cost ?? 0, level || 1, skillMeta);
@@ -293,8 +293,9 @@ function resolveSkillMpCost(skillMeta, level, be) {
 }
 
 function techniqueMpLabel(meta) {
-    const step = meta?.mpPerLevel ?? meta?.baseMp ?? 10;
-    return `${step}（每升Lv +${step}）`;
+    const base = meta?.baseMp ?? 10;
+    const step = meta?.mpPerLevel ?? 5;
+    return `${base}（每升Lv +${step}）`;
 }
 
 function skillShopDetailLabel(meta) {
@@ -483,6 +484,9 @@ const ITEM_STACK_META = {
     202: { maxStack: 100, name: '妖嬈曼陀羅印証', iconID: 298, price: 10, stackable: true },
     501: { maxStack: 50, name: '紅色藥水', iconID: 18, price: 10, stackable: true },
 };
+for (let petCmdId = 101; petCmdId <= 110; petCmdId++) {
+    ITEM_STACK_META[petCmdId] = { maxStack: 20, stackable: true, price: 100 };
+}
 
 let cachedItemDatabase = null;
 function loadItemDatabase() {
@@ -522,6 +526,16 @@ const ITEM_SHOP_BUY_PRICES = {
     5: 100,
     6: 100,
     7: 100,
+    101: 100,
+    102: 100,
+    103: 100,
+    104: 100,
+    105: 100,
+    106: 100,
+    107: 100,
+    108: 100,
+    109: 100,
+    110: 100,
 };
 
 const ITEM_USE_EFFECTS = {
@@ -579,9 +593,13 @@ async function deductBagItem(all, run, username, itemId, qty = 1) {
 }
 
 function getItemSellPrice(itemId) {
-    const meta = ITEM_STACK_META[itemId];
-    if (!meta || meta.price == null) return null;
-    return meta.price;
+    const id = parseInt(itemId, 10);
+    const meta = ITEM_STACK_META[id];
+    if (meta?.price != null) return meta.price;
+    const db = loadItemDatabase();
+    const fromDb = db[String(id)]?.price ?? db[id]?.price;
+    if (fromDb != null) return fromDb;
+    return null;
 }
 
 async function findEmptyBagSlot(all, username) {
@@ -1025,19 +1043,20 @@ app.post('/update-battle-result', async (req, res) => {
 });
 
 app.post('/update-pet-battle-result', async (req, res) => {
-    const { charId, petId, expGained, currentHp } = req.body;
+    const { charId, petId, expGained, currentHp, currentMp } = req.body;
     if (!charId || petId == null) return res.status(400).json({ success: false, message: '參數不全' });
     try {
         const result = await withTransaction(async ({ all, run }) => {
-            const rows = await all('SELECT level, exp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            const rows = await all('SELECT level, exp, mp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
             if (rows.length === 0) return { notFound: true };
             const be = await loadBattleEngine();
             const hpVal = Math.max(0, Number(currentHp) || 0);
+            const mpVal = currentMp != null ? Math.max(0, Number(currentMp) || 0) : Math.max(0, Number(rows[0].mp) || 0);
             const applied = be.applyExpLevelUp(rows[0].level, rows[0].exp, expGained || 0, { isPet: true });
-            await run('UPDATE Player_Pets SET exp = ?, level = ?, hp = ? WHERE pet_id = ? AND owner_id = ?',
-                [applied.exp, applied.level, hpVal, petId, charId]);
+            await run('UPDATE Player_Pets SET exp = ?, level = ?, hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
+                [applied.exp, applied.level, hpVal, mpVal, petId, charId]);
             const autoRest = await autoRestPetIfDead(petId, charId, hpVal, run);
-            return { success: true, leveledUp: applied.leveledUp, newLevel: applied.level, hp: hpVal, autoRest };
+            return { success: true, leveledUp: applied.leveledUp, newLevel: applied.level, hp: hpVal, mp: mpVal, autoRest };
         });
         if (result.notFound) return res.status(404).json({ success: false, message: '找不到寵物' });
         await broadcastPlayerUpdate(charId);
@@ -1765,6 +1784,77 @@ app.post('/use-item', async (req, res) => {
         res.json(result);
     } catch (err) {
         console.error('[API /use-item]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/use-pet-command-item', async (req, res) => {
+    const { username, charId, instanceId, petId, slotIndex } = req.body;
+    const instId = parseInt(instanceId, 10);
+    const cid = parseInt(charId, 10);
+    const pid = parseInt(petId, 10);
+    const slot = parseInt(slotIndex, 10);
+    if (!username || !instId || !cid || !pid || slot < 0 || slot > 19) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const invRows = await all(
+                'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                [instId, username]
+            );
+            if (invRows.length === 0) return { success: false, message: '找不到物品' };
+            const row = invRows[0];
+            const bagSlot = Number(row.slot_id);
+            if (bagSlot < 0 || bagSlot > 19) return { success: false, message: '只能使用背包內的物品' };
+
+            const itemId = Number(row.item_id);
+            const db = loadItemDatabase();
+            const itemDef = db[String(itemId)] || db[itemId];
+            const patch = itemDef?.petCommandPatch;
+            if (!itemDef || itemDef.type !== 'pet_command' || !patch?.from) {
+                return { success: false, message: '此物品無法用於寵物指令' };
+            }
+
+            const petRows = await all('SELECT ai_commands FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [pid, cid]);
+            if (petRows.length === 0) return { success: false, message: '找不到寵物' };
+
+            let cmds = parseJsonField(petRows[0].ai_commands, []);
+            if (!Array.isArray(cmds)) cmds = [];
+            while (cmds.length < 20) cmds.push('standby');
+
+            const current = cmds[slot];
+            if (current !== patch.from) {
+                return { success: false, message: `第 ${slot + 1} 格並非可轉換的「${patch.from}」指令` };
+            }
+
+            const nextCmd = patch.to === 'skill' && patch.skillKey
+                ? `skill_${patch.skillKey}_lv${patch.level || 1}`
+                : patch.to;
+            if (!nextCmd) return { success: false, message: '指令轉換失敗' };
+            cmds[slot] = nextCmd;
+
+            await run('UPDATE Player_Pets SET ai_commands = ? WHERE pet_id = ? AND owner_id = ?',
+                [JSON.stringify(cmds), pid, cid]);
+
+            const have = Number(row.quantity) || 1;
+            if (have <= 1) {
+                await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
+            } else {
+                await run('UPDATE Player_Inventory SET quantity = quantity - 1 WHERE instance_id = ? AND username = ?',
+                    [instId, username]);
+            }
+
+            return { success: true, petId: pid, slotIndex: slot, ai_commands: cmds, newCommand: nextCmd };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /use-pet-command-item]', err);
         res.status(500).json({ success: false, message: err.message || 'DB error' });
     }
 });
@@ -3071,21 +3161,24 @@ async function settlePartyBattleExp(session, win) {
                     }
 
                     if (petExp > 0 && charId && petId) {
-                        const pr = await all('SELECT level, exp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+                        const pr = await all('SELECT level, exp, mp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
                         if (pr.length > 0) {
                             const petU = getSessionUnit(session, petUnitId);
                             const petHpVal = Math.max(0, Number(petU?.hp ?? pr[0].hp) || 0);
+                            const petMpVal = Math.max(0, Number(petU?.mp ?? petU?.curMp ?? pr[0].mp) || 0);
                             const applied = be.applyExpLevelUp(pr[0].level, pr[0].exp, petExp, { isPet: true });
                             petLeveledUp = applied.leveledUp;
-                            await run('UPDATE Player_Pets SET exp = ?, level = ?, hp = ? WHERE pet_id = ? AND owner_id = ?',
-                                [applied.exp, applied.level, petHpVal, petId, charId]);
+                            await run('UPDATE Player_Pets SET exp = ?, level = ?, hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
+                                [applied.exp, applied.level, petHpVal, petMpVal, petId, charId]);
                             await autoRestPetIfDead(petId, charId, petHpVal, run);
                         }
                     } else if (charId && petId) {
                         const petU = getSessionUnit(session, petUnitId);
                         if (petU) {
                             const petHpVal = Math.max(0, Number(petU.hp) || 0);
-                            await run('UPDATE Player_Pets SET hp = ? WHERE pet_id = ? AND owner_id = ?', [petHpVal, petId, charId]);
+                            const petMpVal = Math.max(0, Number(petU.mp ?? petU.curMp) || 0);
+                            await run('UPDATE Player_Pets SET hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
+                                [petHpVal, petMpVal, petId, charId]);
                             await autoRestPetIfDead(petId, charId, petHpVal, run);
                         }
                     }

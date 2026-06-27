@@ -826,6 +826,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
                 level: fxOpts.level ?? 1,
                 hitCount: fxOpts.hitCount,
                 advantage: !!fxOpts.advantage,
+                onStrike: fxOpts.onStrike,
                 battleAnchor: {
                     target: resolveTarget,
                     caster: resolveCaster,
