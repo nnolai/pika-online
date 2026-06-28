@@ -10,7 +10,7 @@ const POSTER_H = 150;
 const POSTER_GAP = 8;
 const POSTER_PAD = 12;
 const LIST_PORTRAIT = 90;
-const ZOOM_PORTRAIT = 180;
+const ZOOM_PORTRAIT = 112;
 
 const REG_DIALOG = { x: 20, y: 48, w: 280, h: 200, r: 10 };
 
@@ -89,24 +89,33 @@ function getQuestFromStatus(questKey) {
 }
 
 function getZoomLayout(W) {
-    const cardW = 200;
-    const cardH = 260;
+    const cardW = 220;
+    const cardH = 265;
     const cardX = (W - cardW) / 2;
-    const cardY = 8;
-    const submitPad = 8;
-    const submitH = 28;
+    const cardY = 6;
+    const pad = 10;
+    const submitH = 30;
+    const portraitSize = ZOOM_PORTRAIT;
+    const submitBtn = {
+        x: cardX + pad,
+        y: cardY + cardH - submitH - pad,
+        w: cardW - pad * 2,
+        h: submitH,
+    };
+    const infoY = submitBtn.y - 56;
+    const portraitY = cardY + 24;
+    const portraitX = cardX + (cardW - portraitSize) / 2;
     return {
         cardX,
         cardY,
         cardW,
         cardH,
-        portraitSize: ZOOM_PORTRAIT,
-        submitBtn: {
-            x: cardX + submitPad,
-            y: cardY + cardH - submitH - submitPad,
-            w: cardW - submitPad * 2,
-            h: submitH,
-        },
+        pad,
+        portraitSize,
+        portraitX,
+        portraitY,
+        infoY,
+        submitBtn,
         closeBtn: {
             x: cardX + cardW - 26,
             y: cardY + 4,
@@ -114,6 +123,99 @@ function getZoomLayout(W) {
             h: 22,
         },
     };
+}
+
+function drawZoomInfoBlock(ctx, layout, q, shop, completed) {
+    const cx = layout.cardX + layout.cardW / 2;
+    const owned = q.ownedQty ?? 0;
+    const enough = owned >= q.qty;
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = completed ? '#5c4731' : '#3d2817';
+    ctx.font = '8px Georgia';
+    ctx.fillText('DEAD OR ALIVE', cx, layout.infoY);
+
+    ctx.fillStyle = completed ? '#5c4731' : '#1a0a00';
+    ctx.font = 'bold 12px "Microsoft JhengHei"';
+    ctx.fillText(`收集 ${q.itemName} x${q.qty}`, cx, layout.infoY + 16);
+
+    ctx.fillStyle = completed ? '#70543e' : (enough ? '#2d6a2d' : '#8b3030');
+    ctx.font = '11px "Microsoft JhengHei"';
+    ctx.fillText(`持有 ${owned} / 需要 ${q.qty}`, cx, layout.infoY + 32);
+
+    ctx.fillStyle = completed ? '#70543e' : '#8b4513';
+    ctx.font = 'bold 12px Georgia';
+    ctx.fillText(`報酬 ${q.reward}G  ·  +${q.reward} 聲望`, cx, layout.infoY + 48);
+    ctx.textAlign = 'left';
+}
+
+function drawZoomQuestCard(ctx, shop, W, q, completed, canSubmit) {
+    const layout = getZoomLayout(W);
+
+    shop.drawParchmentRect(layout.cardX, layout.cardY, layout.cardW, layout.cardH, 6, completed ? 0.5 : 0.92);
+    ctx.strokeStyle = '#2b1a0a';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(layout.cardX + 4, layout.cardY + 4, layout.cardW - 8, layout.cardH - 8);
+
+    const badge = q.type === 'daily' ? '每日' : '日常';
+    ctx.fillStyle = q.type === 'daily' ? 'rgba(139, 69, 19, 0.85)' : 'rgba(60, 90, 60, 0.85)';
+    ctx.fillRect(layout.cardX + 10, layout.cardY + 8, 36, 14);
+    ctx.fillStyle = '#f5e6c4';
+    ctx.font = '9px "Microsoft JhengHei"';
+    ctx.textAlign = 'center';
+    ctx.fillText(badge, layout.cardX + 28, layout.cardY + 19);
+
+    ctx.fillStyle = completed ? '#5c4731' : '#1a0a00';
+    ctx.font = 'bold 20px Georgia';
+    ctx.fillText('WANTED', layout.cardX + layout.cardW / 2, layout.cardY + 22);
+    ctx.textAlign = 'left';
+
+    const ps = layout.portraitSize;
+    ctx.strokeStyle = 'rgba(43, 26, 10, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(layout.portraitX, layout.portraitY, ps, ps);
+    ctx.save();
+    ctx.translate(layout.portraitX + ps / 2, layout.portraitY + ps / 2);
+    drawPetStaticFrame(ctx, q.monsterId, ps / 96, false);
+    ctx.restore();
+
+    drawZoomInfoBlock(ctx, layout, q, shop, completed);
+
+    const submitLabel = completed ? '今日已完成' : '提交任務';
+    drawSubmitButton(
+        ctx,
+        layout.submitBtn,
+        shop,
+        submitLabel,
+        canSubmit,
+        questState.hoverBtn === 'submit'
+    );
+
+    const close = layout.closeBtn;
+    const hovClose = questState.hoverBtn === 'close';
+    ctx.fillStyle = hovClose ? 'rgba(139, 0, 0, 0.85)' : 'rgba(60, 30, 10, 0.75)';
+    ctx.fillRect(close.x, close.y, close.w, close.h);
+    ctx.fillStyle = '#f5e6c4';
+    ctx.font = 'bold 14px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('✕', close.x + close.w / 2, close.y + 16);
+    ctx.textAlign = 'left';
+
+    if (completed) {
+        ctx.save();
+        ctx.translate(layout.cardX + layout.cardW - 48, layout.cardY + layout.cardH / 2);
+        ctx.rotate(-0.35);
+        ctx.strokeStyle = '#8b0000';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-36, -12, 72, 24);
+        ctx.fillStyle = '#8b0000';
+        ctx.font = 'bold 11px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('COMPLETED', 0, 4);
+        ctx.restore();
+    }
+
+    return layout;
 }
 
 function drawSubmitButton(ctx, rect, shop, label, enabled, hovered) {
@@ -130,13 +232,7 @@ function drawSubmitButton(ctx, rect, shop, label, enabled, hovered) {
 }
 
 function drawWantedPoster(ctx, x, y, w, h, quest, shop, options = {}) {
-    const {
-        zoomed = false,
-        completed = false,
-        submitRect = null,
-        submitHovered = false,
-        canSubmit = false,
-    } = options;
+    const { completed = false } = options;
     ctx.save();
     ctx.translate(x + w / 2, y);
 
@@ -144,19 +240,16 @@ function drawWantedPoster(ctx, x, y, w, h, quest, shop, options = {}) {
     shop.drawParchmentRect(-w / 2, 0, w, h, 4, paperA);
 
     ctx.strokeStyle = '#2b1a0a';
-    ctx.lineWidth = zoomed ? 2 : 1.2;
+    ctx.lineWidth = 1.2;
     ctx.strokeRect(-w / 2 + 4, 4, w - 8, h - 8);
 
     ctx.fillStyle = completed ? '#5c4731' : '#1a0a00';
-    ctx.font = zoomed ? 'bold 18px Georgia' : 'bold 13px Georgia';
+    ctx.font = 'bold 13px Georgia';
     ctx.textAlign = 'center';
-    ctx.fillText('WANTED', 0, zoomed ? 22 : 16);
+    ctx.fillText('WANTED', 0, 16);
 
-    const portraitSize = zoomed ? ZOOM_PORTRAIT : LIST_PORTRAIT;
-    const portraitY = zoomed ? 26 : 20;
-    const portraitDraw = zoomed
-        ? Math.min(portraitSize, w - 20)
-        : Math.min(portraitSize, w - 8);
+    const portraitY = 20;
+    const portraitDraw = Math.min(LIST_PORTRAIT, w - 8);
     ctx.strokeStyle = 'rgba(43, 26, 10, 0.8)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(-portraitDraw / 2, portraitY, portraitDraw, portraitDraw);
@@ -166,38 +259,29 @@ function drawWantedPoster(ctx, x, y, w, h, quest, shop, options = {}) {
     ctx.restore();
 
     const afterPortrait = portraitY + portraitDraw;
+    ctx.fillStyle = completed ? '#70543e' : '#3d2817';
+    ctx.font = '6px Georgia';
+    ctx.fillText('DEAD OR ALIVE', 0, afterPortrait + 8);
 
-    if (!zoomed || !submitRect) {
-        ctx.fillStyle = completed ? '#70543e' : '#3d2817';
-        ctx.font = zoomed ? '8px Georgia' : '6px Georgia';
-        ctx.fillText('DEAD OR ALIVE', 0, afterPortrait + (zoomed ? 10 : 8));
+    ctx.fillStyle = completed ? '#5c4731' : '#1a0a00';
+    ctx.font = 'bold 7px "Microsoft JhengHei"';
+    const itemLine = quest.itemName.length > 8
+        ? quest.itemName.slice(0, 7) + '…'
+        : quest.itemName;
+    ctx.fillText(itemLine, 0, afterPortrait + 16);
+    ctx.font = '7px "Microsoft JhengHei"';
+    ctx.fillText(`x${quest.qty}`, 0, afterPortrait + 24);
 
-        ctx.fillStyle = completed ? '#5c4731' : '#1a0a00';
-        ctx.font = zoomed ? 'bold 11px "Microsoft JhengHei"' : 'bold 7px "Microsoft JhengHei"';
-        const itemLine = quest.itemName.length > 8 && !zoomed
-            ? quest.itemName.slice(0, 7) + '…'
-            : quest.itemName;
-        ctx.fillText(itemLine, 0, afterPortrait + (zoomed ? 24 : 16));
-        ctx.font = zoomed ? '10px "Microsoft JhengHei"' : '7px "Microsoft JhengHei"';
-        ctx.fillText(`x${quest.qty}`, 0, afterPortrait + (zoomed ? 38 : 24));
-
-        ctx.fillStyle = completed ? '#70543e' : '#8b4513';
-        ctx.font = zoomed ? 'bold 13px Georgia' : 'bold 9px Georgia';
-        ctx.fillText(`💰 ${quest.reward}G`, 0, afterPortrait + (zoomed ? 52 : 34));
-    } else {
-        ctx.fillStyle = completed ? '#70543e' : '#3d2817';
-        ctx.font = '8px Georgia';
-        ctx.fillText('DEAD OR ALIVE', 0, afterPortrait + 10);
-    }
+    ctx.fillStyle = completed ? '#70543e' : '#8b4513';
+    ctx.font = 'bold 9px Georgia';
+    ctx.fillText(`💰 ${quest.reward}G`, 0, afterPortrait + 34);
 
     const badge = quest.type === 'daily' ? '每日' : '日常';
     ctx.fillStyle = quest.type === 'daily' ? 'rgba(139, 69, 19, 0.85)' : 'rgba(60, 90, 60, 0.85)';
-    const bw = zoomed ? 36 : 24;
-    const bh = zoomed ? 14 : 10;
-    ctx.fillRect(-w / 2 + 6, 6, bw, bh);
+    ctx.fillRect(-w / 2 + 6, 6, 24, 10);
     ctx.fillStyle = '#f5e6c4';
-    ctx.font = zoomed ? '9px "Microsoft JhengHei"' : '6px "Microsoft JhengHei"';
-    ctx.fillText(badge, -w / 2 + 6 + bw / 2, 6 + bh - 2);
+    ctx.font = '6px "Microsoft JhengHei"';
+    ctx.fillText(badge, -w / 2 + 6 + 12, 6 + 8);
 
     if (completed) {
         ctx.save();
@@ -210,13 +294,6 @@ function drawWantedPoster(ctx, x, y, w, h, quest, shop, options = {}) {
         ctx.font = 'bold 10px Arial';
         ctx.fillText('COMPLETED', 0, 4);
         ctx.restore();
-    }
-
-    if (zoomed && submitRect) {
-        ctx.restore();
-        const submitLabel = completed ? '今日已完成' : '提交任務';
-        drawSubmitButton(ctx, submitRect, shop, submitLabel, canSubmit, submitHovered);
-        return;
     }
 
     ctx.restore();
@@ -363,47 +440,17 @@ function drawZoomOverlay(ctx, shop, W, H, q) {
     ctx.fillStyle = `rgba(0, 0, 0, ${0.5 * questState.zoomAnim})`;
     ctx.fillRect(0, 0, W, H);
 
-    const layout = getZoomLayout(W);
     const canSubmit = q.canTurnIn && !q.completed;
-    const scale = 0.85 + 0.15 * questState.zoomAnim;
-    const zw = layout.cardW * scale;
-    const zh = layout.cardH * scale;
-    const zx = layout.cardX + (layout.cardW - zw) / 2;
-    const zy = layout.cardY + (layout.cardH - zh) / 2;
-
-    const submitRect = {
-        x: layout.submitBtn.x,
-        y: layout.submitBtn.y,
-        w: layout.submitBtn.w,
-        h: layout.submitBtn.h,
-    };
-
-    drawWantedPoster(ctx, zx, zy, zw, zh, q, shop, {
-        zoomed: true,
-        completed: q.completed,
-        submitRect,
-        submitHovered: questState.hoverBtn === 'submit',
-        canSubmit,
-    });
-
-    ctx.fillStyle = shop.PARCH.inkSoft;
-    ctx.font = shop.FONT.hint;
-    ctx.textAlign = 'center';
-    ctx.fillText(
-        `${q.itemName} x${q.qty}  ·  持有 ${q.ownedQty ?? 0}/${q.qty}  ·  +${q.reward}G`,
-        W / 2,
-        layout.cardY + layout.cardH + 8
-    );
-
-    const close = layout.closeBtn;
-    const hovClose = questState.hoverBtn === 'close';
-    ctx.fillStyle = hovClose ? 'rgba(139, 0, 0, 0.85)' : 'rgba(60, 30, 10, 0.75)';
-    ctx.fillRect(close.x, close.y, close.w, close.h);
-    ctx.fillStyle = '#f5e6c4';
-    ctx.font = 'bold 14px Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('✕', close.x + close.w / 2, close.y + 16);
-    ctx.textAlign = 'left';
+    ctx.save();
+    const scale = 0.88 + 0.12 * questState.zoomAnim;
+    const layout = getZoomLayout(W);
+    const cx = layout.cardX + layout.cardW / 2;
+    const cy = layout.cardY + layout.cardH / 2;
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
+    drawZoomQuestCard(ctx, shop, W, q, q.completed, canSubmit);
+    ctx.restore();
 }
 
 export function drawAdventureQuestView(ctx, shop, W, H) {
@@ -446,7 +493,6 @@ export function drawAdventureQuestView(ctx, shop, W, H) {
     const rankLabel = st?.rankLabel || 'F級冒險家';
     const rep = st?.reputation ?? 0;
 
-    shop.drawShadowText('⚔️ F級討伐委託', 14, 24, shop.FONT.title, '#f5e6c4');
     shop.drawParchmentRect(W - 118, 8, 108, 28, 6, 0.65);
     ctx.fillStyle = shop.PARCH.inkSoft;
     ctx.font = shop.FONT.hint;

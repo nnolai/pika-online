@@ -254,7 +254,9 @@ function drawSkillScrollbar(listY, listH, contentH, maxScroll) {
 }
 
 function drawHeader() {
-    if (currentView !== VIEW.MAIN) {
+    if (currentView === VIEW.QUEST) {
+        drawShadowText('⚔️ F級討伐委託', 14, 24, FONT.title, '#f5e6c4');
+    } else if (currentView !== VIEW.MAIN) {
         drawShadowText('🏠 冒險者旅館', 14, 24, FONT.title, '#f5e6c4');
     }
     drawParchmentRect(GOLD_BADGE.x, GOLD_BADGE.y, GOLD_BADGE.w, GOLD_BADGE.h, GOLD_BADGE.r);

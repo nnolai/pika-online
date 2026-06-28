@@ -1816,7 +1816,7 @@ function initBookSystem() {
         },
 
         computeAdvRankLabel: function(reputation) {
-            const thresholds = [0, 80, 400, 2000, 10000, 50000, 250000, 1250000];
+            const thresholds = [0, 800, 4000, 20000, 100000, 500000, 2500000, 12500000];
             const labels = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS'];
             const rep = Math.max(0, Number(reputation) || 0);
             let rank = 1;

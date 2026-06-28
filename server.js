@@ -552,7 +552,7 @@ const GUARD_WATER_REWARD = 100;
 const GUARD_WATER_ITEM_ID = 3;
 
 const ADVENTURE_RANK_LABELS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS'];
-const ADVENTURE_RANK_THRESHOLDS = [0, 80, 400, 2000, 10000, 50000, 250000, 1250000];
+const ADVENTURE_RANK_THRESHOLDS = [0, 800, 4000, 20000, 100000, 500000, 2500000, 12500000];
 
 const ADVENTURE_F_QUESTS = [
     { questKey: 'adv_f_daily_251', type: 'daily', itemId: 251, qty: 10, reward: 200, monsterId: 51, itemName: '妖草曼陀羅印記' },

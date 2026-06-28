@@ -1,64 +1,282 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Pets</title>
-    <link rel="stylesheet" href="style.css">
+    <title>我的寵物 · Pika Online</title>
     <style>
-        body {
-            font-family: Arial, sans-serif;
-            background-color: #f0f0f0;
-            color: #333;
-            padding: 20px;
+        * { box-sizing: border-box; }
+
+        body.pets-page-body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: 'Times New Roman', "Microsoft JhengHei", "微軟正黑體", sans-serif;
+            background:
+                radial-gradient(ellipse at 50% 0%, rgba(77, 126, 196, 0.18) 0%, transparent 55%),
+                linear-gradient(160deg, #1a1410 0%, #2b2118 40%, #1c1612 100%);
+            color: #2b1a0a;
+            padding: 24px 16px 40px;
         }
-        h1 {
-            text-align: center;
-            color: #5a5a5a;
-        }
-        #pet-list-container {
-            max-width: 800px;
+
+        .pets-page-shell {
+            max-width: 920px;
             margin: 0 auto;
-            background-color: #fff;
-            padding: 20px;
-            border-radius: 8px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            background: linear-gradient(135deg, rgba(247, 237, 213, 0.94) 0%, rgba(238, 222, 185, 0.9) 50%, rgba(220, 199, 155, 0.94) 100%);
+            border: 4px solid #2b1a0a;
+            border-radius: 14px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 0 20px rgba(138, 111, 72, 0.12);
+            overflow: hidden;
         }
-        .pet-card {
-            border: 1px solid #ddd;
-            border-radius: 5px;
-            padding: 15px;
-            margin-bottom: 15px;
+
+        .pets-page-header {
+            background: linear-gradient(to bottom, #4d7ec4 0%, #3a629e 30%, #2e538a 70%, #1c3761 100%);
+            color: #fff;
+            padding: 14px 20px;
             display: flex;
             align-items: center;
+            justify-content: space-between;
+            border-bottom: 2px solid rgba(0, 0, 0, 0.25);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
         }
-        .pet-info {
-            flex-grow: 1;
+
+        .pets-page-header h1 {
+            margin: 0;
+            font-size: 18px;
+            letter-spacing: 2px;
+            text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.7);
         }
-        .pet-info h3 {
-            margin: 0 0 10px 0;
+
+        .pets-count-badge {
+            font-size: 11px;
+            font-weight: bold;
+            background: rgba(0, 0, 0, 0.25);
+            padding: 4px 10px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
         }
-        .pet-stats p, .pet-deck p {
-            margin: 4px 0;
-            font-size: 0.9em;
+
+        .pets-page-layout {
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            gap: 0;
+            min-height: 520px;
         }
-        .pet-deck {
+
+        .pets-sidebar {
+            border-right: 2px solid rgba(138, 111, 72, 0.45);
+            padding: 14px;
+            background: rgba(138, 111, 72, 0.06);
+        }
+
+        .pets-sidebar .pet-list-container {
+            max-height: none;
+            min-height: 460px;
+        }
+
+        .pets-main {
+            padding: 14px 16px 18px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .pets-placeholder {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #8a6f48;
+            font-weight: bold;
+            font-size: 14px;
+            text-align: center;
+            padding: 40px 20px;
+            border: 2px dashed rgba(138, 111, 72, 0.45);
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .pets-placeholder-icon {
+            font-size: 48px;
+            margin-bottom: 12px;
+            opacity: 0.7;
+        }
+
+        #loading-message {
+            text-align: center;
+            padding: 40px;
+            font-weight: bold;
+            color: #5c4731;
+        }
+
+        .pets-detail-header {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+            margin-bottom: 12px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid rgba(138, 111, 72, 0.35);
+        }
+
+        .pets-detail-avatar {
+            width: 88px;
+            height: 88px;
+            border: 3px solid #8a6f48;
+            border-radius: 10px;
+            background: linear-gradient(to bottom, #eedca5, #dfc685);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.12), 0 4px 10px rgba(0, 0, 0, 0.15);
+        }
+
+        .pets-detail-avatar canvas {
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated;
+        }
+
+        .pets-detail-title-block { flex: 1; min-width: 0; }
+
+        .pets-detail-name {
+            font-size: 20px;
+            font-weight: bold;
+            color: #2b1a0a;
+            margin: 0 0 4px;
+        }
+
+        .pets-detail-sub {
+            font-size: 11px;
+            color: #6b5344;
+            margin-bottom: 8px;
+        }
+
+        .pets-detail-actions-top {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-top: 6px;
+        }
+
+        .pets-detail-actions-top button {
+            padding: 5px 12px;
+            font-size: 11px;
+            border-radius: 5px;
+            border: 1px solid #1c3761;
+            cursor: pointer;
+            background: linear-gradient(to bottom, #4d7ec4, #2e538a);
+            color: white;
+            font-weight: bold;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+        }
+
+        .pets-detail-actions-top button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .pets-detail-actions-top button.btn-rest {
+            background: linear-gradient(to bottom, #7f8c8d, #616a6b);
+            border-color: #4d5656;
+        }
+
+        .pets-detail-actions-top button.btn-active {
+            background: linear-gradient(to bottom, #27ae60, #1e8449);
+            border-color: #145a32;
+        }
+
+        .pets-tab-content { display: none; }
+        .pets-tab-content.active { display: block; }
+
+        .pets-stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
             margin-top: 10px;
-            padding-top: 10px;
-            border-top: 1px dashed #ccc;
+        }
+
+        .pets-stat-card {
+            background: linear-gradient(to bottom, rgba(84, 62, 42, 0.12), rgba(65, 45, 30, 0.2));
+            border: 1px solid rgba(92, 64, 38, 0.45);
+            border-radius: 8px;
+            padding: 10px;
+            box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.08);
+        }
+
+        .pets-stat-card.full-width { grid-column: 1 / -1; }
+
+        .status-dead { background: #c0392b !important; }
+
+        .pet-card.selected {
+            border-left-color: #f1c40f !important;
+            box-shadow: 0 0 8px rgba(241, 196, 15, 0.35);
+        }
+
+        .pets-command-scroll {
+            max-height: 280px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+
+        .pets-command-scroll::-webkit-scrollbar { width: 6px; }
+        .pets-command-scroll::-webkit-scrollbar-thumb {
+            background: rgba(92, 58, 33, 0.45);
+            border-radius: 4px;
+        }
+
+        .pets-empty-list {
+            color: #5c4731;
+            text-align: center;
+            padding: 30px 10px;
+            font-weight: bold;
+            font-size: 13px;
+        }
+
+        @media (max-width: 720px) {
+            .pets-page-layout {
+                grid-template-columns: 1fr;
+            }
+            .pets-sidebar {
+                border-right: none;
+                border-bottom: 2px solid rgba(138, 111, 72, 0.45);
+            }
+            .pets-sidebar .pet-list-container {
+                min-height: auto;
+                max-height: 220px;
+            }
+            .pets-stats-grid {
+                grid-template-columns: 1fr;
+            }
         }
     </style>
 </head>
-<body>
+<body class="pets-page-body">
 
-    <h1>我的寵物列表</h1>
+    <div class="pets-page-shell">
+        <header class="pets-page-header">
+            <h1>🐾 我的寵物</h1>
+            <span class="pets-count-badge" id="pet-count-badge">載入中…</span>
+        </header>
 
-    <div id="pet-list-container">
-        <p id="loading-message">正在載入寵物資料...</p>
-        <!-- Pets will be dynamically inserted here -->
+        <div class="pets-page-layout">
+            <aside class="pets-sidebar">
+                <div id="pet-list-container" class="pet-list-container">
+                    <p id="loading-message">正在連接寵物伺服器…</p>
+                </div>
+            </aside>
+
+            <main class="pets-main" id="pet-detail-panel">
+                <div class="pets-placeholder" id="pet-detail-placeholder">
+                    <div class="pets-placeholder-icon">🐾</div>
+                    <div>從左側選擇一隻寵物</div>
+                    <div style="font-size:12px; margin-top:6px; font-weight:normal;">查看 HP、戰鬥屬性與指令盤</div>
+                </div>
+                <div id="pet-detail-content" style="display:none;"></div>
+            </main>
+        </div>
     </div>
 
+    <script src="function/book.js"></script>
     <script src="pets.js"></script>
-
 </body>
 </html>
