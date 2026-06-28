@@ -55,7 +55,11 @@ export function setMapTransitionCallback(callback) {
     mapTransitionCallback = callback;
 }
 
+let inputInitialized = false;
+
 export function initInput() {
+    if (inputInitialized) return;
+    inputInitialized = true;
     window.addEventListener("keydown", e => { if (document.activeElement.tagName !== 'INPUT') keys[e.code] = true; });
     window.addEventListener("keyup", e => { keys[e.code] = false; });
     const ctrlZone = document.getElementById('ctrl-zone');

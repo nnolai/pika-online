@@ -59,4 +59,34 @@ export class PetRenderer {
         );
         ctx.restore();
     }
+
+    /** 靜態 idle 第 1 幀（懸賞令等 UI 用） */
+    drawStaticFrame(ctx, monsterIdNumber, scale = 1.0, flipX = false) {
+        if (!petIdleImg.complete || petIdleImg.naturalWidth === 0) return false;
+        const cfg = PET_ENGINE_CONFIG;
+        const rowIndex = Math.max(0, monsterIdNumber - 1);
+        const srcX = 0;
+        const srcY = rowIndex * cfg.fH;
+        const destW = cfg.fW * scale;
+        const destH = cfg.fH * scale;
+        ctx.save();
+        if (flipX) ctx.scale(-1, 1);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(
+            petIdleImg,
+            srcX, srcY, cfg.fW, cfg.fH,
+            -destW / 2, -destH / 2, destW, destH
+        );
+        ctx.restore();
+        return true;
+    }
+}
+
+export function drawPetStaticFrame(ctx, monsterIdNumber, scale = 1.0, flipX = false) {
+    const renderer = new PetRenderer();
+    return renderer.drawStaticFrame(ctx, monsterIdNumber, scale, flipX);
+}
+
+export function getPetIdleImage() {
+    return petIdleImg;
 }

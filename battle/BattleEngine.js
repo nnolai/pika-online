@@ -167,7 +167,9 @@ export function rollCounter(defender, rng = Math.random) {
 
 export function getUnitHp(unit) {
     if (!unit) return 0;
-    return unit.hp ?? unit.curHp ?? 0;
+    // curHp 為戰鬥中即時血量；hp 可能仍係開局時嘅滿血 stat，不可優先於 curHp
+    if (unit.curHp !== undefined && unit.curHp !== null) return Number(unit.curHp) || 0;
+    return Number(unit.hp) || 0;
 }
 
 export function setUnitHp(unit, hp, options = {}) {

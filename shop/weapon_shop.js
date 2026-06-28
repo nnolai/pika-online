@@ -106,7 +106,7 @@ let hoverSkillIndex = -1;
 let skillScrollOffset = 0;
 let buyScrollOffset = 0;
 let pendingLearn = null;
-let skillTouchScroll = { active: false, startY: 0, startOffset: 0, moved: false };
+let skillTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false };
 let buyTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false };
 let drag = { active: false, fromSlot: -1, ghostX: 0, ghostY: 0 };
 let sellZoneHot = false;
@@ -1523,8 +1523,10 @@ export function initWeaponShop() {
     canvas.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        const viewBeforeDown = currentView;
+        const hadPendingLearn = !!pendingLearn;
         if (currentView === VIEW.SKILL && !pendingLearn) {
-            skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false };
+            skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false, consumeTap: false };
             onPointerMove(e.clientX, e.clientY);
             return;
         }
@@ -1535,6 +1537,17 @@ export function initWeaponShop() {
         }
         onPointerMove(e.clientX, e.clientY);
         onPointerDown(e.clientX, e.clientY);
+        if ((viewBeforeDown === VIEW.MAIN && currentView === VIEW.SKILL) ||
+            (hadPendingLearn && !pendingLearn)) {
+            skillTouchScroll = {
+                active: true,
+                pointerId: e.pointerId,
+                startY: e.clientY,
+                startOffset: skillScrollOffset,
+                moved: false,
+                consumeTap: true,
+            };
+        }
     });
     canvas.addEventListener('pointermove', (e) => {
         if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
@@ -1557,11 +1570,13 @@ export function initWeaponShop() {
     });
     canvas.addEventListener('pointerup', (e) => {
         if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
-            if (!skillTouchScroll.moved && !pendingLearn) {
+            const consume = skillTouchScroll.consumeTap;
+            const moved = skillTouchScroll.moved;
+            skillTouchScroll.active = false;
+            if (!consume && !moved && !pendingLearn) {
                 onPointerMove(e.clientX, e.clientY);
                 onPointerDown(e.clientX, e.clientY);
             }
-            skillTouchScroll.active = false;
             try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
             return;
         }

@@ -28,12 +28,9 @@ function viewFromGridDelta(dx, dy, fallbackFace = 1) {
     return { currentView, face };
 }
 
-// --- Socket.io Global Variables ---
-let socket = null;
-
 // --- Game State ---
-export let myId = null; 
-export let allPlayers = {}; 
+export let myId = null;
+export let allPlayers = {};
 
 // --- Callbacks ---
 let onChatMessage = null;
@@ -58,39 +55,34 @@ function updateOnlineCountUI(count) {
     }
 }
 
-// --- Socket.io Core Functionality ---
+// --- Socket.io Global Variables ---
+let socket = null;
+let socketConnecting = false;
 
-export function disconnectFromServer() {
-    if (socket) {
-        socket.disconnect();
-        socket = null;
-    }
-    myId = null;
-    window.myId = null;
-    allPlayers = {};
-    updateOnlineCountUI(0);
-}
+const SOCKET_EVENTS = [
+    'connect', 'online_count', 'welcome', 'player_update', 'player_left',
+    'chat_message', 'party_update', 'party_error', 'party_map_sync',
+    'party_encounter_start', 'battle_timeline', 'party_battle_end',
+    'pvp_battle_start', 'pvp_error', 'pvp_notify',
+    'friend_message', 'friend_added', 'disconnect', 'error',
+];
 
-export function connectToServer() {
-    if (socket && socket.connected) {
-        console.log("[Socket.io] Already connected.");
-        return;
-    }
+function attachSocketHandlers(sock) {
+    SOCKET_EVENTS.forEach((evt) => sock.off(evt));
 
-    socket = io('https://molai.mycloudnas.com:3001');
-
-    socket.on('connect', () => {
-        myId = socket.id;
+    sock.on('connect', () => {
+        socketConnecting = false;
+        myId = sock.id;
         window.myId = myId;
         console.log(`[Socket.io] Successfully connected to the game server! ID: ${myId}`);
         document.getElementById('st').innerText = "Connected";
     });
 
-    socket.on('online_count', (data) => {
+    sock.on('online_count', (data) => {
         updateOnlineCountUI(data.count);
     });
 
-    socket.on('welcome', (data) => {
+    sock.on('welcome', (data) => {
         myId = data.clientId;
         window.myId = myId;
         allPlayers = data.allPlayers || {};
@@ -110,7 +102,7 @@ export function connectToServer() {
         if (onPlayerUpdate) onPlayerUpdate();
     });
 
-    socket.on('player_update', (data) => {
+    sock.on('player_update', (data) => {
         const incomingPlayer = data.player;
         if (!incomingPlayer || !incomingPlayer.id) return;
         const playerId = incomingPlayer.id;
@@ -205,6 +197,11 @@ export function connectToServer() {
                 if (incomingPlayer.disablePetStroll !== undefined) player.disablePetStroll = incomingPlayer.disablePetStroll;
                 if (incomingPlayer.partyMembers) player.partyMembers = incomingPlayer.partyMembers;
                 if (incomingPlayer.partyChain) player.partyChain = incomingPlayer.partyChain;
+                if (incomingPlayer.is_adventurer !== undefined) player.is_adventurer = incomingPlayer.is_adventurer;
+                if (incomingPlayer.reputation !== undefined) player.reputation = incomingPlayer.reputation;
+                if (incomingPlayer.show_adv_title !== undefined) player.show_adv_title = incomingPlayer.show_adv_title;
+                if (incomingPlayer.adv_title !== undefined) player.adv_title = incomingPlayer.adv_title;
+                else if (incomingPlayer.adv_title_label !== undefined) player.adv_title = incomingPlayer.adv_title_label;
             }
         }
 
@@ -215,7 +212,7 @@ export function connectToServer() {
         if (onPlayerUpdate) onPlayerUpdate();
     });
 
-    socket.on('player_left', (data) => {
+    sock.on('player_left', (data) => {
         if (allPlayers[data.clientId]) {
             console.log(`[Socket.io] Player ${allPlayers[data.clientId].name || 'Unknown'} (${data.clientId}) left the game.`);
             delete allPlayers[data.clientId];
@@ -224,55 +221,55 @@ export function connectToServer() {
         }
     });
 
-    socket.on('chat_message', (data) => {
+    sock.on('chat_message', (data) => {
         if (onChatMessage) onChatMessage(data.player, data.text);
     });
 
-    socket.on('party_update', (data) => {
+    sock.on('party_update', (data) => {
         if (onPartyUpdateCb) onPartyUpdateCb(data.party);
     });
 
-    socket.on('party_error', (data) => {
+    sock.on('party_error', (data) => {
         if (onPartyErrorCb) onPartyErrorCb(data.message || '隊伍操作失敗');
     });
 
-    socket.on('party_map_sync', (data) => {
+    sock.on('party_map_sync', (data) => {
         if (onPartyMapSyncCb && data) onPartyMapSyncCb(data);
     });
 
-    socket.on('party_encounter_start', (data) => {
+    sock.on('party_encounter_start', (data) => {
         if (onPartyEncounterStartCb && data && data.payload) {
             onPartyEncounterStartCb(data.payload);
         }
     });
 
-    socket.on('battle_timeline', (data) => {
+    sock.on('battle_timeline', (data) => {
         if (onBattleTimelineCb && data && data.payload) {
             onBattleTimelineCb(data.payload);
         }
     });
 
-    socket.on('party_battle_end', (data) => {
+    sock.on('party_battle_end', (data) => {
         if (onPartyBattleEndCb && data && data.payload) {
             onPartyBattleEndCb(data.payload);
         }
     });
 
-    socket.on('pvp_battle_start', (data) => {
+    sock.on('pvp_battle_start', (data) => {
         if (onPvpBattleStartCb && data && data.payload) {
             onPvpBattleStartCb(data.payload);
         }
     });
 
-    socket.on('pvp_error', (data) => {
+    sock.on('pvp_error', (data) => {
         if (onPvpErrorCb) onPvpErrorCb(data?.message || '切磋發起失敗');
     });
 
-    socket.on('pvp_notify', (data) => {
+    sock.on('pvp_notify', (data) => {
         if (onPvpNotifyCb) onPvpNotifyCb(data);
     });
 
-    socket.on('friend_message', async (data) => {
+    sock.on('friend_message', async (data) => {
         const preview = (data.body || '').slice(0, 20);
         const suffix = (data.body || '').length > 20 ? '…' : '';
         const { addSystemChatMessage } = await import('./chat.js');
@@ -281,14 +278,15 @@ export function connectToServer() {
         dispatchFriendMessage(data);
     });
 
-    socket.on('friend_added', async (data) => {
+    sock.on('friend_added', async (data) => {
         const { addSystemChatMessage } = await import('./chat.js');
         addSystemChatMessage(`【${data.fromName || '玩家'}】已將你加為好友`);
         const { dispatchFriendAdded } = await import('./friends.js');
         dispatchFriendAdded(data);
     });
 
-    socket.on('disconnect', (reason) => {
+    sock.on('disconnect', (reason) => {
+        socketConnecting = false;
         console.warn(`[Socket.io] Disconnected from server. Reason: ${reason}`);
         myId = null;
         window.myId = null;
@@ -298,10 +296,44 @@ export function connectToServer() {
         document.getElementById('st').innerText = "Disconnected";
     });
 
-    socket.on('error', (error) => { 
+    sock.on('error', (error) => {
+        socketConnecting = false;
         console.error("[Socket.io] Connection error:", error);
         document.getElementById('st').innerText = "Connection Error";
     });
+}
+
+export function disconnectFromServer() {
+    socketConnecting = false;
+    if (socket) {
+        socket.disconnect();
+        socket = null;
+    }
+    myId = null;
+    window.myId = null;
+    allPlayers = {};
+    updateOnlineCountUI(0);
+}
+
+export function connectToServer() {
+    if (socket?.connected) {
+        console.log("[Socket.io] Already connected.");
+        return;
+    }
+    if (socketConnecting) {
+        console.log("[Socket.io] Connection already in progress.");
+        return;
+    }
+
+    if (socket) {
+        socket.removeAllListeners();
+        socket.disconnect();
+        socket = null;
+    }
+
+    socketConnecting = true;
+    socket = io('https://molai.mycloudnas.com:3001');
+    attachSocketHandlers(socket);
 }
 
 function normalizePlayerView(p) {

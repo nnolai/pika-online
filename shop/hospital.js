@@ -5,6 +5,7 @@ import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
 import { drawShopScene, fillShopFallback } from './shop_bg.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
+import { sumHpMasteryFromSkills, sumMpMasteryFromSkills } from '../battle/BattleEngine.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -60,6 +61,10 @@ let rings = [];
 let ambientTimer = 0;
 let toastMsg = '';
 let toastTimer = 0;
+let pendingPartialMp = null;
+let hoverDialogBtn = null;
+
+const PARTIAL_MP_DIALOG = { x: 20, y: 88, w: 280, h: 132, r: 8 };
 
 const healPlayer = { level: 1, gold: 0, hp: 100, maxHp: 100, mp: 50, maxMp: 50, name: '勇者' };
 let allPetsState = [];
@@ -163,13 +168,27 @@ function calcAllPetsHealCost(pets) {
     return { needsHeal: needCount > 0, count: pets.length, needCount };
 }
 
-function calcHeroMaxFromBp(bp) {
+function calcHeroMaxFromBp(bp, skills = []) {
     const v = bp?.vit || 0, s = bp?.str || 0, t = bp?.tgh || 0, a = bp?.agi || 0, m = bp?.mag || 0;
     const f = Math.floor;
+    const baseMaxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
+    const baseMaxMp = f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20);
     return {
-        maxHp: f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m),
-        maxMp: f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20),
+        maxHp: baseMaxHp + sumHpMasteryFromSkills(skills),
+        maxMp: baseMaxMp + sumMpMasteryFromSkills(skills),
     };
+}
+
+function samePetId(a, b) {
+    if (a == null || b == null) return false;
+    return Number(a) === Number(b);
+}
+
+function formatBarLabel(kind, hp, maxHp) {
+    const h = Number(hp);
+    const m = Number(maxHp);
+    if (!Number.isFinite(h) || !Number.isFinite(m) || m <= 0) return `${kind} —`;
+    return `${kind} ${Math.round(h)}/${Math.round(m)}`;
 }
 
 function buildPetDisplayState(pet) {
@@ -177,8 +196,8 @@ function buildPetDisplayState(pet) {
     return {
         petId: pet.pet_id,
         name: pet.pet_name || pet.name || '寵物',
-        hp: Math.max(0, Number(pet.hp ?? maxStats.maxHp)),
-        mp: Math.max(0, Number(pet.mp ?? maxStats.maxMp)),
+        hp: Math.max(0, Number(pet.hp ?? maxStats.maxHp) || 0),
+        mp: Math.max(0, Number(pet.mp ?? maxStats.maxMp) || 0),
         maxHp: maxStats.maxHp,
         maxMp: maxStats.maxMp,
     };
@@ -205,25 +224,104 @@ function applyAllPetsHeal(pets) {
 function getOptionPreview(index) {
     if (index === 0) {
         const c = calcMpHealCost(healPlayer);
-        if (c.missingMp <= 0 && c.missingHp <= 0) return { costLabel: '—', summary: '已滿', cost: 0, canHeal: false };
-        if (c.missingMp <= 0) return { costLabel: '—', summary: 'MP已滿', cost: 0, canHeal: false };
+        if (c.missingMp <= 0 && c.missingHp <= 0) return { costLabel: '無', summary: '已滿', cost: 0, canHeal: false };
+        if (c.missingMp <= 0) return { costLabel: '無', summary: 'MP已滿', cost: 0, canHeal: false };
         return { costLabel: `${c.cost}G`, summary: `+${c.missingMp}MP`, cost: c.cost, canHeal: true };
     }
     if (index === 1) {
         const c = calcHpHealCost(healPlayer);
-        if (c.missingHp <= 0) return { costLabel: '—', summary: 'HP已滿', cost: 0, canHeal: false };
+        if (c.missingHp <= 0) return { costLabel: '無', summary: 'HP已滿', cost: 0, canHeal: false };
         if (c.free) return { costLabel: '免費', summary: `+${c.missingHp}HP`, cost: 0, canHeal: true };
         return { costLabel: `${c.cost}G`, summary: `+${c.missingHp}HP`, cost: c.cost, canHeal: true };
     }
     const c = calcAllPetsHealCost(allPetsState);
-    if (allPetsState.length === 0) return { costLabel: '—', summary: '無寵物', cost: 0, canHeal: false };
-    if (!c.needsHeal) return { costLabel: '—', summary: '已滿', cost: 0, canHeal: false };
+    if (allPetsState.length === 0) return { costLabel: '無', summary: '無寵物', cost: 0, canHeal: false };
+    if (!c.needsHeal) return { costLabel: '無', summary: '已滿', cost: 0, canHeal: false };
     return { costLabel: '免費', summary: `全體${c.count}隻`, cost: 0, canHeal: true };
 }
 
 function showToast(msg) {
     toastMsg = msg;
     toastTimer = 150;
+}
+
+function inRect(px, py, r) {
+    return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+function getPartialMpDialogButtons() {
+    const d = PARTIAL_MP_DIALOG;
+    return {
+        confirm: { x: d.x + 36, y: d.y + 96, w: 88, h: 26 },
+        cancel: { x: d.x + 156, y: d.y + 96, w: 88, h: 26 },
+    };
+}
+
+function calcPartialMpHealPreview() {
+    const c = calcMpHealCost(healPlayer);
+    const gold = healPlayer.gold;
+    const mpGain = Math.min(c.missingMp, gold);
+    const hpGain = Math.min(c.missingHp, mpGain * 4);
+    return { ...c, gold, mpGain, hpGain };
+}
+
+function openPartialMpConfirm() {
+    pendingPartialMp = calcPartialMpHealPreview();
+    hoverDialogBtn = null;
+}
+
+function closePartialMpConfirm() {
+    pendingPartialMp = null;
+    hoverDialogBtn = null;
+}
+
+function drawPartialMpConfirmDialog() {
+    if (!pendingPartialMp) return;
+    const p = pendingPartialMp;
+    const d = PARTIAL_MP_DIALOG;
+    const btns = getPartialMpDialogButtons();
+
+    ctx.fillStyle = 'rgba(0, 30, 20, 0.45)';
+    ctx.fillRect(0, 0, W, H);
+    drawMedPanel(d.x, d.y, d.w, d.h, d.r, 0.92);
+
+    ctx.fillStyle = UI.ink;
+    ctx.font = FONT.menu;
+    ctx.textAlign = 'center';
+    ctx.fillText('金幣不足回滿 MP', d.x + d.w / 2, d.y + 22);
+
+    ctx.font = FONT.body;
+    ctx.fillStyle = UI.inkSoft;
+    ctx.fillText(`需要 ${p.cost}G，現有 ${p.gold}G`, d.x + d.w / 2, d.y + 44);
+    ctx.fillStyle = UI.accent;
+    ctx.fillText(`用哂 ${p.gold}G 可回 +${p.mpGain}MP`, d.x + d.w / 2, d.y + 62);
+    if (p.hpGain > 0) {
+        ctx.fillStyle = UI.inkMuted;
+        ctx.fillText(`附贈 +${p.hpGain}HP`, d.x + d.w / 2, d.y + 78);
+    }
+    ctx.textAlign = 'left';
+
+    const drawBtn = (r, label, key, filled) => {
+        const hov = hoverDialogBtn === key;
+        if (filled) {
+            ctx.fillStyle = hov ? '#4bc88a' : UI.accent;
+            ctx.fillRect(r.x, r.y, r.w, r.h);
+            ctx.fillStyle = '#fff';
+        } else {
+            ctx.fillStyle = hov ? 'rgba(100, 220, 160, 0.25)' : 'rgba(100, 220, 160, 0.12)';
+            ctx.fillRect(r.x, r.y, r.w, r.h);
+            ctx.strokeStyle = UI.accent;
+            ctx.strokeRect(r.x, r.y, r.w, r.h);
+            ctx.fillStyle = UI.ink;
+        }
+        ctx.font = FONT.menu;
+        ctx.textAlign = 'center';
+        ctx.fillText(label, r.x + r.w / 2, r.y + 17);
+        ctx.textAlign = 'left';
+    };
+
+    drawBtn(btns.confirm, '確認', 'mpconfirm', true);
+    drawBtn(btns.cancel, '取消', 'mpcancel', false);
 }
 
 function createAmbientCross(x, y) {
@@ -368,18 +466,18 @@ function drawUI() {
     ctx.font = FONT.menu;
     ctx.fillText(`${healPlayer.name}  Lv.${healPlayer.level}`, STATUS_PANEL.x + 12, statusY + 20);
     drawBar(STATUS_PANEL.x + 12, statusY + 26, 88, 10, healPlayer.hp / healPlayer.maxHp, '#27ae60',
-        `HP ${healPlayer.hp}/${healPlayer.maxHp}`);
+        formatBarLabel('HP', healPlayer.hp, healPlayer.maxHp));
     drawBar(STATUS_PANEL.x + 108, statusY + 26, 88, 10, healPlayer.mp / healPlayer.maxMp, '#2980b9',
-        `MP ${healPlayer.mp}/${healPlayer.maxMp}`);
+        formatBarLabel('MP', healPlayer.mp, healPlayer.maxMp));
 
     if (displayPet) {
         ctx.fillStyle = UI.inkMuted;
         ctx.font = FONT.body;
         ctx.fillText(`🐾 ${displayPet.name}`, STATUS_PANEL.x + 12, statusY + 48);
         drawBar(STATUS_PANEL.x + 12, statusY + 54, 88, 9, displayPet.hp / displayPet.maxHp, '#52be80',
-            `HP ${displayPet.hp}/${displayPet.maxHp}`);
+            formatBarLabel('HP', displayPet.hp, displayPet.maxHp));
         drawBar(STATUS_PANEL.x + 108, statusY + 54, 88, 9, displayPet.mp / displayPet.maxMp, '#5dade2',
-            `MP ${displayPet.mp}/${displayPet.maxMp}`);
+            formatBarLabel('MP', displayPet.mp, displayPet.maxMp));
     }
 
     const svcY = getServicePanelY();
@@ -416,7 +514,7 @@ function drawUI() {
         ctx.textAlign = 'right';
         ctx.font = FONT.gold;
         if (preview.costLabel === '免費') ctx.fillStyle = '#7dffb0';
-        else if (preview.costLabel === '—') ctx.fillStyle = UI.disabled;
+        else if (preview.costLabel === '無') ctx.fillStyle = UI.disabled;
         else ctx.fillStyle = UI.gold;
         ctx.fillText(preview.costLabel, row.x + row.w - 4, row.y + 16);
         ctx.textAlign = 'left';
@@ -439,6 +537,8 @@ function drawUI() {
         ctx.textAlign = 'left';
         ctx.restore();
     }
+
+    drawPartialMpConfirmDialog();
 }
 
 function renderFrame() {
@@ -489,14 +589,25 @@ function renderFrame() {
 
 async function loadHospitalData() {
     const charId = player.char_id;
+    let skills = Array.isArray(window.playerSkills) ? window.playerSkills : [];
     if (charId) {
         try {
-            const res = await fetch(`${API_BASE}/get-ability/${charId}`);
-            const data = await res.json();
+            const [abilityRes, skillsRes] = await Promise.all([
+                fetch(`${API_BASE}/get-ability/${charId}`),
+                skills.length ? Promise.resolve(null) : fetch(`${API_BASE}/get-skills/${charId}`),
+            ]);
+            const data = await abilityRes.json();
+            if (!skills.length && skillsRes) {
+                const skillsData = await skillsRes.json();
+                if (skillsData.success && Array.isArray(skillsData.skills)) {
+                    skills = skillsData.skills;
+                    window.playerSkills = skills;
+                }
+            }
             if (data.success && data.ability) {
                 const a = data.ability;
                 const bp = a.bp || player.bp || {};
-                const stats = calcHeroMaxFromBp(bp);
+                const stats = calcHeroMaxFromBp(bp, skills);
                 healPlayer.level = a.level || 1;
                 healPlayer.gold = a.gold ?? 0;
                 healPlayer.maxHp = stats.maxHp;
@@ -521,11 +632,11 @@ async function loadHospitalData() {
             const data = await res.json();
             if (data.success && Array.isArray(data.pets)) {
                 allPetsState = data.pets.map(buildPetDisplayState);
-                const activeRow = data.pets.find(p => p.is_active);
+                const activeRow = data.pets.find(p => Number(p.is_active) === 1);
                 if (activeRow) {
                     displayPet = buildPetDisplayState(activeRow);
                 } else if (ap?.pet_id) {
-                    displayPet = allPetsState.find(p => p.petId === ap.pet_id) || null;
+                    displayPet = allPetsState.find(p => samePetId(p.petId, ap.pet_id)) || null;
                 }
             }
         } catch (e) {
@@ -540,22 +651,7 @@ async function loadHospitalData() {
 
 const HEAL_TYPES = ['mp_hp', 'hp', 'pet'];
 
-async function executeHeal(index) {
-    const preview = getOptionPreview(index);
-    if (!preview.canHeal) {
-        if (index === 2) {
-            showToast(allPetsState.length === 0 ? 'ℹ️ 無寵物' : 'ℹ️ 寵物已滿');
-        } else {
-            showToast(index === 0 ? 'ℹ️ MP已滿' : 'ℹ️ 無需治療');
-        }
-        return;
-    }
-    if (preview.cost > 0 && healPlayer.gold < preview.cost) {
-        playDeclineSound();
-        showToast(`❌ 金幣不足 ${preview.cost}G`);
-        return;
-    }
-
+async function performHeal(index, { partialMp = false } = {}) {
     const charId = player.char_id;
     if (!charId) {
         showToast('❌ 未登入角色');
@@ -567,7 +663,7 @@ async function executeHeal(index) {
         const res = await fetch(`${API_BASE}/hospital-heal`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ charId, healType })
+            body: JSON.stringify({ charId, healType, partialMp: partialMp || undefined })
         });
         const data = await res.json();
         if (!data.success) {
@@ -584,14 +680,14 @@ async function executeHeal(index) {
 
         if (Array.isArray(data.pets)) {
             for (const healed of data.pets) {
-                const local = allPetsState.find(p => p.petId === healed.petId);
+                const local = allPetsState.find(p => samePetId(p.petId, healed.petId));
                 if (local) {
                     local.hp = healed.hp;
                     local.mp = healed.mp;
                     local.maxHp = healed.maxHp;
                     local.maxMp = healed.maxMp;
                 }
-                if (displayPet && displayPet.petId === healed.petId) {
+                if (displayPet && samePetId(displayPet.petId, healed.petId)) {
                     displayPet.hp = healed.hp;
                     displayPet.mp = healed.mp;
                     displayPet.maxHp = healed.maxHp;
@@ -599,21 +695,21 @@ async function executeHeal(index) {
                 }
             }
             if (player.active_pet) {
-                const activeHealed = data.pets.find(p => p.petId === player.active_pet.pet_id);
+                const activeHealed = data.pets.find(p => samePetId(p.petId, player.active_pet.pet_id));
                 if (activeHealed) {
                     player.active_pet.hp = activeHealed.hp;
                     player.active_pet.mp = activeHealed.mp;
                 }
             }
         } else if (data.pet) {
-            const local = allPetsState.find(p => p.petId === data.pet.petId);
+            const local = allPetsState.find(p => samePetId(p.petId, data.pet.petId));
             if (local) {
                 local.hp = data.pet.hp;
                 local.mp = data.pet.mp;
                 local.maxHp = data.pet.maxHp;
                 local.maxMp = data.pet.maxMp;
             }
-            if (player.active_pet && player.active_pet.pet_id === data.pet.petId) {
+            if (player.active_pet && samePetId(player.active_pet.pet_id, data.pet.petId)) {
                 player.active_pet.hp = data.pet.hp;
                 player.active_pet.mp = data.pet.mp;
             }
@@ -621,17 +717,60 @@ async function executeHeal(index) {
 
         player.hp = data.hp;
         player.mp = data.mp;
+        if (data.gold != null) player.gold = data.gold;
+        if (data.maxHp != null) player.max_hp = data.maxHp;
+        if (data.maxMp != null) player.max_mp = data.maxMp;
 
         const isFree = data.cost === 0;
         if (data.cost > 0) playCoinPaySound();
         playHealSound();
         createHealBurst(W / 2, H * 0.45, isFree);
-        showToast('✨ 治療完成');
+        if (data.partial && data.mpGain != null) {
+            showToast(`✨ 回復 ${data.mpGain}MP（-${data.cost}G）`);
+        } else {
+            showToast('✨ 治療完成');
+        }
     } catch (e) {
         console.error('[hospital] heal failed', e);
         playDeclineSound();
         showToast('❌ 連線失敗');
     }
+}
+
+async function executeHeal(index) {
+    const preview = getOptionPreview(index);
+    if (!preview.canHeal) {
+        if (index === 2) {
+            showToast(allPetsState.length === 0 ? 'ℹ️ 無寵物' : 'ℹ️ 寵物已滿');
+        } else {
+            showToast(index === 0 ? 'ℹ️ MP已滿' : 'ℹ️ 無需治療');
+        }
+        return;
+    }
+
+    if (index === 0 && preview.cost > 0 && healPlayer.gold < preview.cost) {
+        if (healPlayer.gold <= 0) {
+            playDeclineSound();
+            showToast(`❌ 金幣不足 ${preview.cost}G`);
+            return;
+        }
+        openPartialMpConfirm();
+        return;
+    }
+
+    if (preview.cost > 0 && healPlayer.gold < preview.cost) {
+        playDeclineSound();
+        showToast(`❌ 金幣不足 ${preview.cost}G`);
+        return;
+    }
+
+    await performHeal(index);
+}
+
+async function confirmPartialMpHeal() {
+    if (!pendingPartialMp) return;
+    closePartialMpConfirm();
+    await performHeal(0, { partialMp: true });
 }
 
 function showOverlay() {
@@ -648,6 +787,7 @@ function hideOverlay() {
         animFrame = null;
     }
     hoverIndex = -1;
+    closePartialMpConfirm();
     particles = [];
     rings = [];
 }
@@ -662,19 +802,51 @@ function hitTestOptions(x, y) {
     return -1;
 }
 
-function onPointerMove(clientX, clientY) {
-    if (!visible || !canvas) return;
+function canvasPoint(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    const scaleX = W / rect.width;
-    const scaleY = H / rect.height;
-    const px = (clientX - rect.left) * scaleX;
-    const py = (clientY - rect.top) * scaleY;
+    return {
+        px: (clientX - rect.left) * (W / rect.width),
+        py: (clientY - rect.top) * (H / rect.height),
+    };
+}
+
+function updateHover(px, py) {
+    hoverDialogBtn = null;
+    if (pendingPartialMp) {
+        const btns = getPartialMpDialogButtons();
+        if (inRect(px, py, btns.confirm)) hoverDialogBtn = 'mpconfirm';
+        else if (inRect(px, py, btns.cancel)) hoverDialogBtn = 'mpcancel';
+        hoverIndex = -1;
+        return;
+    }
     hoverIndex = hitTestOptions(px, py);
 }
 
-function onPointerDown() {
+function onPointerMove(clientX, clientY) {
+    if (!visible || !canvas) return;
+    const { px, py } = canvasPoint(clientX, clientY);
+    updateHover(px, py);
+}
+
+function onPointerDown(clientX, clientY) {
     if (!visible) return;
     if (audioCtx.state === 'suspended') audioCtx.resume();
+    const { px, py } = canvasPoint(clientX, clientY);
+
+    if (pendingPartialMp) {
+        const btns = getPartialMpDialogButtons();
+        if (inRect(px, py, btns.confirm)) {
+            confirmPartialMpHeal();
+            return;
+        }
+        if (inRect(px, py, btns.cancel) || !inRect(px, py, PARTIAL_MP_DIALOG)) {
+            closePartialMpConfirm();
+            playDeclineSound();
+            return;
+        }
+        return;
+    }
+
     if (hoverIndex >= 0) {
         selectedIndex = hoverIndex;
         executeHeal(hoverIndex);
@@ -690,12 +862,12 @@ export function initHospital() {
     bgImage.onload = () => { bgLoaded = true; };
 
     canvas.addEventListener('mousemove', (e) => onPointerMove(e.clientX, e.clientY));
-    canvas.addEventListener('click', onPointerDown);
+    canvas.addEventListener('click', (e) => onPointerDown(e.clientX, e.clientY));
     canvas.addEventListener('touchstart', (e) => {
         e.preventDefault();
         const t = e.touches[0];
         onPointerMove(t.clientX, t.clientY);
-        onPointerDown();
+        onPointerDown(t.clientX, t.clientY);
     }, { passive: false });
 
     window.isInHospital = false;

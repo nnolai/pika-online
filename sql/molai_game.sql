@@ -188,6 +188,8 @@ CREATE TABLE `users` (
   `gold` int(11) DEFAULT 0,
   `reputation` int(11) DEFAULT 0,
   `adv_rank` int(11) DEFAULT 1,
+  `is_adventurer` tinyint(1) NOT NULL DEFAULT 0,
+  `show_adv_title` tinyint(1) NOT NULL DEFAULT 1,
   `battle_pos` int(11) DEFAULT 1,
   `skill_slot_max` tinyint(3) UNSIGNED NOT NULL DEFAULT 10 COMMENT '可學技能上限，預設10，將來可擴至30'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

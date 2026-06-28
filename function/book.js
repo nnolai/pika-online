@@ -1756,6 +1756,25 @@ function initBookSystem() {
                 currentPos = 1; 
             }
 
+            const isAdventurer = p.is_adventurer === 1 || p.is_adventurer === true;
+            const showAdvTitle = p.show_adv_title !== 0 && p.show_adv_title !== false;
+            const reputation = p.reputation ?? 0;
+            const rankLabel = isAdventurer ? this.computeAdvRankLabel(reputation) : '（未註冊）';
+            let advTitleHTML = '';
+            if (isAdventurer) {
+                advTitleHTML =
+                    '<div class="stat-section">冒險者稱號</div>' +
+                    '<div class="stat-row"><span>等級</span><span class="stat-val">' + rankLabel + '</span></div>' +
+                    '<div class="stat-row"><span>聲望</span><span class="stat-val">' + reputation + '</span></div>' +
+                    '<div class="menu-item" style="margin-top:4px; padding:6px; font-size:12px; background:linear-gradient(to bottom, #c9a227, #8b6914); color:white;" onclick="BookSystem.toggleShowAdvTitle(' + (!showAdvTitle) + ')">' +
+                        (showAdvTitle ? '👁️ 隱藏稱號' : '👁️‍🗨️ 顯示稱號') +
+                    '</div>';
+            } else {
+                advTitleHTML =
+                    '<div class="stat-section">冒險者稱號</div>' +
+                    '<div style="font-size:11px;color:#6b5344;padding:4px 8px;">尚未註冊冒險者。請到冒險者旅館註冊。</div>';
+            }
+
             menu.innerHTML = 
                 '<div class="menu-title">👤 人物狀態</div>' +
                 '<div class="tab-box">' +
@@ -1782,6 +1801,7 @@ function initBookSystem() {
                 '<div class="exp-bar"><div class="exp-fill" style="width:' + expPer + '%"></div></div>' +
                 '<div class="stat-section">' + (tab === 'basic' ? '屬性配點 (可配BP: ' + p.bp_points + ')' : '詳細戰鬥數據') + '</div>' +
                 contentHTML +
+                advTitleHTML +
                 '<div class="stat-section">元素屬性</div>' +
                 '<div class="ele-grid">' +
                     '<div class="ele-item bg-earth"><span>地</span><span>' + ele.earth + '</span></div>' +
@@ -1793,6 +1813,44 @@ function initBookSystem() {
                 `<div style="font-size: 10px; color: #5c4731; text-align: center; margin: 4px 0; font-weight:bold;">${isPetActive ? '寵物出戰中，自動佔據 2 號前排位' : '選擇站位 (1→4 排列)'}</div>` +
                 this.getBattlePositionButtonsHTML(currentPos) +
                 '<div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #bdab8c, #8d6e63); color:white; padding:6px;" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
+        },
+
+        computeAdvRankLabel: function(reputation) {
+            const thresholds = [0, 80, 400, 2000, 10000, 50000, 250000, 1250000];
+            const labels = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS'];
+            const rep = Math.max(0, Number(reputation) || 0);
+            let rank = 1;
+            for (let i = thresholds.length - 1; i >= 0; i--) {
+                if (rep >= thresholds[i]) { rank = i + 1; break; }
+            }
+            return (labels[rank - 1] || 'F') + '級冒險家';
+        },
+
+        toggleShowAdvTitle: async function(show) {
+            const localData = JSON.parse(localStorage.getItem('game_user_data'));
+            const charId = localData ? (localData.char_id || localData.id) : null;
+            if (!charId) return alert('無法獲取角色資訊！');
+            try {
+                const res = await fetch(this.API_BASE + '/set-show-adv-title', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ charId: charId, show: !!show }),
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.message || '更新失敗');
+                if (this.currentPageData) {
+                    this.currentPageData.show_adv_title = result.showAdvTitle ? 1 : 0;
+                }
+                if (window.player) {
+                    window.player.show_adv_title = result.showAdvTitle ? 1 : 0;
+                    window.player.adv_title = result.advTitleLabel || '';
+                }
+                const activeTabBtn = document.querySelector('#parchment-menu .tab-btn.active');
+                const currentTab = activeTabBtn && activeTabBtn.innerText.includes('基礎') ? 'basic' : 'combat';
+                this.renderStatusPage(currentTab);
+            } catch (err) {
+                alert('設定稱號顯示失敗: ' + err.message);
+            }
         },
 
         getBattlePositionButtonsHTML: function(currentPos) {

@@ -10,6 +10,9 @@ import {
     BattleEngine,
     sumKillExpForKills,
     applyMeleePhysicalHit,
+    applyDamageToUnit,
+    setUnitHp,
+    getUnitHp,
     computeV2ComboHitDamageWithCrit,
     computeV2PowerSlashDamageWithCrit,
     computeSkillDamage,
@@ -158,6 +161,7 @@ export class GameController {
         this.executionAttackCameraPlayed = false;
         this.killLog = [];
         this.battleLoot = {};
+        this.lootVfxPlayed = new Set();
         this.lootGrantedFromServer = null;
         this._heroLeveledUp = false;
         this.partyBattleEnded = false;
@@ -548,6 +552,7 @@ export class GameController {
         this.units = [];
         this.killLog = [];
         this.battleLoot = {};
+        this.lootVfxPlayed = new Set();
         this.lootGrantedFromServer = null;
         this._heroLeveledUp = false;
         this.partyBattle = !!this.tierInfo?.partyBattle;
@@ -1040,6 +1045,8 @@ export class GameController {
 
     async playKillLootVFX(target, attacker) {
         if (!target?.monsterKey) return;
+        if (this.lootVfxPlayed.has(target.id)) return;
+        this.lootVfxPlayed.add(target.id);
         const drops = rollMonsterDrops(target.monsterKey, MonsterDB);
         if (!drops.length) return;
         const recipient = this.resolveLootRecipientUnit(attacker);
@@ -2000,7 +2007,6 @@ export class GameController {
                         if (!target || !target.alive) continue;
                         if (!this.partyBattle) {
                             const heal = computeSkillHeal(level);
-                            target.curHp = Math.min(target.maxHp, target.curHp + heal);
                             await this.performSkillSmooth(attacker, target, {
                                 skillKey: cmd.skillKey,
                                 effectId: cmd.effectId || catalogMeta?.effectId,
@@ -2115,7 +2121,7 @@ export class GameController {
     }
 
     applyHitResult(attacker, target, opts = {}) {
-        const wasAlive = target.alive && target.curHp > 0;
+        const wasAlive = target.alive && getUnitHp(target) > 0;
         const missed = !!opts.missed;
 
         if (missed) {
@@ -2124,14 +2130,14 @@ export class GameController {
             return { dmg: 0, missed: true, wasAlive, killed: false };
         }
 
-        let dmg = opts.damage;
+        const dmg = opts.damage;
         if (opts.targetHpAfter != null) {
-            target.curHp = opts.targetHpAfter;
+            setUnitHp(target, opts.targetHpAfter, { deferDeath: opts.deferDeath });
         } else if (dmg != null) {
-            target.curHp = Math.max(0, target.curHp - dmg);
+            applyDamageToUnit(target, dmg, { deferDeath: opts.deferDeath });
         }
         if (!opts.deferDeath) {
-            target.alive = target.curHp > 0;
+            target.alive = getUnitHp(target) > 0;
         }
         if (dmg > 0 && !opts.skipShake) target.shake = 10;
 
@@ -2148,15 +2154,15 @@ export class GameController {
     }
 
     finalizeTargetDeath(attacker, target, opts = {}) {
-        target.alive = target.curHp > 0;
-        if (target.displayHp != null) target.displayHp = target.curHp;
+        target.alive = getUnitHp(target) > 0;
+        if (target.displayHp != null) target.displayHp = getUnitHp(target);
         if (!target.alive && target.side === 'red') {
             this.recordClientKillOnMeleeHit(attacker, target);
         }
     }
 
     async animateTargetHpBar(target, toHp, durationMs = 420) {
-        const fromHp = target.displayHp ?? target.curHp ?? target.hp ?? 0;
+        const fromHp = target.displayHp ?? getUnitHp(target);
         target.displayHp = fromHp;
         const endHp = Math.max(0, Math.floor(toHp));
         if (fromHp === endHp) {
@@ -2379,8 +2385,10 @@ export class GameController {
         } else {
             const casterPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
             const techFxScale = (this.renderer.getBattleFxScale?.() ?? 0.56) * 1.32;
-
+            const toHp = opts.targetHpAfter ?? Math.max(0, getUnitHp(target) - (opts.damage || 0));
+            let hpBarPromise = Promise.resolve();
             let strikeDamageShown = false;
+
             const showStrikeDamage = () => {
                 if (strikeDamageShown || opts.isCrit) return;
                 strikeDamageShown = true;
@@ -2392,7 +2400,14 @@ export class GameController {
                         this.renderer.trigger3DAttackParticle(targetPos3D, opts.damage);
                     }
                 }
+                if ((opts.damage || 0) > 0 || opts.targetHpAfter != null) {
+                    hpBarPromise = this.animateTargetHpBar(target, toHp);
+                }
             };
+
+            if (!hpResolved && (opts.damage != null || opts.targetHpAfter != null)) {
+                this.applyHitResult(attacker, target, { ...opts, skipShake: opts.isCrit, deferDeath: true });
+            }
 
             if (isTechnique && effectId && this.renderer?.playSkillEffect) {
                 await this.renderer.playSkillEffect(effectId, targetPos3D, casterPos3D, {
@@ -2414,25 +2429,26 @@ export class GameController {
                     missed: false,
                     isCrit: true,
                 });
+                if ((opts.damage || 0) > 0 || opts.targetHpAfter != null) {
+                    hpBarPromise = this.animateTargetHpBar(target, toHp);
+                }
             } else if ((opts.damage || 0) > 0) {
                 if (!strikeDamageShown) showStrikeDamage();
                 await delay(180);
+            } else if (opts.targetHpAfter != null) {
+                hpBarPromise = this.animateTargetHpBar(target, toHp);
             }
 
-            const toHp = opts.targetHpAfter ?? Math.max(0, (target.curHp ?? target.hp ?? 0) - (opts.damage || 0));
-            if ((opts.damage || 0) > 0 || opts.targetHpAfter != null) {
-                await this.animateTargetHpBar(target, toHp);
-            }
-
+            await hpBarPromise;
             this.finalizeTargetDeath(attacker, target, opts);
+
+            const killed = target.side === 'red' && !target.alive;
+            if (killed) {
+                await this.playKillLootVFX(target, attacker).catch(() => {});
+            }
         }
 
         await this.playCounterChain(opts.counterChain || []);
-
-        const killed = !opts.missed && target.side === 'red' && !target.alive;
-        if (killed && !opts.noReturnHome) {
-            await this.playKillLootVFX(target, attacker).catch(() => {});
-        }
 
         if (!opts.noReturnHome) {
             attacker.isAttacking = false;
@@ -2542,17 +2558,17 @@ export class GameController {
 
             const applyHitDamage = () => {
                 if (opts.targetHpAfter != null) {
-                    target.curHp = opts.targetHpAfter;
+                    setUnitHp(target, opts.targetHpAfter);
                 } else if (opts.damage != null && !opts.missed) {
-                    target.curHp = Math.max(0, target.curHp - opts.damage);
+                    applyDamageToUnit(target, opts.damage);
                     if (opts.damage > 0) target.shake = 10;
                 } else if (opts.healAmount != null) {
-                    target.curHp = Math.min(target.maxHp, target.curHp + opts.healAmount);
+                    setUnitHp(target, Math.min(target.maxHp, getUnitHp(target) + opts.healAmount));
                 }
             };
 
             const finalizeTargetAlive = () => {
-                target.alive = target.curHp > 0;
+                target.alive = getUnitHp(target) > 0;
             };
 
             const afterFx = () => {
@@ -2586,11 +2602,11 @@ export class GameController {
                             });
                         }
                     }
-                    const wasAlive = target.alive && target.curHp > 0;
+                    const wasAlive = target.alive && getUnitHp(target) > 0;
                     applyHitDamage();
                     if (!opts.missed && opts.damage > 0 && target.side === 'red') {
-                        const hpBefore = target.curHp + opts.damage;
-                        if (wasAlive && target.curHp <= 0 && hpBefore > 0) {
+                        const hpBefore = getUnitHp(target) + opts.damage;
+                        if (wasAlive && getUnitHp(target) <= 0 && hpBefore > 0) {
                             this.killLog.push({
                                 killerId: attacker.id,
                                 victimId: target.id,
@@ -2608,7 +2624,7 @@ export class GameController {
                             this.renderer.trigger3DAttackParticle(fxAnchors.resolveTarget(), opts.damage);
                         }
                     }
-                    const killed = !opts.missed && wasAlive && target.curHp <= 0 && target.side === 'red';
+                    const killed = !opts.missed && wasAlive && getUnitHp(target) <= 0 && target.side === 'red';
                     if (killed) {
                         await this.playKillLootVFX(target, attacker).catch(() => {});
                     }

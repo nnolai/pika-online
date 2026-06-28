@@ -103,7 +103,7 @@ let buyScrollOffset = 0;
 let pendingLearn = null;
 let pendingForget = null;
 let forgetCatalog = [];
-let skillTouchScroll = { active: false, startY: 0, startOffset: 0, moved: false };
+let skillTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false };
 let buyTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false };
 let drag = { active: false, fromSlot: -1, ghostX: 0, ghostY: 0 };
 let sellZoneHot = false;
@@ -1492,21 +1492,6 @@ function onPointerMove(clientX, clientY) {
     updateHover(px, py);
 }
 
-function tryOpenSkillRowTap(px, py) {
-    if (currentView !== VIEW.SKILL && currentView !== VIEW.FORGET) return false;
-    if (pendingLearn || pendingForget) return false;
-    const idx = hitTestSkill(px, py);
-    if (idx < 0) return false;
-    const catalog = getActiveSkillCatalog();
-    const entry = catalog[idx];
-    if (!entry) return false;
-    const isForget = currentView === VIEW.FORGET;
-    if (!isForget && entry.learned) return false;
-    if (isForget) openForgetConfirm(idx);
-    else openLearnConfirm(idx);
-    return true;
-}
-
 function onPointerDown(clientX, clientY) {
     if (!visible) return;
     if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -1705,20 +1690,33 @@ export function initMagicShop() {
     canvas.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-        const { px, py } = canvasPoint(e.clientX, e.clientY);
+        const viewBeforeDown = currentView;
+        const hadPendingLearn = !!pendingLearn;
+        const hadPendingForget = !!pendingForget;
         if (currentView === VIEW.BUY && !pendingBuy) {
             buyTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: buyScrollOffset, moved: false };
             onPointerMove(e.clientX, e.clientY);
             return;
         }
         if (canSkillScroll()) {
-            if (tryOpenSkillRowTap(px, py)) return;
-            skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false };
+            skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false, consumeTap: false };
             onPointerMove(e.clientX, e.clientY);
             return;
         }
         onPointerMove(e.clientX, e.clientY);
         onPointerDown(e.clientX, e.clientY);
+        if ((viewBeforeDown === VIEW.MAIN && (currentView === VIEW.SKILL || currentView === VIEW.FORGET)) ||
+            (hadPendingLearn && !pendingLearn) ||
+            (hadPendingForget && !pendingForget)) {
+            skillTouchScroll = {
+                active: true,
+                pointerId: e.pointerId,
+                startY: e.clientY,
+                startOffset: skillScrollOffset,
+                moved: false,
+                consumeTap: true,
+            };
+        }
     });
     canvas.addEventListener('pointermove', (e) => {
         if (buyTouchScroll.active && e.pointerId === buyTouchScroll.pointerId) {
@@ -1750,11 +1748,13 @@ export function initMagicShop() {
             return;
         }
         if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
-            if (!skillTouchScroll.moved && canSkillScroll()) {
+            const consume = skillTouchScroll.consumeTap;
+            const moved = skillTouchScroll.moved;
+            skillTouchScroll.active = false;
+            if (!consume && !moved && canSkillScroll()) {
                 onPointerMove(e.clientX, e.clientY);
                 onPointerDown(e.clientX, e.clientY);
             }
-            skillTouchScroll.active = false;
             try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
             return;
         }

@@ -5,13 +5,29 @@ import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
 import { drawShopScene, fillShopFallback } from './shop_bg.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
+import {
+    resetAdventureQuestState,
+    tryOpenAdventureQuest,
+    drawAdventureQuestView,
+    updateAdventureQuestHover,
+    handleAdventureQuestPointerDown,
+    adventureQuestWheel,
+    adventureQuestPointerDownScroll,
+    adventureQuestPointerMoveScroll,
+    adventureQuestPointerUpScroll,
+    isAdventureQuestBlockingScroll,
+    isAdventureQuestRegisterPending,
+    isAdventureQuestTouchScrollActive,
+    closeAdventureQuestZoom,
+    isAdventureQuestZoomOpen,
+} from './adventure_quest.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
 const H = 320;
 const ENTRY_ZOOM = 0.32;
 
-const VIEW = { MAIN: 'main', LEARN: 'learn', FORGET: 'forget' };
+const VIEW = { MAIN: 'main', LEARN: 'learn', FORGET: 'forget', QUEST: 'quest' };
 
 const PARCH = {
     ink: '#2b1a0a',
@@ -48,7 +64,7 @@ const SKILL_LIST_PAD = 8;
 const CONFIRM_DIALOG = { x: 36, y: 58, w: 248, h: 152, r: 10 };
 
 const mainOptions = [
-    { icon: '⚔️', label: '討伐任務', action: 'quest', disabled: true },
+    { icon: '⚔️', label: '討伐任務', action: 'quest' },
     { icon: '📖', label: '學習技能', action: 'learn' },
     { icon: '🗑️', label: '忘記技能', action: 'forget' },
 ];
@@ -69,7 +85,8 @@ let hoverIndex = -1;
 let hoverBtn = null;
 let hoverSkillIndex = -1;
 let skillScrollOffset = 0;
-let skillTouchScroll = { active: false, startY: 0, startOffset: 0, moved: false };
+let skillTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false };
+let questTouchPointerId = null;
 
 let learnCatalog = [];
 let forgetCatalog = [];
@@ -80,6 +97,21 @@ let particles = [];
 let ambientTimer = 0;
 let toastMsg = '';
 let toastTimer = 0;
+
+const shopBridge = {
+    get shopGold() { return shopGold; },
+    set shopGold(v) { shopGold = v; },
+    FONT,
+    PARCH,
+    drawParchmentRect,
+    drawShadowText,
+    inRect,
+    showToast,
+    playCoinSound,
+    playDeclineSound,
+    getPlayerCharId,
+    setCurrentViewMain() { currentView = VIEW.MAIN; },
+};
 
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
@@ -238,6 +270,7 @@ function drawHeader() {
 
 function drawBackButton() {
     if (currentView === VIEW.MAIN) return;
+    if (currentView === VIEW.QUEST && isAdventureQuestRegisterPending()) return;
     const hov = hoverBtn === 'back';
     if (hov) drawParchmentRect(BACK_BTN.x - 2, BACK_BTN.y - 2, BACK_BTN.w + 4, BACK_BTN.h + 4, 6, 0.7);
     else drawParchmentRect(BACK_BTN.x, BACK_BTN.y, BACK_BTN.w, BACK_BTN.h, 6, 0.55);
@@ -522,6 +555,7 @@ function renderFrame() {
     drawHeader();
     if (currentView === VIEW.MAIN) drawMainView();
     else if (currentView === VIEW.LEARN || currentView === VIEW.FORGET) drawSkillView();
+    else if (currentView === VIEW.QUEST) drawAdventureQuestView(ctx, shopBridge, W, H);
     drawBackButton();
     drawFooterHint();
     if (pendingLearn) drawLearnConfirmDialog();
@@ -711,6 +745,11 @@ function updateHover(px, py) {
         return;
     }
 
+    if (currentView === VIEW.QUEST) {
+        updateAdventureQuestHover(px, py, shopBridge, W, H);
+        return;
+    }
+
     if (currentView === VIEW.MAIN) {
         hoverIndex = hitTestMain(px, py);
     } else if (currentView === VIEW.LEARN || currentView === VIEW.FORGET) {
@@ -727,7 +766,16 @@ function handleMainClick(index) {
         }
         return;
     }
-    if (opt.action === 'learn') {
+    if (opt.action === 'quest') {
+        tryOpenAdventureQuest(shopBridge).then((ok) => {
+            if (ok) {
+                currentView = VIEW.QUEST;
+                hoverIndex = -1;
+                pendingLearn = null;
+                pendingForget = null;
+            }
+        });
+    } else if (opt.action === 'learn') {
         currentView = VIEW.LEARN;
         hoverIndex = -1;
         skillScrollOffset = 0;
@@ -759,20 +807,13 @@ function openForgetConfirm(index) {
     pendingForget = { skillKey: entry.skillKey, step: 1 };
 }
 
-function tryOpenSkillRowTap(px, py) {
-    if (currentView !== VIEW.LEARN && currentView !== VIEW.FORGET) return false;
-    if (pendingLearn || pendingForget) return false;
-    const idx = hitTestSkill(px, py);
-    if (idx < 0) return false;
-    const catalog = getActiveCatalog();
-    const entry = catalog[idx];
-    if (!entry) return false;
-    const isForget = currentView === VIEW.FORGET;
-    if (!isForget && entry.learned) return false;
-    onPointerMove(px, py);
-    if (isForget) openForgetConfirm(idx);
-    else openLearnConfirm(idx);
-    return true;
+function canSkillScroll() {
+    return (currentView === VIEW.LEARN || currentView === VIEW.FORGET)
+        && !pendingLearn && !pendingForget;
+}
+
+function canQuestScroll() {
+    return currentView === VIEW.QUEST && isAdventureQuestBlockingScroll();
 }
 
 function canvasPoint(clientX, clientY) {
@@ -849,10 +890,31 @@ function onPointerDown(clientX, clientY) {
     }
 
     if (currentView !== VIEW.MAIN && inRect(px, py, BACK_BTN)) {
+        if (currentView === VIEW.QUEST && isAdventureQuestZoomOpen()) {
+            closeAdventureQuestZoom();
+            hoverBtn = null;
+            return;
+        }
+        if (currentView === VIEW.QUEST) {
+            closeAdventureQuestZoom();
+            currentView = VIEW.MAIN;
+            pendingLearn = null;
+            pendingForget = null;
+            hoverBtn = null;
+            return;
+        }
+        if (isAdventureQuestRegisterPending()) {
+            resetAdventureQuestState();
+        }
         currentView = VIEW.MAIN;
         pendingLearn = null;
         pendingForget = null;
         hoverBtn = null;
+        return;
+    }
+
+    if (currentView === VIEW.QUEST) {
+        if (handleAdventureQuestPointerDown(px, py, shopBridge, W, H)) return;
         return;
     }
 
@@ -892,6 +954,7 @@ function hideOverlay() {
     hoverIndex = -1;
     pendingLearn = null;
     pendingForget = null;
+    resetAdventureQuestState();
     skillScrollOffset = 0;
     particles = [];
 }
@@ -904,53 +967,96 @@ export function initAdventureShop() {
     bgImage.src = 'shop/adventure_shop.webp';
     bgImage.onload = () => { bgLoaded = true; };
 
-    canvas.addEventListener('mousemove', (e) => onPointerMove(e.clientX, e.clientY));
-    canvas.addEventListener('mousedown', (e) => onPointerDown(e.clientX, e.clientY));
+    canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        const viewBeforeDown = currentView;
+        const hadPendingLearn = !!pendingLearn;
+        const hadPendingForget = !!pendingForget;
+        if (canSkillScroll()) {
+            skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false, consumeTap: false };
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
+        if (canQuestScroll()) {
+            adventureQuestPointerDownScroll(e.clientX);
+            questTouchPointerId = e.pointerId;
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
+        onPointerMove(e.clientX, e.clientY);
+        onPointerDown(e.clientX, e.clientY);
+        if ((viewBeforeDown === VIEW.MAIN && (currentView === VIEW.LEARN || currentView === VIEW.FORGET)) ||
+            (hadPendingLearn && !pendingLearn) ||
+            (hadPendingForget && !pendingForget)) {
+            skillTouchScroll = {
+                active: true,
+                pointerId: e.pointerId,
+                startY: e.clientY,
+                startOffset: skillScrollOffset,
+                moved: false,
+                consumeTap: true,
+            };
+        }
+    });
+    canvas.addEventListener('pointermove', (e) => {
+        if (isAdventureQuestTouchScrollActive() && e.pointerId === questTouchPointerId) {
+            adventureQuestPointerMoveScroll(e.clientX, W);
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
+        if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
+            const dy = skillTouchScroll.startY - e.clientY;
+            if (Math.abs(dy) > 6) skillTouchScroll.moved = true;
+            const { maxScroll } = skillListMetrics();
+            skillScrollOffset = Math.max(0, Math.min(maxScroll, skillTouchScroll.startOffset + dy));
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
+        onPointerMove(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointerup', (e) => {
+        if (isAdventureQuestTouchScrollActive() && e.pointerId === questTouchPointerId) {
+            const moved = adventureQuestPointerUpScroll();
+            questTouchPointerId = null;
+            if (!moved && currentView === VIEW.QUEST) {
+                onPointerMove(e.clientX, e.clientY);
+                onPointerDown(e.clientX, e.clientY);
+            }
+            try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+            return;
+        }
+        if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
+            const consume = skillTouchScroll.consumeTap;
+            const moved = skillTouchScroll.moved;
+            skillTouchScroll.active = false;
+            if (!consume && !moved && canSkillScroll()) {
+                onPointerMove(e.clientX, e.clientY);
+                onPointerDown(e.clientX, e.clientY);
+            }
+            try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+            return;
+        }
+    });
+    canvas.addEventListener('pointercancel', () => {
+        skillTouchScroll.active = false;
+        adventureQuestPointerUpScroll();
+        questTouchPointerId = null;
+    });
+    canvas.style.touchAction = 'none';
     canvas.addEventListener('wheel', (e) => {
-        if (!visible || (currentView !== VIEW.LEARN && currentView !== VIEW.FORGET)) return;
+        if (!visible) return;
+        if (currentView === VIEW.QUEST) {
+            adventureQuestWheel(e.deltaY, W);
+            e.preventDefault();
+            return;
+        }
+        if (currentView !== VIEW.LEARN && currentView !== VIEW.FORGET) return;
         if (pendingLearn || pendingForget) return;
         const { maxScroll } = skillListMetrics();
         if (maxScroll <= 0) return;
         skillScrollOffset = Math.max(0, Math.min(maxScroll, skillScrollOffset + e.deltaY * 0.6));
         e.preventDefault();
-    }, { passive: false });
-    canvas.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        const t = e.touches[0];
-        const { px, py } = canvasPoint(t.clientX, t.clientY);
-        if ((currentView === VIEW.LEARN || currentView === VIEW.FORGET) && !pendingLearn && !pendingForget) {
-            if (tryOpenSkillRowTap(px, py)) return;
-            skillTouchScroll = { active: true, startY: t.clientY, startOffset: skillScrollOffset, moved: false };
-            onPointerMove(t.clientX, t.clientY);
-            return;
-        }
-        onPointerMove(t.clientX, t.clientY);
-        onPointerDown(t.clientX, t.clientY);
-    }, { passive: false });
-    canvas.addEventListener('touchmove', (e) => {
-        e.preventDefault();
-        const t = e.touches[0];
-        if (skillTouchScroll.active && !pendingLearn && !pendingForget) {
-            const dy = skillTouchScroll.startY - t.clientY;
-            if (Math.abs(dy) > 6) skillTouchScroll.moved = true;
-            const { maxScroll } = skillListMetrics();
-            skillScrollOffset = Math.max(0, Math.min(maxScroll, skillTouchScroll.startOffset + dy));
-            onPointerMove(t.clientX, t.clientY);
-            return;
-        }
-        onPointerMove(t.clientX, t.clientY);
-    }, { passive: false });
-    canvas.addEventListener('touchend', (e) => {
-        e.preventDefault();
-        const t = e.changedTouches[0];
-        if (skillTouchScroll.active) {
-            if (!skillTouchScroll.moved && !pendingLearn && !pendingForget) {
-                onPointerMove(t.clientX, t.clientY);
-                onPointerDown(t.clientX, t.clientY);
-            }
-            skillTouchScroll.active = false;
-            return;
-        }
     }, { passive: false });
 
     window.isInAdventureShop = false;

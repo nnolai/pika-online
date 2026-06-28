@@ -101,6 +101,7 @@ function showBubble(npc, text) {
 }
 
 function getUsername() {
+    if (player.username) return player.username;
     try {
         return JSON.parse(localStorage.getItem('game_user_data') || '{}').username || null;
     } catch {
@@ -181,6 +182,76 @@ async function fetchGuardStatus(charId, username) {
     return res.json();
 }
 
+async function syncInventoryCache(username) {
+    if (!username) return;
+    try {
+        const res = await fetch(`${API_BASE}/get-inventory?username=${encodeURIComponent(username)}`);
+        if (!res.ok) return;
+        const dbItems = await res.json();
+        if (!Array.isArray(dbItems)) return;
+
+        if (!window.playerInventory) window.playerInventory = new Array(20).fill(null);
+        else window.playerInventory.fill(null);
+
+        dbItems.forEach((item) => {
+            const slot = parseInt(item.slot_id, 10);
+            if (slot < 0 || slot >= 20) return;
+            const stats = window.WeaponInstanceStats?.statsFromDbRow
+                ? window.WeaponInstanceStats.statsFromDbRow(item)
+                : { atk: item.atk, def: item.def };
+            window.playerInventory[slot] = {
+                id: item.item_id,
+                count: item.quantity,
+                instanceId: item.instance_id,
+                stats,
+            };
+        });
+
+        const overlay = document.getElementById('book-overlay');
+        if (overlay && overlay.style.display !== 'none' && window.BookSystem?.renderInventoryPage) {
+            await window.BookSystem.renderInventoryPage();
+        }
+    } catch {
+        /* 背包同步失敗不阻擋任務 */
+    }
+}
+
+async function promptWaterConfirm(npc, questKey) {
+    const dlg = GUARD_DIALOGUE[questKey];
+    const charId = getCharId();
+    const username = getUsername();
+    if (!charId || !username) {
+        showBubble(npc, '請先登入角色');
+        return;
+    }
+
+    let fresh;
+    try {
+        fresh = await fetchGuardStatus(charId, username);
+    } catch {
+        showBubble(npc, '讀取任務資料失敗');
+        return;
+    }
+    if (!fresh?.success) {
+        showBubble(npc, fresh?.message || '讀取任務資料失敗');
+        return;
+    }
+    if (fresh.guards?.[questKey]?.completed) {
+        showLines(npc, pickRandom(dlg?.done || ['今日已完成'], 2));
+        return;
+    }
+    if (!fresh.hasWater) {
+        showBubble(npc, '你身上已經冇摩拉村井水啦');
+        return;
+    }
+
+    showConfirm(
+        npc,
+        questKey,
+        `願意給 ${npc.id} 一樽摩拉村井水嗎？\n（完成可獲 ${REWARD_GOLD}G，每日一次）`
+    );
+}
+
 function getCharId() {
     if (player.char_id) return player.char_id;
     try {
@@ -217,11 +288,13 @@ async function deliverWater(npc, questKey) {
         const reward = data.reward ?? REWARD_GOLD;
         const { addSystemChatMessage } = await import('./chat.js');
         addSystemChatMessage(`送水任務完成！獲得 ${reward}G（${npc.id}）`);
-        if (window.ActionSystem?.inventoryGold != null && data.gold != null) {
-            window.ActionSystem.inventoryGold = data.gold;
+        if (data.gold != null) {
+            if (window.ActionSystem) window.ActionSystem.inventoryGold = data.gold;
+            if (window.BookSystem) window.BookSystem.inventoryGold = data.gold;
             const goldEl = document.getElementById('inv-gold-val');
             if (goldEl) goldEl.textContent = String(data.gold);
         }
+        await syncInventoryCache(username);
     } catch {
         showBubble(npc, '連線失敗，稍後再試');
     }
@@ -272,13 +345,7 @@ export async function handleGuardWaterClick(npc) {
 
     if (hasWater) {
         tail = dlg.questOffer;
-        afterLines = () => {
-            showConfirm(
-                npc,
-                npc.questKey,
-                `願意給 ${npc.id} 一樽摩拉村井水嗎？\n（完成可獲 ${REWARD_GOLD}G，每日一次）`
-            );
-        };
+        afterLines = () => promptWaterConfirm(npc, npc.questKey);
     } else {
         tail = pickRandom(dlg.noWater, 1);
     }

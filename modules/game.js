@@ -22,6 +22,7 @@ import { initPetShop, startPetShopEntry, exitPetShop } from '../shop/pet_shop.js
 import { initArmorShop, startArmorShopEntry, exitArmorShop } from '../shop/armor_shop.js';
 import { initGroceryShop, startGroceryShopEntry, exitGroceryShop } from '../shop/grocery_shop.js';
 import { initGuardQuest } from './guard_quest.js';
+import { getAdvTitleLabel } from './adventure_rank.js';
 import { returnToGameplay, playReloginFadeIn } from './relogin.js';
 
 window.isBattling = false;
@@ -234,7 +235,10 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
     const gCanvas = document.getElementById('gCanvas');
 
     if (targetMapId === 'map004') {
-        if (gCanvas) gCanvas.style.display = 'none';
+        if (gCanvas) {
+            gCanvas.style.display = 'none';
+            gCanvas.style.pointerEvents = 'none';
+        }
         const targetLevel = options.map004Level ?? 1;
         const fromOtherMap = player.currentMapId !== 'map004';
         const needsLayer = fromOtherMap || newMapConfig.currentLevel !== targetLevel;
@@ -247,7 +251,10 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
         }
     } else {
         if (mapConfigs['map004'].three?.renderer) { mapConfigs['map004'].three.renderer.domElement.remove(); mapConfigs['map004'].three.renderer = null; }
-        if (gCanvas) gCanvas.style.display = 'block';
+        if (gCanvas) {
+            gCanvas.style.display = 'block';
+            gCanvas.style.pointerEvents = 'auto';
+        }
     }
 
     window.currentMapConfig = newMapConfig;
@@ -265,7 +272,11 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
 window.executeMapTransition = executeMapTransition;
 window.checkEncounter = checkEncounter;
 
+let gameInitialized = false;
+
 async function initGame() {
+    if (gameInitialized) return;
+    gameInitialized = true;
     playReloginFadeIn();
     try {
         const userData = JSON.parse(localStorage.getItem('game_user_data')) || {};
@@ -279,7 +290,16 @@ async function initGame() {
                     fetch(`https://molai.mycloudnas.com:3001/get-pets/${userData.char_id}`).then(res => res.json()),
                     fetch(`https://molai.mycloudnas.com:3001/get-skills/${userData.char_id}`).then(res => res.json()).catch(() => ({ success: false })),
                 ]);
-                if (abilityData.success) { player.bp = abilityData.ability.bp; player.battle_pos = abilityData.ability.battle_pos; }
+                if (abilityData.success) {
+                    const a = abilityData.ability;
+                    player.bp = a.bp;
+                    player.battle_pos = a.battle_pos;
+                    player.is_adventurer = a.is_adventurer;
+                    player.reputation = a.reputation ?? 0;
+                    player.show_adv_title = a.show_adv_title;
+                    player.adv_rank = a.adv_rank;
+                    player.adv_title = getAdvTitleLabel(a);
+                }
                 if (skillsData.success) window.playerSkills = skillsData.skills || [];
                 if (petsData.success && petsData.pets) {
                     const activePet = petsData.pets.find(p => p.is_active);

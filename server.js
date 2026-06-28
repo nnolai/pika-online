@@ -551,6 +551,80 @@ const GUARD_WATER_QUEST_KEYS = new Set(['guard_north', 'guard_east', 'guard_sout
 const GUARD_WATER_REWARD = 100;
 const GUARD_WATER_ITEM_ID = 3;
 
+const ADVENTURE_RANK_LABELS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS'];
+const ADVENTURE_RANK_THRESHOLDS = [0, 80, 400, 2000, 10000, 50000, 250000, 1250000];
+
+const ADVENTURE_F_QUESTS = [
+    { questKey: 'adv_f_daily_251', type: 'daily', itemId: 251, qty: 10, reward: 200, monsterId: 51, itemName: '妖草曼陀羅印記' },
+    { questKey: 'adv_f_daily_202', type: 'daily', itemId: 202, qty: 10, reward: 200, monsterId: 2, itemName: '妖嬈曼陀羅印記' },
+    { questKey: 'adv_f_daily_217', type: 'daily', itemId: 217, qty: 10, reward: 200, monsterId: 17, itemName: '陽光向日葵印記' },
+    { questKey: 'adv_f_daily_220', type: 'daily', itemId: 220, qty: 10, reward: 200, monsterId: 20, itemName: '浮空蒲公英印記' },
+    { questKey: 'adv_f_reg_251', type: 'regular', itemId: 251, qty: 10, reward: 150, monsterId: 51, itemName: '妖草曼陀羅印記' },
+    { questKey: 'adv_f_reg_202', type: 'regular', itemId: 202, qty: 10, reward: 150, monsterId: 2, itemName: '妖嬈曼陀羅印記' },
+    { questKey: 'adv_f_reg_217', type: 'regular', itemId: 217, qty: 10, reward: 150, monsterId: 17, itemName: '陽光向日葵印記' },
+    { questKey: 'adv_f_reg_220', type: 'regular', itemId: 220, qty: 10, reward: 150, monsterId: 20, itemName: '浮空蒲公英印記' },
+];
+const ADVENTURE_QUEST_KEYS = new Set(ADVENTURE_F_QUESTS.map((q) => q.questKey));
+
+function computeAdvRank(reputation, isAdventurer) {
+    if (!isAdventurer) return { rank: 0, label: '', rankLabel: '' };
+    const rep = Math.max(0, Number(reputation) || 0);
+    let rank = 1;
+    for (let i = ADVENTURE_RANK_THRESHOLDS.length - 1; i >= 0; i--) {
+        if (rep >= ADVENTURE_RANK_THRESHOLDS[i]) {
+            rank = i + 1;
+            break;
+        }
+    }
+    const letter = ADVENTURE_RANK_LABELS[rank - 1] || 'F';
+    return { rank, label: letter, rankLabel: `${letter}級冒險家` };
+}
+
+function getAdvTitleLabelFromUser(user) {
+    if (!user) return '';
+    const isAdv = user.is_adventurer === 1 || user.is_adventurer === true;
+    const show = user.show_adv_title !== 0 && user.show_adv_title !== false;
+    if (!isAdv || !show) return '';
+    return computeAdvRank(user.reputation || 0, true).rankLabel;
+}
+
+function findAdventureQuest(questKey) {
+    return ADVENTURE_F_QUESTS.find((q) => q.questKey === questKey) || null;
+}
+
+async function countBagItemQty(all, username, itemId) {
+    const rows = await all(
+        'SELECT quantity FROM Player_Inventory WHERE username = ? AND item_id = ? AND slot_id >= 0 AND slot_id <= 19',
+        [username, itemId]
+    );
+    let total = 0;
+    rows.forEach((r) => { total += bagStackQty(r); });
+    return total;
+}
+
+async function deductBagItemsQty(all, run, username, itemId, qty, itemLabel) {
+    let remaining = qty;
+    while (remaining > 0) {
+        const row = await findBagStack(all, username, itemId);
+        if (!row) {
+            return { success: false, message: `${itemLabel || '物品'}數量不足（需要 ${qty} 個）` };
+        }
+        const have = bagStackQty(row);
+        const take = Math.min(have, remaining);
+        const instId = row.instance_id;
+        if (have <= take) {
+            await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
+        } else {
+            await run(
+                'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
+                [take, instId, username]
+            );
+        }
+        remaining -= take;
+    }
+    return { success: true, quantity: qty };
+}
+
 function getDailyPeriodKey(now = new Date()) {
     const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
     const local = new Date(utcMs + QUEST_TZ_OFFSET_MIN * 60000);
@@ -567,18 +641,24 @@ function getDailyPeriodKey(now = new Date()) {
     return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+function bagStackQty(row) {
+    if (row?.quantity == null || row.quantity === '') return 1;
+    const q = Number(row.quantity);
+    return Number.isFinite(q) ? Math.max(0, Math.floor(q)) : 0;
+}
+
 async function findBagStack(all, username, itemId) {
     const rows = await all(
         'SELECT * FROM Player_Inventory WHERE username = ? AND item_id = ? AND slot_id >= 0 AND slot_id <= 19 ORDER BY slot_id ASC',
         [username, itemId]
     );
-    return rows.find((r) => (Number(r.quantity) || 1) > 0) || null;
+    return rows.find((r) => bagStackQty(r) > 0) || null;
 }
 
 async function deductBagItem(all, run, username, itemId, qty = 1) {
     const row = await findBagStack(all, username, itemId);
     if (!row) return { success: false, message: '背包沒有摩拉村井水' };
-    const have = Number(row.quantity) || 1;
+    const have = bagStackQty(row);
     if (have < qty) return { success: false, message: '井水數量不足' };
     const instId = row.instance_id;
     if (have <= qty) {
@@ -883,6 +963,20 @@ async function ensureSkillSchema() {
     } catch (err) {
         if (err.code !== 'ER_DUP_FIELDNAME') throw err;
     }
+    try {
+        await dbPromise.query(
+            'ALTER TABLE users ADD COLUMN is_adventurer tinyint(1) NOT NULL DEFAULT 0'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
+    try {
+        await dbPromise.query(
+            'ALTER TABLE users ADD COLUMN show_adv_title tinyint(1) NOT NULL DEFAULT 1'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
 }
 
 async function upsertSkillDefinition(skillKey, run = dbRun) {
@@ -949,7 +1043,7 @@ app.use(express.static(path.resolve(__dirname, '..', 'pika-online')));
 app.post('/login', async (req, res) => { const { user, pass } = req.body; try { const rows = await dbAll('SELECT username, id as char_id FROM users WHERE username = ? AND password = ?', [user, pass]); if (rows.length > 0) { res.json({ success: true, userData: rows[0] }); } else { res.status(401).json({ success: false, message: "帳號或密碼錯誤" }); } } catch (err) { res.status(500).json({ success: false, message: "資料庫錯誤" }); } });
 app.post('/register', async (req, res) => { const { username, password } = req.body; try { if ((await dbAll('SELECT id FROM users WHERE username = ?', [username])).length > 0) return res.status(400).json({ success: false, message: "此稱號已存在" }); await dbRun('INSERT INTO users (username, password) VALUES (?, ?)', [username, password]); res.json({ success: true }); } catch (err) { res.status(500).json({ success: false, message: "伺服器錯誤" }); } });
 app.post('/check-character', async (req, res) => { const { username } = req.body; try { const rows = await dbAll('SELECT *, id as char_id FROM users WHERE username = ?', [username]); if (rows.length > 0) { const u = rows[0]; if (u && u.char_name && u.char_name !== "null") { res.json({ hasCharacter: true, character: { ...u, bp: JSON.parse(u.bp_data || '{}'), ele: JSON.parse(u.ele_data || '{}') } }); } else { res.json({ hasCharacter: false }); } } else { res.json({ hasCharacter: false }); } } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
-app.post('/create-character', async (req, res) => { const { username, charData } = req.body; try { const r = await dbRun(`UPDATE users SET char_name = ?, skin_id = ?, bp_data = ?, ele_data = ?, level = 1, hp = 100, mp = 50, bp_points = 0 WHERE username = ? AND (char_name IS NULL OR char_name = 'null')`, [charData.name, charData.skin_id, JSON.stringify(charData.bp), JSON.stringify(charData.ele), username]); res.json({ success: r.changes > 0 }); } catch (err) { res.json({ success: false, message: err.message }); } });
+app.post('/create-character', async (req, res) => { const { username, charData } = req.body; try { const stats = calculateCombatStats(charData.bp || {}); const r = await dbRun(`UPDATE users SET char_name = ?, skin_id = ?, bp_data = ?, ele_data = ?, level = 1, hp = ?, mp = ?, max_hp = ?, max_mp = ?, bp_points = 0 WHERE username = ? AND (char_name IS NULL OR char_name = 'null')`, [charData.name, charData.skin_id, JSON.stringify(charData.bp), JSON.stringify(charData.ele), stats.maxHp, stats.maxMp, stats.maxHp, stats.maxMp, username]); res.json({ success: r.changes > 0 }); } catch (err) { res.json({ success: false, message: err.message }); } });
 app.get(['/get-ability', '/get-ability/:id'], async (req, res) => { try { let rows; const id = req.params.id; if (id) rows = await dbAll('SELECT * FROM users WHERE id = ?', [id]); else if (req.query.username) rows = await dbAll('SELECT * FROM users WHERE username = ?', [req.query.username]); else return res.status(400).json({ success: false, message: "No identifier" }); if (rows.length > 0 && rows[0].char_name) { const u = rows[0]; res.json({ success: true, ability: { ...u, bp: JSON.parse(u.bp_data || '{}'), ele: JSON.parse(u.ele_data || '{}') } }); } else { res.status(404).json({ success: false, message: "找不到角色" }); } } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
 app.post('/save-ability', async (req, res) => { const { char_id, bp, exp, level, bp_points } = req.body; try { await dbRun('UPDATE users SET bp_data = ?, exp = ?, level = ?, bp_points = ? WHERE id = ?', [JSON.stringify(bp), exp, level, bp_points || 0, char_id]); res.json({ success: true, message: "存檔成功！" }); } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
 const calcPlayerStats = (bp) => {
@@ -1084,7 +1178,7 @@ function calcPetMaxStats(petRow) {
 }
 
 app.post('/hospital-heal', async (req, res) => {
-    const { charId, healType, petId } = req.body;
+    const { charId, healType, petId, partialMp } = req.body;
     if (!charId || !['mp_hp', 'hp', 'pet'].includes(healType)) {
         return res.status(400).json({ success: false, message: '參數不全' });
     }
@@ -1109,6 +1203,19 @@ app.post('/hospital-heal', async (req, res) => {
                 const missingMp = Math.max(0, maxMp - mp);
                 if (missingMp <= 0 && hp >= maxHp) return { success: false, message: '無需治療' };
                 if (missingMp <= 0) return { success: false, message: 'MP 已滿，請選擇回復 HP' };
+
+                if (partialMp) {
+                    if (gold <= 0) return { success: false, message: '金幣不足' };
+                    const mpGain = Math.min(missingMp, gold);
+                    cost = mpGain;
+                    mp += mpGain;
+                    hp = Math.min(maxHp, hp + mpGain * 4);
+                    gold -= cost;
+                    await run('UPDATE users SET hp = ?, mp = ?, max_hp = ?, max_mp = ?, gold = ? WHERE id = ?',
+                        [hp, mp, maxHp, maxMp, gold, charId]);
+                    return { success: true, cost, hp, mp, maxHp, maxMp, gold, healType, partial: true, mpGain };
+                }
+
                 cost = missingMp;
                 if (gold < cost) return { success: false, message: `金幣不足，需要 ${cost}G` };
                 mp = maxMp;
@@ -1228,7 +1335,7 @@ app.get('/guard-water-status', async (req, res) => {
             [username, GUARD_WATER_ITEM_ID]
         );
         let waterQty = 0;
-        waterRows.forEach((r) => { waterQty += Number(r.quantity) || 1; });
+        waterRows.forEach((r) => { waterQty += bagStackQty(r); });
         res.json({
             success: true,
             periodKey,
@@ -1291,6 +1398,193 @@ app.post('/guard-water-deliver', async (req, res) => {
         res.json(result);
     } catch (err) {
         console.error('[API /guard-water-deliver]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.get('/adventure-quest-status', async (req, res) => {
+    const charId = parseInt(req.query.charId, 10);
+    const { username } = req.query;
+    if (!charId || !username) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const userRows = await dbAll('SELECT * FROM users WHERE id = ? AND username = ?', [charId, username]);
+        if (userRows.length === 0) {
+            return res.status(404).json({ success: false, message: '找不到角色' });
+        }
+        const user = userRows[0];
+        const isAdventurer = user.is_adventurer === 1;
+        const reputation = user.reputation ?? 0;
+        const rankInfo = computeAdvRank(reputation, isAdventurer);
+        const periodKey = getDailyPeriodKey();
+        const dailyRows = await dbAll(
+            'SELECT quest_key FROM Player_Daily_Quests WHERE char_id = ? AND period_key = ?',
+            [charId, periodKey]
+        );
+        const completedSet = new Set(dailyRows.map((r) => r.quest_key));
+        const quests = [];
+        for (const def of ADVENTURE_F_QUESTS) {
+            const ownedQty = await countBagItemQty(
+                (sql, params) => dbAll(sql, params),
+                username,
+                def.itemId
+            );
+            const completed = def.type === 'daily' ? completedSet.has(def.questKey) : false;
+            quests.push({
+                ...def,
+                completed,
+                ownedQty,
+                canTurnIn: !completed && ownedQty >= def.qty,
+            });
+        }
+        res.json({
+            success: true,
+            isAdventurer,
+            reputation,
+            advRank: rankInfo.rank,
+            rankLabel: rankInfo.rankLabel,
+            showAdvTitle: user.show_adv_title !== 0,
+            periodKey,
+            quests,
+            gold: user.gold ?? 0,
+        });
+    } catch (err) {
+        console.error('[API /adventure-quest-status]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/adventurer-register', async (req, res) => {
+    const { charId, username } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || !username) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const userRows = await dbAll('SELECT id, is_adventurer, reputation FROM users WHERE id = ? AND username = ?', [cid, username]);
+        if (userRows.length === 0) {
+            return res.status(404).json({ success: false, message: '找不到角色' });
+        }
+        if (userRows[0].is_adventurer === 1) {
+            const rankInfo = computeAdvRank(userRows[0].reputation || 0, true);
+            return res.json({
+                success: true,
+                alreadyRegistered: true,
+                advRank: rankInfo.rank,
+                rankLabel: rankInfo.rankLabel,
+            });
+        }
+        await dbRun('UPDATE users SET is_adventurer = 1, adv_rank = 1 WHERE id = ?', [cid]);
+        await broadcastPlayerUpdate(cid);
+        res.json({
+            success: true,
+            advRank: 1,
+            rankLabel: 'F級冒險家',
+        });
+    } catch (err) {
+        console.error('[API /adventurer-register]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/adventure-quest-turnin', async (req, res) => {
+    const { charId, username, questKey } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || !username || !questKey) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    if (!ADVENTURE_QUEST_KEYS.has(questKey)) {
+        return res.status(400).json({ success: false, message: '無效的討伐任務' });
+    }
+    const questDef = findAdventureQuest(questKey);
+    if (!questDef) {
+        return res.status(400).json({ success: false, message: '無效的討伐任務' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const periodKey = getDailyPeriodKey();
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT * FROM users WHERE id = ? AND username = ?', [cid, username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            const user = userRows[0];
+            if (user.is_adventurer !== 1) {
+                return { success: false, message: '請先註冊成為冒險者' };
+            }
+            if (questDef.type === 'daily') {
+                const doneRows = await all(
+                    'SELECT id FROM Player_Daily_Quests WHERE char_id = ? AND quest_key = ? AND period_key = ?',
+                    [cid, questKey, periodKey]
+                );
+                if (doneRows.length > 0) {
+                    return { success: false, message: '今日已完成此每日任務（朝早六點後重置）' };
+                }
+            }
+            const ownedQty = await countBagItemQty(all, username, questDef.itemId);
+            if (ownedQty < questDef.qty) {
+                return { success: false, message: `${questDef.itemName}不足（需要 ${questDef.qty} 個）` };
+            }
+            const deducted = await deductBagItemsQty(all, run, username, questDef.itemId, questDef.qty, questDef.itemName);
+            if (!deducted.success) return deducted;
+
+            const prevRank = computeAdvRank(user.reputation || 0, true).rank;
+            let gold = user.gold ?? 0;
+            let reputation = user.reputation ?? 0;
+            gold += questDef.reward;
+            reputation += questDef.reward;
+            const newRankInfo = computeAdvRank(reputation, true);
+            await run(
+                'UPDATE users SET gold = ?, reputation = ?, adv_rank = ? WHERE id = ?',
+                [gold, reputation, newRankInfo.rank, cid]
+            );
+            if (questDef.type === 'daily') {
+                await run(
+                    'INSERT INTO Player_Daily_Quests (char_id, quest_key, period_key) VALUES (?, ?, ?)',
+                    [cid, questKey, periodKey]
+                );
+            }
+            return {
+                success: true,
+                gold,
+                reputation,
+                reward: questDef.reward,
+                advRank: newRankInfo.rank,
+                rankLabel: newRankInfo.rankLabel,
+                rankUp: newRankInfo.rank > prevRank,
+                prevRankLabel: computeAdvRank(user.reputation || 0, true).rankLabel,
+                questKey,
+            };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /adventure-quest-turnin]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/set-show-adv-title', async (req, res) => {
+    const { charId, show } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || show === undefined) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const showVal = show ? 1 : 0;
+        await dbRun('UPDATE users SET show_adv_title = ? WHERE id = ?', [showVal, cid]);
+        await broadcastPlayerUpdate(cid);
+        const userRows = await dbAll('SELECT is_adventurer, reputation, show_adv_title FROM users WHERE id = ?', [cid]);
+        const user = userRows[0] || {};
+        res.json({
+            success: true,
+            showAdvTitle: showVal === 1,
+            advTitleLabel: getAdvTitleLabelFromUser(user),
+        });
+    } catch (err) {
+        console.error('[API /set-show-adv-title]', err);
         res.status(500).json({ success: false, message: err.message || 'DB error' });
     }
 });
@@ -2260,7 +2554,19 @@ async function getFullPlayerState(charId) {
             console.warn('[getFullPlayerState] skills load failed:', e.message);
         }
 
-        return { ...playerState, bp: userBp, ele: userEle, active_pet: activePet, skills };
+        const advTitleLabel = getAdvTitleLabelFromUser(playerState);
+        return {
+            ...playerState,
+            bp: userBp,
+            ele: userEle,
+            active_pet: activePet,
+            skills,
+            adv_title: advTitleLabel,
+            adv_title_label: advTitleLabel,
+            is_adventurer: playerState.is_adventurer,
+            show_adv_title: playerState.show_adv_title,
+            reputation: playerState.reputation ?? 0,
+        };
     } catch(err) {
         console.error("[getFullPlayerState] 嚴重防禦攔截:", err.message);
         return null;

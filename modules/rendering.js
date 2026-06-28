@@ -812,7 +812,7 @@ function getPetRenderPosition(p, now, gridSize, isMe) {
     return null;
 }
 
-function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false) {
+function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '', nameOffsetY = 0) {
     let now = Date.now();
     
     const idleGrace = isOtherPlayer ? REMOTE_IDLE_DELAY_MS : 200;
@@ -847,17 +847,24 @@ function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, 
     targetCtx.restore();
 
     if (name) {
+        const nameY = -dH - 10 + nameOffsetY;
         targetCtx.fillStyle = col;
         targetCtx.font = "bold 11px Arial";
         targetCtx.textAlign = "center";
-        targetCtx.fillText(name, 0, -dH - 10);
+        targetCtx.fillText(name, 0, nameY);
+        if (advTitle) {
+            targetCtx.fillStyle = isOtherPlayer ? "rgba(255, 255, 255, 0.75)" : "rgba(180, 255, 180, 0.9)";
+            targetCtx.font = "9px Arial";
+            targetCtx.fillText(advTitle, 0, nameY + 11);
+        }
     }
 
     if (msg && mt > 0 && now - mt < 4000) {
         targetCtx.font = "bold 12px sans-serif";
         let tw = targetCtx.measureText(msg).width;
         let bw = tw + 16, bh = 22;
-        let bx = -tw / 2 - 8, by = -dH - 22;
+        const msgLift = nameOffsetY + (advTitle ? -11 : 0);
+        let bx = -tw / 2 - 8, by = -dH - 22 + msgLift;
         targetCtx.fillStyle = "rgba(255,255,255,0.95)";
         targetCtx.strokeStyle = "#3e2723";
         targetCtx.lineWidth = 1;
@@ -1004,6 +1011,22 @@ export function renderLoop(timestamp, renderOptions = {}) {
 
         renderEntities.sort((a, b) => a.worldY - b.worldY);
 
+        function computePlayerNameOffsetY(pEnt) {
+            if (!pEnt || pEnt.pixelY == null) return 0;
+            let lift = 0;
+            for (const other of renderEntities) {
+                if (other.type !== 'building') continue;
+                const distY = other.worldY - pEnt.pixelY;
+                const distX = Math.abs(other.worldX - pEnt.pixelX);
+                const objectWidth = other.data.sw;
+                if (distY > 0 && distX < objectWidth / 1.5 && distY <= 5 * currentGridSize) {
+                    lift = -20;
+                    break;
+                }
+            }
+            return lift;
+        }
+
         renderEntities.forEach(ent => {
             const dist_from_cam = camY - ent.worldY;
             if (dist_from_cam <= 1) return;
@@ -1035,7 +1058,9 @@ export function renderLoop(timestamp, renderOptions = {}) {
 
             if (ent.type === 'player') {
                 const moving = ent.isMe ? ent.p.isMoving : (ent.visualMoving ?? isRemotePlayerVisuallyMoving(ent.p, now));
-                drawP(drawCtx, ent.p.face, ent.p.currentView, ent.p.lastMoveTime, ent.p.name, moving, ent.isMe ? "#00FF00" : "#FFFFFF", ent.p.msg, ent.p.msgTime, ent.p.skin_id || 0, dW, dH, !ent.isMe);
+                const advTitle = ent.p.adv_title || ent.p.adv_title_label || '';
+                const nameOffsetY = computePlayerNameOffsetY(ent.p);
+                drawP(drawCtx, ent.p.face, ent.p.currentView, ent.p.lastMoveTime, ent.p.name, moving, ent.isMe ? "#00FF00" : "#FFFFFF", ent.p.msg, ent.p.msgTime, ent.p.skin_id || 0, dW, dH, !ent.isMe, advTitle, nameOffsetY);
             } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                 try {
                     const targetPlayer = ent.type === 'pet' ? (window.player || player) : ent.p;

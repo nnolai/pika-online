@@ -14,6 +14,9 @@ import { addChatMessage } from './chat.js';
 
 let trainState = { frontId: null, lastFrontGrid: null };
 let lastMapSyncKey = '';
+let partyControlsInitialized = false;
+let lastCanvasPickTime = 0;
+let canvasPickBusy = false;
 
 function getPartySlotGrid(leaderGx, leaderGy, slotIndex, face, view) {
     let x = leaderGx;
@@ -179,95 +182,84 @@ export function initParty() {
     window.disbandParty = disbandParty;
     window.leaveParty = leaveParty;
 
-    onPartyUpdate((party) => {
-        window.myCurrentParty = party;
-        resetTrainState();
+    if (!partyControlsInitialized) {
+        partyControlsInitialized = true;
 
-        if (window.currentMapConfig?.mapId === 'map004') {
-            if (typeof window.currentMapConfig.resetPartyTrainState === 'function') {
-                window.currentMapConfig.resetPartyTrainState();
+        onPartyUpdate((party) => {
+            window.myCurrentParty = party;
+            resetTrainState();
+
+            if (window.currentMapConfig?.mapId === 'map004') {
+                if (typeof window.currentMapConfig.resetPartyTrainState === 'function') {
+                    window.currentMapConfig.resetPartyTrainState();
+                }
+                if (typeof window.currentMapConfig.syncLocalPlayerFromGrid === 'function') {
+                    window.currentMapConfig.syncLocalPlayerFromGrid(player.gridX, player.gridY);
+                }
             }
-            if (typeof window.currentMapConfig.syncLocalPlayerFromGrid === 'function') {
-                window.currentMapConfig.syncLocalPlayerFromGrid(player.gridX, player.gridY);
-            }
-        }
 
-        if (isPartyTrainActive(party)) {
-            player.disablePetStroll = true;
-            player.partyMembers = [...party.members];
-            player.partyChain = getPartyChain(party);
-        } else {
-            player.disablePetStroll = false;
-            delete player.partyMembers;
-            delete player.partyChain;
-        }
-
-        if (party) {
-            const leaderName = party.leaderName || '隊長';
-            addChatMessage(
-                { name: '系統' },
-                party.leader === myId
-                    ? `你已成為隊長（${party.members.length} 名隊員）`
-                    : `已加入 ${leaderName} 的隊伍（火車跟隨）`,
-                false
-            );
-        } else {
-            addChatMessage({ name: '系統' }, '已離開隊伍', false);
-        }
-    });
-
-    onPartyError((msg) => {
-        alert(msg);
-        window.isJoinMode = false;
-    });
-
-    onPartyMapSync((payload) => {
-        applyPartyMapSync(payload);
-    });
-
-    const canvas = document.getElementById('gCanvas');
-    if (canvas) {
-        canvas.addEventListener('click', handleCanvasClick);
-        let touchStart = null;
-        canvas.addEventListener('touchstart', (e) => {
-            if (e.touches.length === 1) {
-                const t = e.touches[0];
-                touchStart = { x: t.clientX, y: t.clientY, time: Date.now() };
+            if (isPartyTrainActive(party)) {
+                player.disablePetStroll = true;
+                player.partyMembers = [...party.members];
+                player.partyChain = getPartyChain(party);
             } else {
-                touchStart = null;
+                player.disablePetStroll = false;
+                delete player.partyMembers;
+                delete player.partyChain;
             }
-        }, { passive: true });
-        canvas.addEventListener('touchend', (e) => {
-            if (!touchStart || e.changedTouches.length !== 1) {
-                touchStart = null;
-                return;
-            }
-            const t = e.changedTouches[0];
-            const dx = t.clientX - touchStart.x;
-            const dy = t.clientY - touchStart.y;
-            const elapsed = Date.now() - touchStart.time;
-            touchStart = null;
-            if (Math.hypot(dx, dy) > 14 || elapsed > 600) return;
-            handleCanvasPointer(t.clientX, t.clientY);
-        }, { passive: true });
-        canvas.style.cursor = 'default';
-    }
 
-    window.onPartyFrontPlayerUpdate = (playerId) => {
-        const party = window.myCurrentParty;
-        if (!party || !isPartyTrainActive(party) || party.leader === myId) return;
-        if (playerId === getFrontPlayerId(party)) {
-            if (window.currentMapConfig?.mapId === 'map004') return;
-            updatePartyFollow(performance.now());
+            if (party) {
+                const leaderName = party.leaderName || '隊長';
+                addChatMessage(
+                    { name: '系統' },
+                    party.leader === myId
+                        ? `你已成為隊長（${party.members.length} 名隊員）`
+                        : `已加入 ${leaderName} 的隊伍（火車跟隨）`,
+                    false
+                );
+            } else {
+                addChatMessage({ name: '系統' }, '已離開隊伍', false);
+            }
+        });
+
+        onPartyError((msg) => {
+            alert(msg);
+            window.isJoinMode = false;
+        });
+
+        onPartyMapSync((payload) => {
+            applyPartyMapSync(payload);
+        });
+
+        const canvas = document.getElementById('gCanvas');
+        if (canvas) {
+            canvas.addEventListener('pointerup', onCanvasPointerUp);
+            canvas.style.cursor = 'default';
+            canvas.style.touchAction = 'manipulation';
         }
-    };
+
+        window.onPartyFrontPlayerUpdate = (playerId) => {
+            const party = window.myCurrentParty;
+            if (!party || !isPartyTrainActive(party) || party.leader === myId) return;
+            if (playerId === getFrontPlayerId(party)) {
+                if (window.currentMapConfig?.mapId === 'map004') return;
+                updatePartyFollow(performance.now());
+            }
+        };
+    }
 }
 
-async function handleCanvasClick(e) {
-    await handleCanvasPointer(e.clientX, e.clientY);
+function onCanvasPointerUp(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (Date.now() - lastCanvasPickTime < 400) return;
+    lastCanvasPickTime = Date.now();
+    handleCanvasPointer(e.clientX, e.clientY);
 }
 
 async function handleCanvasPointer(clientX, clientY) {
+    if (canvasPickBusy) return;
+    canvasPickBusy = true;
+    try {
     if (window.isBattling || window.isInTrade || window.isInHospital || window.hospitalEntryLock || window.isInWeaponShop || window.weaponShopEntryLock || window.isInMagicShop || window.magicShopEntryLock || window.isInAdventureShop || window.adventureShopEntryLock || window.isInWellShop || window.isInItemShop || window.itemShopEntryLock || window.isInPetShop || window.petShopEntryLock || window.isInArmorShop || window.armorShopEntryLock || window.isInGroceryShop || window.groceryShopEntryLock) return;
 
     if (window.isPvpMode) {
@@ -327,6 +319,9 @@ async function handleCanvasPointer(clientX, clientY) {
     const { pickNpcAtCanvas, handleNpcClick } = await import('./rendering.js');
     const npc = pickNpcAtCanvas(clientX, clientY);
     if (npc) handleNpcClick(npc);
+    } finally {
+        canvasPickBusy = false;
+    }
 }
 
 window.setJoinMode = setJoinMode;

@@ -346,6 +346,15 @@
         render(); 
     }
 
+    // Lv1 補底 + 線性 BP（同 server.js / BattleEngine.js）
+    function calcStatsFromBP(bp) {
+        const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
+        const f = Math.floor;
+        const maxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
+        const maxMp = f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20);
+        return { maxHp, maxMp };
+    }
+
     async function submitChar() {
         const name = document.getElementById('charName').value.trim();
         if(!name) return alert("請輸入冒險者姓名！");
@@ -360,7 +369,8 @@
             const result = await response.json();
             if(result.success) {
                 alert(`契約達成！勇者 ${name}，開啟你的傳說吧！`);
-                const mockCharacter = { username: username, char_name: name, skin_id: curIdx, bp_data: JSON.stringify(bp), ele_data: JSON.stringify(ele), bp: bp, ele: ele, level: 1, hp: 100, mp: 50, bp_points: 0, exp: 0, battle_pos: 1 };
+                const { maxHp, maxMp } = calcStatsFromBP(bp);
+                const mockCharacter = { username: username, char_name: name, skin_id: curIdx, bp_data: JSON.stringify(bp), ele_data: JSON.stringify(ele), bp: bp, ele: ele, level: 1, hp: maxHp, mp: maxMp, max_hp: maxHp, max_mp: maxMp, bp_points: 0, exp: 0, battle_pos: 1 };
                 localStorage.setItem('game_user_data', JSON.stringify(mockCharacter));
                 window.location.replace('index_2.html');
             } else { alert("伺服器錯誤: " + result.message); }

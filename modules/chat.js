@@ -11,6 +11,8 @@ const sendButton = document.getElementById('chat-btn');
 
 const BUBBLE_MS = 4000;
 const MAX_MSG_LEN = 30;
+let chatInitialized = false;
+let chatSending = false;
 
 function resetPageScroll() {
     window.scrollTo(0, 0);
@@ -59,14 +61,18 @@ export function applyChatBubble(playerData, text) {
 }
 
 export function initChat() {
+    if (chatInitialized) return;
+    chatInitialized = true;
+
     initIosViewportFix();
 
     if (sendButton) {
         sendButton.addEventListener('click', sendMessage);
     }
     if (chatInput) {
-        chatInput.addEventListener('keypress', (e) => {
+        chatInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
+                e.preventDefault();
                 sendMessage();
             }
         });
@@ -82,10 +88,14 @@ export function initChat() {
 }
 
 function sendMessage() {
-    if (chatInput && chatInput.value) {
-        const messageText = chatInput.value.trim();
-        if (!messageText) return;
+    if (chatSending) return;
+    if (!chatInput?.value) return;
 
+    const messageText = chatInput.value.trim();
+    if (!messageText) return;
+
+    chatSending = true;
+    try {
         if (messageText.toLowerCase() === 'book') {
             if (window.isInTrade) {
                 alert('交易中無法開啟手冊');
@@ -138,6 +148,8 @@ function sendMessage() {
         chatInput.value = '';
         chatInput.blur();
         resetPageScroll();
+    } finally {
+        chatSending = false;
     }
 }
 
