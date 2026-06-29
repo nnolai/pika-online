@@ -341,8 +341,14 @@ export function calcPetBP(pet) {
     return absoluteBP;
 }
 
-export function resolvePersistentStats(bp, storedHp, storedMp) {
-    const { hp: maxHp, mp: maxMp } = calcStatsFromBP(bp);
+export function resolvePersistentStats(bp, storedHp, storedMp, masteryBonuses = null) {
+    const base = calcStatsFromBP(bp);
+    let maxHp = base.hp;
+    let maxMp = base.mp;
+    if (masteryBonuses && typeof masteryBonuses === 'object') {
+        maxHp += masteryBonuses.hp || 0;
+        maxMp += masteryBonuses.mp || 0;
+    }
     return {
         maxHp,
         maxMp,

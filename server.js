@@ -92,6 +92,13 @@ async function fetchMasteryHpBonus(charId, txDb = null) {
     return sum;
 }
 
+async function resolveCharPersistentStats(charId, bp, storedHp, storedMp, txDb = null) {
+    const be = await loadBattleEngine();
+    const masteryHpBonus = await fetchMasteryHpBonus(charId, txDb);
+    const masteryMpBonus = await fetchMasteryMpBonus(charId, txDb);
+    return be.resolvePersistentStats(bp, storedHp, storedMp, { hp: masteryHpBonus, mp: masteryMpBonus });
+}
+
 async function enrichPartyUnitsMasteryAtk(partyUnits) {
     for (const unit of partyUnits) {
         if (unit.char_id) {
@@ -1081,7 +1088,7 @@ app.post('/update-battle-result', async (req, res) => {
             const bp = parseJsonField(bp_data, {});
             const be = await loadBattleEngine();
             const mdb = MonsterDB;
-            let stats = be.resolvePersistentStats(bp, currentHp, currentMp);
+            let stats = await resolveCharPersistentStats(charId, bp, currentHp, currentMp, { all });
             let leveledUp = false;
 
             if (!fled && (expGained || 0) > 0) {
@@ -1091,7 +1098,7 @@ app.post('/update-battle-result', async (req, res) => {
                 bp_points += applied.bpGained;
                 leveledUp = applied.leveledUp;
                 if (leveledUp) {
-                    stats = be.resolvePersistentStats(bp, stats.hp, stats.mp);
+                    stats = await resolveCharPersistentStats(charId, bp, stats.hp, stats.mp, { all });
                 }
             }
 
@@ -2271,7 +2278,14 @@ app.get('/get-pets/:charId', async (req, res) => {
             let parsedBp = {};
             try { if (pet.bp) parsedBp = typeof pet.bp === 'string' ? JSON.parse(pet.bp) : pet.bp; } catch(e) {}
 
-            return { ...pet, bp: parsedBp, pet_name: finalPetName, ai_commands: commands };
+            return {
+                ...pet,
+                bp: parsedBp,
+                pet_name: finalPetName,
+                ai_commands: commands,
+                attributes: monsterBase?.attributes || null,
+                race: monsterBase?.race || null,
+            };
         }));
         res.json({ success: true, pets: fullPetData });
     } catch (err) { 
@@ -3423,7 +3437,7 @@ async function settlePartyBattleExp(session, win) {
                     const r = await all('SELECT level, exp, bp_points, bp_data FROM users WHERE username = ?', [username]);
                     if (r.length > 0) {
                         const bp = parseJsonField(r[0].bp_data, {});
-                        let stats = be.resolvePersistentStats(bp, heroUnit.hp, heroUnit.mp);
+                        let stats = await resolveCharPersistentStats(charId, bp, heroUnit.hp, heroUnit.mp, { all });
                         let level = r[0].level;
                         let exp = r[0].exp;
                         let bpPoints = r[0].bp_points;
@@ -3435,7 +3449,7 @@ async function settlePartyBattleExp(session, win) {
                             exp = applied.exp;
                             bpPoints += applied.bpGained;
                             if (applied.leveledUp) {
-                                stats = be.resolvePersistentStats(bp, stats.hp, stats.mp);
+                                stats = await resolveCharPersistentStats(charId, bp, stats.hp, stats.mp, { all });
                             }
                         }
 

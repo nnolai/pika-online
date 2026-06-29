@@ -228,6 +228,7 @@ function initBookSystem() {
         .pet-status-tag { font-size: 9px; font-weight: bold; color: white; padding: 2px 5px; border-radius: 4px; display: inline-block; margin-top: 2px; }
         .status-active { background: #27ae60; }
         .status-resting { background: #7f8c8d; }
+        .status-dead { background: #c0392b; }
         .pet-actions { flex-shrink: 0; }
         .pet-actions button { padding: 4px 8px; font-size: 10px; border-radius: 4px; border: 1px solid #1c3761; cursor: pointer; background: linear-gradient(to bottom, #4d7ec4, #2e538a); color: white; font-weight: bold; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
         .pet-status-actions { display: flex; gap: 5px; margin-top: 12px; }
@@ -694,6 +695,39 @@ function initBookSystem() {
             const base = 5;
             const bonus = Number(unitLike && (unitLike.ctrBonus ?? unitLike.ctr_bonus ?? unitLike.counter ?? unitLike.ctr ?? 0)) || 0;
             return Math.max(0, Math.min(100, base + bonus));
+        },
+
+        normalizeElementAttributes: function(attrs) {
+            if (!attrs || typeof attrs !== 'object') {
+                return { earth: 0, water: 0, fire: 0, wind: 0 };
+            }
+            return {
+                earth: Number(attrs.earth) || 0,
+                water: Number(attrs.water) || 0,
+                fire: Number(attrs.fire) || 0,
+                wind: Number(attrs.wind) || 0,
+            };
+        },
+
+        getPetElementAttributes: function(pet) {
+            if (!pet) return { earth: 0, water: 0, fire: 0, wind: 0 };
+            if (pet.attributes) return this.normalizeElementAttributes(pet.attributes);
+            const mdb = window.MonsterDB;
+            if (mdb && pet.monster_id && mdb[pet.monster_id] && mdb[pet.monster_id].attributes) {
+                return this.normalizeElementAttributes(mdb[pet.monster_id].attributes);
+            }
+            return { earth: 0, water: 0, fire: 0, wind: 0 };
+        },
+
+        buildElementGridHTML: function(ele) {
+            const e = ele || { earth: 0, water: 0, fire: 0, wind: 0 };
+            return '<div class="stat-section">元素屬性</div>' +
+                '<div class="ele-grid">' +
+                    '<div class="ele-item bg-earth"><span>地</span><span>' + e.earth + '</span></div>' +
+                    '<div class="ele-item bg-water"><span>水</span><span>' + e.water + '</span></div>' +
+                    '<div class="ele-item bg-fire"><span>火</span><span>' + e.fire + '</span></div>' +
+                    '<div class="ele-item bg-wind"><span>風</span><span>' + e.wind + '</span></div>' +
+                '</div>';
         },
 
         getCommandCardMeta: function(cmd) {
@@ -1802,13 +1836,7 @@ function initBookSystem() {
                 '<div class="stat-section">' + (tab === 'basic' ? '屬性配點 (可配BP: ' + p.bp_points + ')' : '詳細戰鬥數據') + '</div>' +
                 contentHTML +
                 advTitleHTML +
-                '<div class="stat-section">元素屬性</div>' +
-                '<div class="ele-grid">' +
-                    '<div class="ele-item bg-earth"><span>地</span><span>' + ele.earth + '</span></div>' +
-                    '<div class="ele-item bg-water"><span>水</span><span>' + ele.water + '</span></div>' +
-                    '<div class="ele-item bg-fire"><span>火</span><span>' + ele.fire + '</span></div>' +
-                    '<div class="ele-item bg-wind"><span>風</span><span>' + ele.wind + '</span></div>' +
-                '</div>' +
+                this.buildElementGridHTML(ele) +
                 '<div class="stat-section" style="margin-top: 10px;">戰鬥位置設定</div>' +
                 `<div style="font-size: 10px; color: #5c4731; text-align: center; margin: 4px 0; font-weight:bold;">${isPetActive ? '寵物出戰中，自動佔據 2 號前排位' : '選擇站位 (1→4 排列)'}</div>` +
                 this.getBattlePositionButtonsHTML(currentPos) +
@@ -1984,14 +2012,15 @@ function initBookSystem() {
              const originalName = (window.MonsterDB && window.MonsterDB[pet.monster_id]) ? window.MonsterDB[pet.monster_id].name : pet.pet_name;
 
              const totalBP = 40 + (pet.level - 1) * 5;
-             const growthRates = pet.bp;
+             const growthRates = pet.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };
              const currentBP = {
-                 vit: Math.floor(totalBP * (growthRates.vit / 100)),
-                 str: Math.floor(totalBP * (growthRates.str / 100)),
-                 tgh: Math.floor(totalBP * (growthRates.tgh / 100)),
-                 agi: Math.floor(totalBP * (growthRates.agi / 100)),
-                 mag: Math.floor(totalBP * (growthRates.mag / 100))
+                 vit: Math.floor(totalBP * ((growthRates.vit || 0) / 100)),
+                 str: Math.floor(totalBP * ((growthRates.str || 0) / 100)),
+                 tgh: Math.floor(totalBP * ((growthRates.tgh || 0) / 100)),
+                 agi: Math.floor(totalBP * ((growthRates.agi || 0) / 100)),
+                 mag: Math.floor(totalBP * ((growthRates.mag || 0) / 100))
              };
+             const petEleHTML = this.buildElementGridHTML(this.getPetElementAttributes(pet));
 
              const combat = this.calculateCombatStats(currentBP);
              const critRate = this.computeBookCritRate(pet);
@@ -2073,6 +2102,7 @@ function initBookSystem() {
                 <div class="stat-row"><span style="font-size:9px;color:#6b5344">其餘命中/閃避/暴擊/反擊請看詳細頁</span><span></span></div>
                 <div class="stat-section">基礎配點比例 (BP)</div>
                 ${bpContentHTML}
+                ${petEleHTML}
                 ${actionButtonsHTML}
                 <div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #bdab8c, #8d6e63); color:white;" onclick="BookSystem.renderPetPage()">⬅️ 返回寵物列表</div>
             `;
@@ -2144,6 +2174,7 @@ function initBookSystem() {
             const expProg = this.calcExpProgress(pet.level, pet.exp, true);
             const expPer = expProg.percent;
             const petDataString = JSON.stringify(pet).replace(/"/g, '&quot;');
+            const petEleHTML = this.buildElementGridHTML(this.getPetElementAttributes(pet));
             menu.innerHTML = `
                 <div class="menu-title">🐾 寵物詳細數據</div>
                 <div class="profile-box">
@@ -2171,6 +2202,7 @@ function initBookSystem() {
                     <div class="stat-row"><span>反擊率</span><span class="stat-val">${counterRate}%</span></div>
                     <div class="detail-hint">寵物沿用戰鬥系統基礎值：暴擊/反擊 5%。</div>
                 </div>
+                ${petEleHTML}
                 <div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #4d7ec4, #2e538a); color:white;" onclick='BookSystem.renderPetStatusPage(${petDataString})'>⬅️ 返回寵物狀態</div>
             `;
             document.querySelectorAll('.pet-canvas').forEach(canvas => {

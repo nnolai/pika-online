@@ -107,7 +107,7 @@ let skillScrollOffset = 0;
 let buyScrollOffset = 0;
 let pendingLearn = null;
 let skillTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false };
-let buyTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false };
+let buyTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false, tapIndex: -1 };
 let drag = { active: false, fromSlot: -1, ghostX: 0, ghostY: 0 };
 let sellZoneHot = false;
 
@@ -1525,14 +1525,24 @@ export function initWeaponShop() {
         try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
         const viewBeforeDown = currentView;
         const hadPendingLearn = !!pendingLearn;
+        const hadPendingBuy = !!pendingBuy;
         if (currentView === VIEW.SKILL && !pendingLearn) {
             skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false, consumeTap: false };
             onPointerMove(e.clientX, e.clientY);
             return;
         }
         if (currentView === VIEW.BUY && !pendingBuy) {
-            buyTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: buyScrollOffset, moved: false };
-            onPointerMove(e.clientX, e.clientY);
+            const { px, py } = canvasPoint(e.clientX, e.clientY);
+            onPointerMove(px, py);
+            buyTouchScroll = {
+                active: true,
+                pointerId: e.pointerId,
+                startY: e.clientY,
+                startOffset: buyScrollOffset,
+                moved: false,
+                consumeTap: false,
+                tapIndex: hitTestBuy(px, py),
+            };
             return;
         }
         onPointerMove(e.clientX, e.clientY);
@@ -1546,6 +1556,16 @@ export function initWeaponShop() {
                 startOffset: skillScrollOffset,
                 moved: false,
                 consumeTap: true,
+            };
+        } else if (hadPendingBuy && !pendingBuy) {
+            buyTouchScroll = {
+                active: true,
+                pointerId: e.pointerId,
+                startY: e.clientY,
+                startOffset: buyScrollOffset,
+                moved: false,
+                consumeTap: true,
+                tapIndex: -1,
             };
         }
     });
@@ -1581,11 +1601,18 @@ export function initWeaponShop() {
             return;
         }
         if (buyTouchScroll.active && e.pointerId === buyTouchScroll.pointerId) {
-            if (!buyTouchScroll.moved && !pendingBuy) {
-                onPointerMove(e.clientX, e.clientY);
-                onPointerDown(e.clientX, e.clientY);
-            }
+            const consume = buyTouchScroll.consumeTap;
+            const moved = buyTouchScroll.moved;
+            const tapIndex = buyTouchScroll.tapIndex;
             buyTouchScroll.active = false;
+            if (!consume && !moved && !pendingBuy) {
+                if (tapIndex >= 0) {
+                    openBuyConfirm(tapIndex);
+                } else {
+                    onPointerMove(e.clientX, e.clientY);
+                    onPointerDown(e.clientX, e.clientY);
+                }
+            }
             try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
             return;
         }

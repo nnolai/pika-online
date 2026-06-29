@@ -133,6 +133,17 @@ function resolvePetMonsterId(raw) {
     return parseInt(s, 10) || 1;
 }
 
+function resolveBattleHeroHpMp(rawData, heroStats) {
+    const effectiveMaxHp = Math.max(heroStats.hp, Number(rawData?.max_hp ?? rawData?.maxHp) || 0);
+    const effectiveMaxMp = Math.max(heroStats.mp, Number(rawData?.max_mp ?? rawData?.maxMp) || 0);
+    return {
+        curHp: Math.min(Number(rawData?.hp ?? effectiveMaxHp), effectiveMaxHp),
+        curMp: Math.min(Number(rawData?.mp ?? effectiveMaxMp), effectiveMaxMp),
+        maxHp: effectiveMaxHp,
+        maxMp: effectiveMaxMp,
+    };
+}
+
 function resolveLootDisplayName(itemId, fallbackName) {
     const id = Number(itemId) || 0;
     const info = typeof window.getItemInfo === 'function' ? window.getItemInfo(String(id)) : null;
@@ -583,6 +594,9 @@ export class GameController {
                     ctrBonus: ud.ctrBonus || 0,
                     curHp: ud.hp,
                     maxHp: ud.maxHp,
+                    curMp: ud.mp != null ? ud.mp : (ud.maxMp ?? 0),
+                    maxMp: ud.maxMp ?? ud.mp ?? 0,
+                    mp: ud.mp,
                     alive: ud.alive !== false,
                     isHero: !!ud.isHero,
                     skin: Number(ud.skin || 0),
@@ -609,11 +623,14 @@ export class GameController {
                     : (index === 0 ? masterySkills : []);
                 const memberStats = this.engine.calcHeroStats(memberBP, memberSkills);
                 const unitId = member.unitId || (index === 0 ? 'player-main' : `player-${member.socketId || index}`);
+                const hpMp = resolveBattleHeroHpMp(
+                    index === 0 ? rawData : { hp: member?.hp, mp: member?.mp, max_hp: member?.max_hp, max_mp: member?.max_mp },
+                    memberStats,
+                );
                 const unit = {
                     id: unitId, side: 'blue', isHero: true, slotNumber,
                     name: (member && member.name) || (index === 0 ? rawData.name || '勇者' : '隊員'),
-                    ...memberStats, curHp: (member && member.hp) || memberStats.hp, maxHp: memberStats.hp,
-                    curMp: (member && member.mp) ?? memberStats.mp, maxMp: memberStats.mp,
+                    ...memberStats, ...hpMp,
                     skin: Number((member && member.skin) || (index === 0 ? rawData.skin || 0 : 0)),
                     alive: true, isDefending: false, isFleeing: false
                 };
@@ -623,11 +640,10 @@ export class GameController {
             });
         } else {
             const slotNumber = this.partyBattle ? SLOT_HERO_DEFAULT : this.getPlayerHomeSlotNumber();
+            const hpMp = resolveBattleHeroHpMp(rawData, heroStats);
             const unit = {
                 id: 'player-main', side: 'blue', isHero: true, slotNumber,
-                name: rawData.name || "勇者", ...heroStats,
-                curHp: rawData.hp ?? heroStats.hp, maxHp: heroStats.hp,
-                curMp: rawData.mp ?? heroStats.mp, maxMp: heroStats.mp,
+                name: rawData.name || "勇者", ...heroStats, ...hpMp,
                 skin: Number(rawData.skin || 0),
                 alive: true, isDefending: false, isFleeing: false
             };
@@ -964,6 +980,11 @@ export class GameController {
             const u = this.findUnit(su.unitId);
             if (u) {
                 if (su.hp != null) u.curHp = su.hp;
+                if (su.mp != null) {
+                    u.curMp = su.mp;
+                    u.mp = su.mp;
+                }
+                if (su.maxMp != null) u.maxMp = su.maxMp;
                 if (su.alive != null) u.alive = su.alive;
                 if (u.curHp <= 0) u.alive = false;
             }
@@ -2289,6 +2310,8 @@ export class GameController {
 
         if (opts.targetHpAfter != null) {
             this.applyHitResult(counterer, target, { ...opts, skipShake: opts.isCrit });
+        } else if (opts.damage != null && !opts.missed) {
+            this.applyHitResult(counterer, target, { ...opts, skipShake: opts.isCrit });
         }
 
         await this.playMeleeHitFx(counterer, target, {
@@ -2296,6 +2319,11 @@ export class GameController {
             missed: !!opts.missed,
             isCrit: !!opts.isCrit,
         });
+
+        const counterKilled = !opts.missed && target.side === 'red' && !target.alive;
+        if (counterKilled) {
+            await this.playKillLootVFX(target, counterer).catch(() => {});
+        }
 
         counterer.isAttacking = false;
         await delay(Math.floor(COMBAT_HIT_PAUSE_MS * 0.65));

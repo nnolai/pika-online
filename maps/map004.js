@@ -1,4 +1,5 @@
 import { allPlayers, myId, getRemotePlayerInterpolation, getRemotePlayersForRender, sendPartyJoin, sendPartyEncounter } from '../modules/network.js';
+import { getAdvTitleLabel } from '../modules/adventure_rank.js';
 import { PetRenderer } from '../pet/pet_renderer.js';
 import { createMap004MiniPortalState, drawMap004MiniPortal, createMap004Portal3DParticleState, updateMap004Portal3DParticles, syncMap004Portal3DPoints } from './map004_portal.js';
 
@@ -11,6 +12,17 @@ const MAP004_MAX_CATCHUP_FACTOR = 3;
 const MAP004_IDLE_DELAY_MS = 300;
 const MAP004_NAME_COLOR_SELF = '#00FF00';
 const MAP004_NAME_COLOR_OTHER = '#ffffff';
+const MAP004_NAME_HEAD_OFFSET = 2.5;
+const MAP004_NAME_BILLBOARD_SCALE = { x: 2, y: 0.75 };
+
+function getMap004PlayerAdvTitle(p) {
+    return getAdvTitleLabel(p) || p.adv_title || p.adv_title_label || '';
+}
+
+function applyMap004NameBillboardLayout(billboard) {
+    if (billboard?.center) billboard.center.set(0.5, 1.0);
+    billboard.scale.set(MAP004_NAME_BILLBOARD_SCALE.x, MAP004_NAME_BILLBOARD_SCALE.y, 1);
+}
 const MAP004_CHUNK_SIZE = 16;
 const MAP004_LOAD_RADIUS = 2;
 const MAP004_UNLOAD_RADIUS = 3;
@@ -185,22 +197,17 @@ function paintMap004NameLabel(ctx, width, height, name, color = MAP004_NAME_COLO
     ctx.textBaseline = 'alphabetic';
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
     ctx.lineWidth = 3;
+    ctx.font = advTitle ? 'bold 18px Arial' : 'bold 20px Arial';
+    const nameY = height - 22;
+    ctx.strokeText(name, width / 2, nameY);
+    ctx.fillStyle = color;
+    ctx.fillText(name, width / 2, nameY);
     if (advTitle) {
-        ctx.font = 'bold 18px Arial';
-        const nameY = height - 22;
-        ctx.strokeText(name, width / 2, nameY);
-        ctx.fillStyle = color;
-        ctx.fillText(name, width / 2, nameY);
         ctx.font = 'bold 13px Arial';
         const titleY = height - 4;
         ctx.strokeText(advTitle, width / 2, titleY);
         ctx.fillStyle = color === MAP004_NAME_COLOR_SELF ? '#a8e6a8' : '#dddddd';
         ctx.fillText(advTitle, width / 2, titleY);
-    } else {
-        ctx.font = 'bold 20px Arial';
-        ctx.strokeText(name, width / 2, height - 8);
-        ctx.fillStyle = color;
-        ctx.fillText(name, width / 2, height - 8);
     }
 }
 
@@ -659,7 +666,7 @@ export const map004Config = {
         const nameCanvas = document.createElement('canvas');
         nameCanvas.width = 128; nameCanvas.height = 48;
         const nCtx = nameCanvas.getContext('2d');
-        const initAdvTitle = window.player?.adv_title || window.player?.adv_title_label || '';
+        const initAdvTitle = getMap004PlayerAdvTitle(window.player);
         paintMap004NameLabel(nCtx, nameCanvas.width, nameCanvas.height, window.player ? window.player.name : "Hero", MAP004_NAME_COLOR_SELF, initAdvTitle);
         const txtTexture = new THREE.CanvasTexture(nameCanvas);
         txtTexture.magFilter = THREE.NearestFilter;
@@ -668,7 +675,7 @@ export const map004Config = {
         this.three.nameTexture = txtTexture;
         this.three.lastLocalNameKey = (window.player ? window.player.name : "Hero") + '|' + initAdvTitle;
         this.three.playerBillboard = new THREE.Sprite(createMap004LabelMaterial(txtTexture));
-        this.three.playerBillboard.scale.set(2, initAdvTitle ? 0.75 : 0.5, 1);
+        applyMap004NameBillboardLayout(this.three.playerBillboard);
         this.three.playerBillboard.renderOrder = 1100;
         this.three.scene.add(this.three.playerBillboard);
 
@@ -724,7 +731,7 @@ export const map004Config = {
                         self.three.camera.position.z = tz + self.three.cameraDistance * Math.cos(self.three.cameraAngleX) * Math.cos(self.three.cameraAngleY);
                         self.three.camera.position.y = self.three.cameraDistance * Math.sin(self.three.cameraAngleY);
                         self.three.camera.lookAt(tx, 0.3, tz);
-                        const vOffset = new THREE.Vector3(0, window.player?.adv_title ? 2.35 : 2, 0);
+                        const vOffset = new THREE.Vector3(0, MAP004_NAME_HEAD_OFFSET, 0);
                         vOffset.applyQuaternion(self.three.camera.quaternion);
                         const headPos = (new THREE.Vector3(tx, 0, tz)).add(vOffset);
                         if (self.three.playerBillboard) {
@@ -827,8 +834,7 @@ export const map004Config = {
                 }
             }
             remote.sprite.position.set(tx, 0.02, tz);
-            const remoteAdvTitle = p.adv_title || p.adv_title_label || '';
-            const vOffset = new THREE.Vector3(0, remoteAdvTitle ? 2.35 : 2, 0);
+            const vOffset = new THREE.Vector3(0, MAP004_NAME_HEAD_OFFSET, 0);
             vOffset.applyQuaternion(this.three.camera.quaternion);
             const headPos = (new THREE.Vector3(tx, 0, tz)).add(vOffset);
             remote.billboard.position.copy(headPos);
@@ -852,13 +858,13 @@ export const map004Config = {
 
         const nameCanvas = document.createElement('canvas'); nameCanvas.width = 128; nameCanvas.height = 48;
         const nCtx = nameCanvas.getContext('2d');
-        const remoteAdvTitle = p.adv_title || p.adv_title_label || '';
+        const remoteAdvTitle = getMap004PlayerAdvTitle(p);
         paintMap004NameLabel(nCtx, nameCanvas.width, nameCanvas.height, p.name || p.char_name || "Player", MAP004_NAME_COLOR_OTHER, remoteAdvTitle);
         const nameTexture = new THREE.CanvasTexture(nameCanvas);
         nameTexture.magFilter = THREE.NearestFilter;
         nameTexture.minFilter = THREE.NearestFilter;
         const billboard = new THREE.Sprite(createMap004LabelMaterial(nameTexture));
-        billboard.scale.set(2, remoteAdvTitle ? 0.75 : 0.5, 1);
+        applyMap004NameBillboardLayout(billboard);
         billboard.renderOrder = 1100;
         this.three.scene.add(billboard);
 
@@ -974,21 +980,18 @@ export const map004Config = {
     updateLocalPlayerNameLabel: function() {
         if (!this.three.nameCanvas || !this.three.nameTexture || !window.player) return;
         const displayName = window.player.name || window.player.char_name || 'Hero';
-        const advTitle = window.player.adv_title || window.player.adv_title_label || '';
+        const advTitle = getMap004PlayerAdvTitle(window.player);
         const labelKey = displayName + '|' + advTitle;
         if (this.three.lastLocalNameKey === labelKey) return;
         this.three.lastLocalNameKey = labelKey;
         const ctx = this.three.nameCanvas.getContext('2d');
         paintMap004NameLabel(ctx, this.three.nameCanvas.width, this.three.nameCanvas.height, displayName, MAP004_NAME_COLOR_SELF, advTitle);
         this.three.nameTexture.needsUpdate = true;
-        if (this.three.playerBillboard) {
-            this.three.playerBillboard.scale.set(2, advTitle ? 0.75 : 0.5, 1);
-        }
     },
 
     updateRemotePlayerNameLabel: function(remote, p) {
         const displayName = p.name || p.char_name || 'Player';
-        const advTitle = p.adv_title || p.adv_title_label || '';
+        const advTitle = getMap004PlayerAdvTitle(p);
         const labelKey = displayName + '|' + advTitle;
         if (remote.lastNameKey === labelKey) return;
         remote.lastNameKey = labelKey;
@@ -996,9 +999,6 @@ export const map004Config = {
         const ctx = remote.nameCanvas.getContext('2d');
         paintMap004NameLabel(ctx, remote.nameCanvas.width, remote.nameCanvas.height, displayName, MAP004_NAME_COLOR_OTHER, advTitle);
         remote.nameTexture.needsUpdate = true;
-        if (remote.billboard) {
-            remote.billboard.scale.set(2, advTitle ? 0.75 : 0.5, 1);
-        }
     },
 
     updateRemotePlayerChatBubble: function(remote, p, headPos) {

@@ -138,6 +138,8 @@ export async function startBattle(tierInfo) {
         bp: player.bp,
         hp: player.hp,
         mp: player.mp,
+        max_hp: player.max_hp,
+        max_mp: player.max_mp,
         skin: player.skin_id,
         pet: resolveBattlePet(player.active_pet) || resolveBattlePet(tierInfo?.pet) || resolveBattlePet(encounter?.pet) || null,
         battle_pos: player.battle_pos,

@@ -1,4 +1,5 @@
 // Auto-sync from pet/MonsterDB.js (browser ESM)
+// Regenerate: node scripts/sync-monster-db.js
 export const MonsterDB = {
   "monster_001": {
     "id": "001",
@@ -15,7 +16,14 @@ export const MonsterDB = {
       "q": 20,
       "m": 15
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 201,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_002": {
     "id": "002",
@@ -35,7 +43,7 @@ export const MonsterDB = {
     "skillSlot": 8,
     "drops": [
       {
-        "itemId": 201,
+        "itemId": 202,
         "rate": 1,
         "qty": 1
       }
@@ -56,7 +64,14 @@ export const MonsterDB = {
       "q": 22,
       "m": 13
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 203,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_004": {
     "id": "004",
@@ -73,7 +88,14 @@ export const MonsterDB = {
       "q": 15,
       "m": 10
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 204,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_005": {
     "id": "005",
@@ -90,7 +112,14 @@ export const MonsterDB = {
       "q": 35,
       "m": 12
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 205,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_006": {
     "id": "006",
@@ -106,7 +135,14 @@ export const MonsterDB = {
       "q": 10,
       "m": 10
     },
-    "skillSlot": 5
+    "skillSlot": 5,
+    "drops": [
+      {
+        "itemId": 206,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_007": {
     "id": "007",
@@ -123,7 +159,14 @@ export const MonsterDB = {
       "q": 38,
       "m": 10
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 207,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_008": {
     "id": "008",
@@ -140,7 +183,14 @@ export const MonsterDB = {
       "q": 20,
       "m": 50
     },
-    "skillSlot": 9
+    "skillSlot": 9,
+    "drops": [
+      {
+        "itemId": 208,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_009": {
     "id": "009",
@@ -157,7 +207,14 @@ export const MonsterDB = {
       "q": 10,
       "m": 5
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 209,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_010": {
     "id": "010",
@@ -174,7 +231,14 @@ export const MonsterDB = {
       "q": 25,
       "m": 25
     },
-    "skillSlot": 10
+    "skillSlot": 10,
+    "drops": [
+      {
+        "itemId": 210,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_011": {
     "id": "011",
@@ -191,7 +255,14 @@ export const MonsterDB = {
       "q": 17,
       "m": 15
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 211,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_012": {
     "id": "012",
@@ -208,7 +279,14 @@ export const MonsterDB = {
       "q": 5,
       "m": 5
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 212,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_013": {
     "id": "013",
@@ -224,7 +302,14 @@ export const MonsterDB = {
       "q": 20,
       "m": 10
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 213,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_014": {
     "id": "014",
@@ -241,7 +326,14 @@ export const MonsterDB = {
       "q": 10,
       "m": 30
     },
-    "skillSlot": 9
+    "skillSlot": 9,
+    "drops": [
+      {
+        "itemId": 214,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_015": {
     "id": "015",
@@ -258,7 +350,14 @@ export const MonsterDB = {
       "q": 30,
       "m": 15
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 215,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_016": {
     "id": "016",
@@ -275,7 +374,14 @@ export const MonsterDB = {
       "q": 8,
       "m": 17
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 216,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_017": {
     "id": "017",
@@ -292,7 +398,14 @@ export const MonsterDB = {
       "q": 18,
       "m": 40
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 217,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_018": {
     "id": "018",
@@ -309,7 +422,14 @@ export const MonsterDB = {
       "q": 12,
       "m": 44
     },
-    "skillSlot": 9
+    "skillSlot": 9,
+    "drops": [
+      {
+        "itemId": 218,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_019": {
     "id": "019",
@@ -326,7 +446,14 @@ export const MonsterDB = {
       "q": 12,
       "m": 10
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 219,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_020": {
     "id": "020",
@@ -342,7 +469,14 @@ export const MonsterDB = {
       "q": 45,
       "m": 30
     },
-    "skillSlot": 10
+    "skillSlot": 10,
+    "drops": [
+      {
+        "itemId": 220,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_021": {
     "id": "021",
@@ -359,7 +493,14 @@ export const MonsterDB = {
       "q": 45,
       "m": 5
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 221,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_022": {
     "id": "022",
@@ -375,7 +516,14 @@ export const MonsterDB = {
       "q": 5,
       "m": 0
     },
-    "skillSlot": 5
+    "skillSlot": 5,
+    "drops": [
+      {
+        "itemId": 222,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_023": {
     "id": "023",
@@ -392,7 +540,14 @@ export const MonsterDB = {
       "q": 33,
       "m": 0
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 223,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_024": {
     "id": "024",
@@ -409,7 +564,14 @@ export const MonsterDB = {
       "q": 25,
       "m": 40
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 224,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_025": {
     "id": "025",
@@ -426,7 +588,14 @@ export const MonsterDB = {
       "q": 22,
       "m": 5
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 225,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_026": {
     "id": "026",
@@ -443,7 +612,14 @@ export const MonsterDB = {
       "q": 30,
       "m": 50
     },
-    "skillSlot": 9
+    "skillSlot": 9,
+    "drops": [
+      {
+        "itemId": 226,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_027": {
     "id": "027",
@@ -460,7 +636,14 @@ export const MonsterDB = {
       "q": 12,
       "m": 5
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 227,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_028": {
     "id": "028",
@@ -477,7 +660,14 @@ export const MonsterDB = {
       "q": 40,
       "m": 5
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 228,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_029": {
     "id": "029",
@@ -493,7 +683,14 @@ export const MonsterDB = {
       "q": 22,
       "m": 10
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 229,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_030": {
     "id": "030",
@@ -510,7 +707,14 @@ export const MonsterDB = {
       "q": 11,
       "m": 0
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 230,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_031": {
     "id": "031",
@@ -527,7 +731,14 @@ export const MonsterDB = {
       "q": 10,
       "m": 0
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 231,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_032": {
     "id": "032",
@@ -544,7 +755,14 @@ export const MonsterDB = {
       "q": 38,
       "m": 0
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 232,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_033": {
     "id": "033",
@@ -560,7 +778,14 @@ export const MonsterDB = {
       "q": 28,
       "m": 30
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 233,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_034": {
     "id": "034",
@@ -577,7 +802,14 @@ export const MonsterDB = {
       "q": 17,
       "m": 0
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 234,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_035": {
     "id": "035",
@@ -594,7 +826,14 @@ export const MonsterDB = {
       "q": 7,
       "m": 0
     },
-    "skillSlot": 5
+    "skillSlot": 5,
+    "drops": [
+      {
+        "itemId": 235,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_036": {
     "id": "036",
@@ -611,7 +850,14 @@ export const MonsterDB = {
       "q": 43,
       "m": 0
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 236,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_037": {
     "id": "037",
@@ -628,7 +874,14 @@ export const MonsterDB = {
       "q": 18,
       "m": 0
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 237,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_038": {
     "id": "038",
@@ -645,7 +898,14 @@ export const MonsterDB = {
       "q": 10,
       "m": 15
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 238,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_039": {
     "id": "039",
@@ -662,7 +922,14 @@ export const MonsterDB = {
       "q": 15,
       "m": 0
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 239,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_040": {
     "id": "040",
@@ -679,7 +946,14 @@ export const MonsterDB = {
       "q": 22,
       "m": 20
     },
-    "skillSlot": 9
+    "skillSlot": 9,
+    "drops": [
+      {
+        "itemId": 240,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_041": {
     "id": "041",
@@ -695,7 +969,14 @@ export const MonsterDB = {
       "q": 15,
       "m": 15
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 241,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_042": {
     "id": "042",
@@ -712,7 +993,14 @@ export const MonsterDB = {
       "q": 25,
       "m": 15
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 242,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_043": {
     "id": "043",
@@ -729,7 +1017,14 @@ export const MonsterDB = {
       "q": 15,
       "m": 20
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 243,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_044": {
     "id": "044",
@@ -746,7 +1041,14 @@ export const MonsterDB = {
       "q": 40,
       "m": 25
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 244,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_045": {
     "id": "045",
@@ -763,7 +1065,14 @@ export const MonsterDB = {
       "q": 10,
       "m": 5
     },
-    "skillSlot": 5
+    "skillSlot": 5,
+    "drops": [
+      {
+        "itemId": 245,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_046": {
     "id": "046",
@@ -780,7 +1089,14 @@ export const MonsterDB = {
       "q": 20,
       "m": 18
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 246,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_047": {
     "id": "047",
@@ -796,7 +1112,14 @@ export const MonsterDB = {
       "q": 20,
       "m": 20
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 247,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_048": {
     "id": "048",
@@ -812,7 +1135,14 @@ export const MonsterDB = {
       "q": 25,
       "m": 33
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 248,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_049": {
     "id": "049",
@@ -828,7 +1158,14 @@ export const MonsterDB = {
       "q": 35,
       "m": 19
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 249,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_050": {
     "id": "050",
@@ -847,7 +1184,14 @@ export const MonsterDB = {
       "q": 10,
       "m": 10
     },
-    "skillSlot": 6
+    "skillSlot": 6,
+    "drops": [
+      {
+        "itemId": 250,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_051": {
     "id": "051",
@@ -864,7 +1208,14 @@ export const MonsterDB = {
       "q": 15,
       "m": 40
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 251,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_052": {
     "id": "052",
@@ -881,7 +1232,14 @@ export const MonsterDB = {
       "q": 43,
       "m": 0
     },
-    "skillSlot": 8
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 252,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_053": {
     "id": "053",
@@ -898,7 +1256,14 @@ export const MonsterDB = {
       "q": 10,
       "m": 15
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 253,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_054": {
     "id": "054",
@@ -915,7 +1280,14 @@ export const MonsterDB = {
       "q": 35,
       "m": 25
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 254,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_055": {
     "id": "055",
@@ -932,15 +1304,38 @@ export const MonsterDB = {
       "q": 40,
       "m": 40
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 255,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "monster_056": {
-    id: "051",
-    name: "新手妖草",
-    race: "植物",
-    attributes: { earth: 8, water: 2 },
-    bp: { v: 25, s: 15, t: 20, q: 15, m: 45 },
-    skillSlot: 8
+    "id": "051",
+    "name": "新手妖草",
+    "race": "植物",
+    "attributes": {
+      "earth": 8,
+      "water": 2
+    },
+    "bp": {
+      "v": 25,
+      "s": 15,
+      "t": 20,
+      "q": 15,
+      "m": 45
+    },
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 256,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   },
   "boss_001": {
     "id": "011",
@@ -957,7 +1352,13 @@ export const MonsterDB = {
       "q": 17,
       "m": 15
     },
-    "skillSlot": 7
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 8,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
   }
-
 };
