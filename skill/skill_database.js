@@ -41,8 +41,9 @@ export const SKILL_CATALOG = {
         baseMp: 20, powerMult: 1.20, isMagic: true, isHeal: false, effectId: 'ml_thunder_bolt',
     },
     ml_recover: {
-        skillKey: 'ml_recover', name: '單體治療', category: 'battle', subCategory: 'support',
-        baseMp: 25, powerMult: 0, isMagic: true, isHeal: true, effectId: 'ml_recover',
+        skillKey: 'ml_recover', name: '單體治療', category: 'battle', subCategory: 'magic',
+        baseMp: 15, mpPerLevel: 15, powerMult: 0, isMagic: true, isHeal: true,
+        effectId: 'ml_heal_all', skillKind: 'v2_heal', healAnyTarget: true,
     },
     life_appraise: {
         skillKey: 'life_appraise', name: '鑑定', category: 'life', subCategory: 'craft',
@@ -51,6 +52,11 @@ export const SKILL_CATALOG = {
     life_meditate: {
         skillKey: 'life_meditate', name: '冥想', category: 'life', subCategory: 'support',
         baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+    },
+    life_dark_ritual: {
+        skillKey: 'life_dark_ritual', name: '黑暗儀式', category: 'life', subCategory: 'support',
+        baseMp: 10, learnPrice: 500, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'dark_ritual',
     },
     ml_v2_combo: {
         skillKey: 'ml_v2_combo', name: '連擊', category: 'battle', subCategory: 'physical',
@@ -64,22 +70,22 @@ export const SKILL_CATALOG = {
     },
     ml_v2_magic_earth: {
         skillKey: 'ml_v2_magic_earth', name: '落石魔法', category: 'battle', subCategory: 'magic',
-        baseMp: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_earth',
+        baseMp: 10, mpPerLevel: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_earth',
         skillKind: 'v2_magic', element: 'earth',
     },
     ml_v2_magic_water: {
         skillKey: 'ml_v2_magic_water', name: '水螺旋魔法', category: 'battle', subCategory: 'magic',
-        baseMp: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_water',
+        baseMp: 10, mpPerLevel: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_water',
         skillKind: 'v2_magic', element: 'water',
     },
     ml_v2_magic_fire: {
         skillKey: 'ml_v2_magic_fire', name: '火焰魔法', category: 'battle', subCategory: 'magic',
-        baseMp: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_fire',
+        baseMp: 10, mpPerLevel: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_fire',
         skillKind: 'v2_magic', element: 'fire',
     },
     ml_v2_magic_wind: {
         skillKey: 'ml_v2_magic_wind', name: '閃電魔法', category: 'battle', subCategory: 'magic',
-        baseMp: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_wind',
+        baseMp: 10, mpPerLevel: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_wind',
         skillKind: 'v2_magic', element: 'wind',
     },
     life_sword_mastery: {
@@ -133,6 +139,7 @@ export const MAGIC_SHOP_SKILL_KEYS = [
     'ml_v2_magic_wind',
     'ml_recover',
     'life_meditate',
+    'life_dark_ritual',
     'life_magic_mastery',
     'life_mp_recovery',
 ];
@@ -144,6 +151,7 @@ export const ADVENTURE_SHOP_SKILL_KEYS = [
     'life_spear_mastery',
     'life_bow_mastery',
     'life_stamina_mastery',
+    'life_dark_ritual',
 ];
 
 /** 道具店：鑑定 */
@@ -175,4 +183,9 @@ export function getMasteryKeyByWeaponClass(weaponClass) {
 
 export function getSkillMeta(skillKey) {
     return SKILL_CATALOG[skillKey] || null;
+}
+
+export function getSkillLearnPrice(skillKey) {
+    const meta = getSkillMeta(skillKey);
+    return meta?.learnPrice ?? LEARN_PRICE;
 }

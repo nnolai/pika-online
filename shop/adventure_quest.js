@@ -30,6 +30,7 @@ let questState = {
     zoomAnim: 0,
     pendingRegister: false,
     hoverBtn: null,
+    turnInPending: false,
     touchScroll: { active: false, startX: 0, startOffset: 0, moved: false },
 };
 
@@ -181,7 +182,9 @@ function drawZoomQuestCard(ctx, shop, W, q, completed, canSubmit) {
 
     drawZoomInfoBlock(ctx, layout, q, shop, completed);
 
-    const submitLabel = completed ? '今日已完成' : '提交任務';
+    const submitLabel = completed
+        ? '今日已完成'
+        : (questState.turnInPending ? '提交中…' : '提交任務');
     drawSubmitButton(
         ctx,
         layout.submitBtn,
@@ -321,6 +324,7 @@ export function resetAdventureQuestState() {
         zoomAnim: 0,
         pendingRegister: false,
         hoverBtn: null,
+        turnInPending: false,
         touchScroll: { active: false, startX: 0, startOffset: 0, moved: false },
     };
 }
@@ -402,12 +406,14 @@ async function executeRegister(shop) {
 }
 
 async function executeTurnIn(shop, questKey) {
+    if (questState.turnInPending) return;
     const charId = getCharId(shop);
     const username = getUsername();
     if (!charId || !username) {
         shop.showToast('❌ 未登入角色');
         return;
     }
+    questState.turnInPending = true;
     try {
         const res = await fetch(`${API_BASE}/adventure-quest-turnin`, {
             method: 'POST',
@@ -429,9 +435,15 @@ async function executeTurnIn(shop, questKey) {
         }
         closeAdventureQuestZoom();
         await loadAdventureQuestStatus(shop);
+        if (document.getElementById('book-overlay')?.classList.contains('active')
+            && typeof window.BookSystem?.renderInventoryPage === 'function') {
+            await window.BookSystem.renderInventoryPage();
+        }
     } catch (e) {
         shop.playDeclineSound();
         shop.showToast('❌ 連線失敗');
+    } finally {
+        questState.turnInPending = false;
     }
 }
 
@@ -440,7 +452,7 @@ function drawZoomOverlay(ctx, shop, W, H, q) {
     ctx.fillStyle = `rgba(0, 0, 0, ${0.5 * questState.zoomAnim})`;
     ctx.fillRect(0, 0, W, H);
 
-    const canSubmit = q.canTurnIn && !q.completed;
+    const canSubmit = q.canTurnIn && !q.completed && !questState.turnInPending;
     ctx.save();
     const scale = 0.88 + 0.12 * questState.zoomAnim;
     const layout = getZoomLayout(W);
@@ -583,7 +595,7 @@ export function handleAdventureQuestPointerDown(px, py, shop, W, H) {
         const layout = getZoomLayout(W);
         const q = getQuestFromStatus(questState.zoomQuestKey);
         if (shop.inRect(px, py, layout.submitBtn)) {
-            if (q?.canTurnIn && !q.completed) {
+            if (q?.canTurnIn && !q.completed && !questState.turnInPending) {
                 executeTurnIn(shop, questState.zoomQuestKey);
             } else if (q?.completed) {
                 shop.showToast('ℹ️ 今日已完成此任務');

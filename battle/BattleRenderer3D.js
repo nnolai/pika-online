@@ -742,6 +742,13 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         }
     }
 
+    trigger3DHealParticle(position3D, amount) {
+        const { x, y } = this.project3DToScreen(position3D);
+        if (this.attackEffects?.handleHeal) {
+            this.attackEffects.handleHeal(x, y, amount);
+        }
+    }
+
     trigger3DDamageNumber(position3D, amount) {
         const { x, y } = this.project3DToScreen(position3D);
         if (this.attackEffects?.handleDamageNumber) {
@@ -794,7 +801,8 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
                 resolve();
                 return;
             }
-            const engine = effectId.startsWith('ml_v2_') ? this.skillFxV2 : this.skillFx;
+            const engine = (effectId.startsWith('ml_v2_') || effectId === 'ml_heal_all')
+                ? this.skillFxV2 : this.skillFx;
             if (!engine) {
                 resolve();
                 return;

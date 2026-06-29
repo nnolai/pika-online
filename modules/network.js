@@ -47,11 +47,31 @@ let onPvpBattleStartCb = null;
 let onPvpErrorCb = null;
 let onPvpNotifyCb = null;
 
+let lastOnlineRoster = [];
+
+export function setConnectionStatusUI(status) {
+    const st = document.getElementById('st');
+    if (!st) return;
+    if (status === 'connected') {
+        st.textContent = '●';
+        st.style.color = '#4caf50';
+        st.title = '已連線';
+    } else if (status === 'connecting') {
+        st.textContent = '連線中…';
+        st.style.color = '';
+        st.title = '';
+    } else {
+        st.textContent = '離線';
+        st.style.color = '#f44336';
+        st.title = '';
+    }
+}
+
 // --- UI Update Functions ---
 function updateOnlineCountUI(count) {
     const counterEl = document.getElementById('player-counter');
     if (counterEl) {
-        counterEl.innerText = `線上玩家: (${count})`;
+        counterEl.innerText = `線上(${count})`;
     }
 }
 
@@ -63,6 +83,7 @@ const SOCKET_EVENTS = [
     'connect', 'online_count', 'welcome', 'player_update', 'player_left',
     'chat_message', 'party_update', 'party_error', 'party_map_sync',
     'party_encounter_start', 'battle_timeline', 'party_battle_end',
+    'life_dark_ritual_ok',
     'pvp_battle_start', 'pvp_error', 'pvp_notify',
     'friend_message', 'friend_added', 'disconnect', 'error',
 ];
@@ -75,11 +96,14 @@ function attachSocketHandlers(sock) {
         myId = sock.id;
         window.myId = myId;
         console.log(`[Socket.io] Successfully connected to the game server! ID: ${myId}`);
-        document.getElementById('st').innerText = "Connected";
+        setConnectionStatusUI('connected');
     });
 
     sock.on('online_count', (data) => {
-        updateOnlineCountUI(data.count);
+        if (Array.isArray(data?.roster)) {
+            lastOnlineRoster = data.roster;
+        }
+        if (onPlayerUpdate) onPlayerUpdate();
     });
 
     sock.on('welcome', (data) => {
@@ -96,9 +120,6 @@ function attachSocketHandlers(sock) {
         console.log(`[Socket.io] Server assigned ID: ${myId}`);
         console.log("[Socket.io] Current online players:", allPlayers);
         
-        const currentCount = Object.keys(allPlayers).length + 1;
-        updateOnlineCountUI(currentCount);
-
         if (onPlayerUpdate) onPlayerUpdate();
     });
 
@@ -243,6 +264,15 @@ function attachSocketHandlers(sock) {
         }
     });
 
+    sock.on('life_dark_ritual_ok', (data) => {
+        if (data && window.player && data.mp != null) {
+            window.player.mp = data.mp;
+        }
+        if (data?.solo && data.tierInfo && typeof window.startEncounterBattle === 'function') {
+            window.startEncounterBattle(data.tierInfo);
+        }
+    });
+
     sock.on('battle_timeline', (data) => {
         if (onBattleTimelineCb && data && data.payload) {
             onBattleTimelineCb(data.payload);
@@ -291,15 +321,16 @@ function attachSocketHandlers(sock) {
         myId = null;
         window.myId = null;
         allPlayers = {};
+        lastOnlineRoster = [];
         updateOnlineCountUI(0);
         if (onDisconnect) onDisconnect();
-        document.getElementById('st').innerText = "Disconnected";
+        setConnectionStatusUI('offline');
     });
 
     sock.on('error', (error) => {
         socketConnecting = false;
         console.error("[Socket.io] Connection error:", error);
-        document.getElementById('st').innerText = "Connection Error";
+        setConnectionStatusUI('offline');
     });
 }
 
@@ -312,6 +343,7 @@ export function disconnectFromServer() {
     myId = null;
     window.myId = null;
     allPlayers = {};
+    lastOnlineRoster = [];
     updateOnlineCountUI(0);
 }
 
@@ -341,15 +373,64 @@ function normalizePlayerView(p) {
     if (!p.currentView) p.currentView = 'front';
 }
 
+function buildPathSteps(fromPos, toPos) {
+    const steps = [];
+    let fx = fromPos[0];
+    let fy = fromPos[1];
+    const tx = toPos[0];
+    const ty = toPos[1];
+    while (fx !== tx || fy !== ty) {
+        const dx = tx - fx;
+        const dy = ty - fy;
+        let stepX = 0;
+        let stepY = 0;
+        if (Math.abs(dx) + Math.abs(dy) === 1) {
+            stepX = dx;
+            stepY = dy;
+        } else {
+            stepX = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
+            stepY = stepX === 0 ? Math.sign(dy) : 0;
+        }
+        fx += stepX;
+        fy += stepY;
+        steps.push([fx, fy]);
+    }
+    return steps;
+}
+
 function ensurePlayerPositionHistory(incomingPlayer, oldP) {
     const currentPos = [incomingPlayer.gridX, incomingPlayer.gridY];
     const oldPos = oldP ? [oldP.gridX, oldP.gridY] : currentPos;
     const historyFromOld = Array.isArray(oldP?.positionHistory) ? oldP.positionHistory.slice(0, 9) : [oldPos];
     let history = historyFromOld.length > 0 ? historyFromOld.slice() : [oldPos];
 
+    const isNewMove = incomingPlayer.isMoving && (
+        !oldP || !oldP.isMoving
+        || oldP.targetGridX !== incomingPlayer.targetGridX
+        || oldP.targetGridY !== incomingPlayer.targetGridY
+    );
+
+    if (isNewMove && oldP) {
+        const departPos = [oldP.gridX, oldP.gridY];
+        if (!history[0] || history[0][0] !== departPos[0] || history[0][1] !== departPos[1]) {
+            history.unshift(departPos);
+        }
+    }
+
     const lastPos = history[0] || oldPos;
     if (lastPos[0] !== currentPos[0] || lastPos[1] !== currentPos[1]) {
-        history.unshift(currentPos);
+        if (!isNewMove || !incomingPlayer.isMoving) {
+            const dist = Math.abs(currentPos[0] - lastPos[0]) + Math.abs(currentPos[1] - lastPos[1]);
+            if (dist > 1 && oldP) {
+                const path = buildPathSteps(lastPos, currentPos);
+                const maxInsert = 1;
+                for (let i = Math.max(0, path.length - maxInsert); i < path.length; i++) {
+                    history.unshift(path[i]);
+                }
+            } else {
+                history.unshift(currentPos);
+            }
+        }
     }
 
     if (history.length === 1 && oldP) {
@@ -363,6 +444,72 @@ function remoteActivityScore(p) {
     const moveTime = p.lastMoveTime || 0;
     const recvTime = p._clientReceivedAt || 0;
     return moveTime * 1e6 + recvTime;
+}
+
+function bucketPlayerByCharId(buckets, socketId, p) {
+    const key = p.char_id != null ? String(p.char_id) : socketId;
+    const existing = buckets.get(key);
+    if (!existing || remoteActivityScore(p) >= remoteActivityScore(existing)) {
+        buckets.set(key, p);
+    }
+}
+
+/** 線上玩家列表：每個 char_id 只保留最近活動嘅 socket（避免重複人名） */
+export function getUniqueOnlinePlayers() {
+    const buckets = new Map();
+    for (const id in allPlayers) {
+        if (id === myId) continue;
+        const p = allPlayers[id];
+        if (!p) continue;
+        if (p.char_id && player.char_id && String(p.char_id) === String(player.char_id)) continue;
+        bucketPlayerByCharId(buckets, id, p);
+    }
+    return Array.from(buckets.values());
+}
+
+export function getPlayerDisplayName(p) {
+    return p?.char_name || p?.name || '玩家';
+}
+
+function mergeRosterWithAllPlayers(entry) {
+    const id = entry?.id;
+    const fromAll = id && allPlayers[id] ? allPlayers[id] : null;
+    return {
+        id,
+        char_id: entry?.char_id ?? fromAll?.char_id ?? null,
+        char_name: entry?.char_name || fromAll?.char_name || fromAll?.name || entry?.name || null,
+        name: entry?.name || fromAll?.name || fromAll?.char_name || entry?.char_name || null,
+    };
+}
+
+/** 線上玩家名單（server roster + allPlayers 合併，char_id 去重） */
+export function getOnlineRosterForDisplay() {
+    const myCharId = player?.char_id != null ? String(player.char_id) : null;
+    const buckets = new Map();
+
+    const sources = lastOnlineRoster.length > 0
+        ? lastOnlineRoster.map(mergeRosterWithAllPlayers)
+        : Object.keys(allPlayers).map((id) => mergeRosterWithAllPlayers({ id, ...allPlayers[id] }));
+
+    for (const entry of sources) {
+        if (entry.id === myId) continue;
+        if (myCharId && entry.char_id != null && String(entry.char_id) === myCharId) continue;
+        const key = entry.char_id != null ? String(entry.char_id) : (entry.id || 'unknown');
+        const displayName = entry.char_name || entry.name || '玩家';
+        if (!buckets.has(key)) {
+            buckets.set(key, displayName);
+        }
+    }
+
+    const others = Array.from(buckets.entries())
+        .map(([, displayName]) => displayName)
+        .sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+
+    return {
+        totalCount: others.length + 1,
+        myName: getPlayerDisplayName(player),
+        others,
+    };
 }
 
 /** 每個 char_id 只返回一個遠端玩家（揀最近活動嗰個 socket，避免重影同凍結） */
@@ -379,11 +526,7 @@ export function getRemotePlayersForRender(mapId) {
         if (localLevel != null && (p.map004Level ?? 1) !== localLevel) continue;
         if (p.char_id && player.char_id && p.char_id === player.char_id) continue;
 
-        const key = p.char_id != null ? String(p.char_id) : id;
-        const existing = buckets.get(key);
-        if (!existing || remoteActivityScore(p) >= remoteActivityScore(existing)) {
-            buckets.set(key, p);
-        }
+        bucketPlayerByCharId(buckets, id, p);
     }
 
     return Array.from(buckets.values());
@@ -400,7 +543,7 @@ export function updateRemotePlayers(timestamp) {
             ? (p._moveDuration3D || MAP004_MOVE_STRAIGHT_MS)
             : MOVE_DURATION;
         const prog = Math.min((now - p.localMoveStartTime) / duration, 1);
-        if (prog >= 1) {
+        if (prog >= 1 && !p.isMoving) {
             p._visualMoving = false;
             p.localMoveStartTime = 0;
             delete p._interpFromX;
@@ -412,22 +555,30 @@ export function updateRemotePlayers(timestamp) {
     }
 }
 
+function map004RemoteIdleHoldMs() {
+    return MAP004_MOVE_STRAIGHT_MS + 80;
+}
+
+function remoteIdleHoldMs(p) {
+    return p?.currentMapId === 'map004' ? map004RemoteIdleHoldMs() : REMOTE_IDLE_DELAY_MS;
+}
+
 export function isRemotePlayerVisuallyMoving(p, now) {
     if (!p || p.id === myId) return false;
+    if (p.isMoving) return true;
     const moveStart = p.localMoveStartTime || 0;
+    const idleHold = remoteIdleHoldMs(p);
     if (moveStart <= 0) {
-        return !!(p.lastMoveTime && (Date.now() - p.lastMoveTime) < REMOTE_IDLE_DELAY_MS);
+        return !!(p.lastMoveTime && (Date.now() - p.lastMoveTime) < idleHold);
     }
     const duration = p.currentMapId === 'map004'
         ? (p._moveDuration3D || MAP004_MOVE_STRAIGHT_MS)
         : MOVE_DURATION;
     const prog = Math.min((now - moveStart) / duration, 1);
-    if (p.isMoving || p._visualMoving) {
+    if (p._visualMoving) {
         if (prog < 1) return true;
-        // 插值已完成但 server 尚未確認停步：保持行路狀態，避免 snap 回起點
-        if (p.isMoving) return true;
     }
-    return !!(p.lastMoveTime && (Date.now() - p.lastMoveTime) < REMOTE_IDLE_DELAY_MS);
+    return !!(p.lastMoveTime && (Date.now() - p.lastMoveTime) < idleHold);
 }
 
 // 👑 終極修復 2：重寫動畫計算，為 2D/3D 各設其道
@@ -538,7 +689,25 @@ function injectCurrentState(state) {
         } catch (_) {}
     }
     state.isBattling = !!window.isBattling;
-    
+
+    if (player?.positionHistory?.length && window.myCurrentParty?.leader === myId) {
+        const gx = player.gridX;
+        const gy = player.gridY;
+        const head = player.positionHistory[0];
+        if (head && head[0] === gx && head[1] === gy) {
+            state.trailHistory = player.positionHistory.slice(0, 5).map((c) => [c[0], c[1]]);
+        }
+    }
+    if (player?.isMoving && player.targetGridX != null && player.targetGridY != null) {
+        state.lastMoveDx = player.targetGridX - player.gridX;
+        state.lastMoveDy = player.targetGridY - player.gridY;
+    } else if (player?.positionHistory?.length > 1) {
+        const [cx, cy] = player.positionHistory[0];
+        const [px, py] = player.positionHistory[1];
+        state.lastMoveDx = cx - px;
+        state.lastMoveDy = cy - py;
+    }
+
     return state;
 }
 
@@ -589,6 +758,12 @@ export function sendPartyDisband() {
 export function sendPartyEncounter(tierInfo) {
     if (socket && socket.connected) {
         socket.emit('party_encounter', { tierInfo });
+    }
+}
+
+export function sendLifeDarkRitual(tierInfo) {
+    if (socket && socket.connected) {
+        socket.emit('life_dark_ritual', { tierInfo });
     }
 }
 
@@ -668,6 +843,7 @@ export function bindTradeHandlers(handlers) {
 
 if (typeof window !== 'undefined') {
     window.sendPartyEncounter = sendPartyEncounter;
+    window.sendLifeDarkRitual = sendLifeDarkRitual;
     window.sendBattleCommand = sendBattleCommand;
     window.sendPvpStart = sendPvpStart;
     window.sendTradeStart = sendTradeStart;

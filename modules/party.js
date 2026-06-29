@@ -11,6 +11,14 @@ import {
 import { MOVE_DURATION, PARTY_FOLLOW_DURATION } from './config.js';
 import { player, tryStepMove } from './player.js';
 import { addChatMessage } from './chat.js';
+import {
+    getTrailSlot,
+    getChainSlot,
+    seedMemberTrailHistory,
+    isBackwardWorldStep,
+    getWorldTravelVector,
+    sanitizeTrailHistory,
+} from './party_trail.js';
 
 let trainState = { frontId: null, lastFrontGrid: null };
 let lastMapSyncKey = '';
@@ -35,28 +43,46 @@ export async function applyPartyMapSync(payload) {
     if (!party || party.leader !== payload.leaderId) return;
 
     const map004Level = payload.mapId === 'map004' ? (payload.map004Level ?? 1) : 0;
-    const syncKey = `${payload.mapId}:${map004Level}:${payload.gridX}:${payload.gridY}`;
+    const syncKey = `${payload.mapId}:${map004Level}:${payload.gridX}:${payload.gridY}:${payload.trailHistory?.length || 0}`;
     if (lastMapSyncKey === syncKey && player.currentMapId === payload.mapId) return;
     lastMapSyncKey = syncKey;
 
     const chain = getPartyChain(party);
     const myIdx = Math.max(0, chain.indexOf(myId));
-    const slot = getPartySlotGrid(
-        payload.gridX,
-        payload.gridY,
-        myIdx,
-        payload.face ?? 1,
-        payload.view || 'front'
-    );
+
+    const safeTrail = sanitizeTrailHistory(payload.gridX, payload.gridY, payload.trailHistory);
+
+    const leaderRef = {
+        gridX: payload.gridX,
+        gridY: payload.gridY,
+        face: payload.face,
+        currentView: payload.view,
+        positionHistory: safeTrail || [[payload.gridX, payload.gridY]],
+        lastMoveDx: payload.lastMoveDx,
+        lastMoveDy: payload.lastMoveDy,
+    };
+
+    const slot = payload.mapId === 'map004'
+        ? getChainSlot(leaderRef, myIdx, payload)
+        : getPartySlotGrid(payload.gridX, payload.gridY, myIdx, payload.face ?? 1, payload.view || 'front');
 
     const transition = window.executeMapTransition;
     if (!transition) return;
 
     player.isMoving = false;
-    await transition(payload.mapId, slot.x, slot.y, { map004Level });
+    await transition(payload.mapId, slot.x, slot.y, { map004Level, partyMapSync: payload });
+
+    player.positionHistory = seedMemberTrailHistory(slot.x, slot.y, leaderRef, payload);
+
+    if (payload.mapId === 'map004' && window.currentMapConfig?.syncLocalPlayerFromGrid) {
+        window.currentMapConfig.syncLocalPlayerFromGrid(slot.x, slot.y, player.positionHistory);
+        if (window.player) {
+            window.player.positionHistory = player.positionHistory.slice();
+        }
+    }
 
     resetTrainState();
-    trainState.frontId = party.leader;
+    trainState.frontId = getFrontPlayerId(party) || party.leader;
     trainState.lastFrontGrid = [payload.gridX, payload.gridY];
 
     addChatMessage({ name: '系統' }, `已跟隨隊長進入 ${payload.mapId}`, false);
@@ -98,34 +124,44 @@ export function shouldShowPetLocal() {
 
 /** 寵物跟隨位：前方玩家身後一格 */
 function getBehindGrid(frontP) {
-    if (!frontP) return null;
-    if (frontP.positionHistory && frontP.positionHistory.length > 1) {
-        const [gx, gy] = frontP.positionHistory[1];
-        return { x: gx, y: gy };
-    }
-    const face = frontP.face || 1;
-    const view = frontP.currentView || frontP.view || 'front';
-    let x = frontP.gridX;
-    let y = frontP.gridY;
-    if (view === 'back') y += 1;
-    else if (view === 'front') y -= 1;
-    else x -= face;
-    return { x, y };
+    return getTrailSlot(frontP, 1);
 }
 
-function getFrontMoveSync(front) {
+const PARTY_MIN_CATCHUP_MS = 100;
+
+function getFrontTravelVector(front) {
+    return getWorldTravelVector(front);
+}
+
+function isBackwardStep(stepX, stepY, travel) {
+    return isBackwardWorldStep(stepX, stepY, travel);
+}
+
+function getFrontMoveSync(front, now) {
     if (!front?.isMoving) return null;
     const isLocal = front === player || front.id === myId;
+    let startTime;
+    let duration;
     if (isLocal) {
-        if (player.moveStartTime > 0) {
-            return { startTime: player.moveStartTime, duration: player._moveDuration || MOVE_DURATION };
-        }
-        return null;
+        if (player.moveStartTime <= 0) return null;
+        startTime = player.moveStartTime;
+        duration = player._moveDuration || MOVE_DURATION;
+    } else {
+        if (front.localMoveStartTime <= 0) return null;
+        startTime = front.localMoveStartTime;
+        duration = MOVE_DURATION;
     }
-    if (front.localMoveStartTime > 0) {
-        return { startTime: front.localMoveStartTime, duration: MOVE_DURATION };
+    const prog = Math.min((now - startTime) / duration, 1);
+    const frontRemaining = duration * (1 - prog);
+    return { startTime, duration, frontRemaining };
+}
+
+function computeCatchUpDuration(dist, sync) {
+    if (dist > 1) return PARTY_FOLLOW_DURATION;
+    if (sync && sync.frontRemaining > 0) {
+        return Math.max(PARTY_MIN_CATCHUP_MS, Math.min(PARTY_FOLLOW_DURATION, sync.frontRemaining));
     }
-    return null;
+    return MOVE_DURATION;
 }
 
 function moveTowardTarget(target, timestamp, front) {
@@ -144,13 +180,16 @@ function moveTowardTarget(target, timestamp, front) {
     }
     if (stepX === 0 && stepY === 0) return false;
 
-    const sync = getFrontMoveSync(front);
+    const travel = getFrontTravelVector(front);
+    if (isBackwardStep(stepX, stepY, travel)) return false;
+
+    const sync = getFrontMoveSync(front, timestamp);
     const dist = Math.abs(dx) + Math.abs(dy);
-    const catchUpDuration = dist > 1 ? PARTY_FOLLOW_DURATION : MOVE_DURATION;
+    const catchUpDuration = computeCatchUpDuration(dist, sync);
     return tryStepMove(stepX, stepY, timestamp, {
         fromParty: true,
         syncStartTime: sync ? sync.startTime : undefined,
-        syncDuration: sync ? sync.duration : catchUpDuration,
+        syncDuration: sync ? catchUpDuration : catchUpDuration,
     });
 }
 
@@ -379,36 +418,24 @@ export function leaveParty(opts = {}) {
 }
 
 function computeFollowTarget(front) {
-    if (front.isMoving) {
-        return { x: front.gridX, y: front.gridY };
-    }
-
-    const fg = front.gridX;
-    const fy = front.gridY;
-    const last = trainState.lastFrontGrid;
-
-    if (!last) {
-        trainState.lastFrontGrid = [fg, fy];
-        return getBehindGrid(front);
-    }
-
-    const [lastGx, lastGy] = last;
-    if (fg === lastGx && fy === lastGy) {
-        return getBehindGrid(front);
-    }
-
-    trainState.lastFrontGrid = [fg, fy];
-    return { x: lastGx, y: lastGy };
+    return getTrailSlot(front, 1);
 }
 
 function runPartyFollowSteps(timestamp, front) {
     let attempts = 0;
-    const maxAttempts = front.isMoving ? 1 : 8;
+    const lagSteps = Math.abs(player.gridX - front.gridX) + Math.abs(player.gridY - front.gridY);
+    const maxAttempts = front.isMoving ? 1 : Math.min(8, Math.max(1, lagSteps));
 
     while (!player.isMoving && attempts < maxAttempts) {
         const target = computeFollowTarget(front);
         if (!target) break;
-        if (player.gridX === target.x && player.gridY === target.y) break;
+
+        const atTarget = player.gridX === target.x && player.gridY === target.y;
+        if (atTarget) {
+            if (front.isMoving) break;
+            break;
+        }
+
         if (!moveTowardTarget(target, timestamp, front)) break;
         attempts++;
         if (front.isMoving) break;
@@ -439,6 +466,10 @@ export function updatePartyFollow(timestamp) {
             gridY: leader.gridY,
             face: leader.face,
             view: leader.currentView || leader.view,
+            trailHistory: leader.trailHistory || leader.positionHistory?.slice(0, 5),
+            lastMoveDx: leader.lastMoveDx,
+            lastMoveDy: leader.lastMoveDy,
+            map004Level: leader.map004Level,
         });
         return;
     }

@@ -1,6 +1,9 @@
 // server.js
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
+/** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
+const CLIENT_BUILD = 'ver_29_6_2026_16';
+
 const express = require('express');
 const https = require('https'); 
 const { Server } = require('socket.io');
@@ -124,9 +127,24 @@ async function loadEquippedWeaponStats(username) {
     return sumWeaponBonuses(rows[0]);
 }
 
+async function resolveEquippedWeaponClassFromDb(username, txDb = null) {
+    if (!username) return null;
+    const query = txDb?.all || dbAll;
+    const rows = await query(
+        'SELECT item_id FROM Player_Inventory WHERE username = ? AND slot_id = 22 LIMIT 1',
+        [username]
+    );
+    if (!rows?.length) return null;
+    const itemId = rows[0].item_id;
+    const db = loadItemDatabase();
+    const meta = db[String(itemId)] || db[itemId];
+    return meta?.weaponClass || null;
+}
+
 async function enrichPartyUnitsWeaponStats(partyUnits) {
     for (const unit of partyUnits) {
         unit.weaponBonus = await loadEquippedWeaponStats(unit.username);
+        unit.equippedWeaponClass = await resolveEquippedWeaponClassFromDb(unit.username);
     }
     return partyUnits;
 }
@@ -293,6 +311,12 @@ function resolveSkillMpCost(skillMeta, level, be) {
         }
         return 10 + (Math.max(1, level || 1) - 1) * 5;
     }
+    if (skillMeta.skillKind === 'v2_magic') {
+        if (be && typeof be.computeV2MagicMpCost === 'function') {
+            return be.computeV2MagicMpCost(level || 1);
+        }
+        return 10 + (Math.max(1, level || 1) - 1) * 10;
+    }
     if (be && typeof be.computeSkillMpCost === 'function') {
         return be.computeSkillMpCost(skillMeta.baseMp ?? skillMeta.base_mp_cost ?? 0, level || 1, skillMeta);
     }
@@ -309,9 +333,19 @@ function skillShopDetailLabel(meta) {
     if (!meta) return '';
     if (meta.skillKind === 'v2_power_slash') return 'MP 10 · 威力 140% · 命中-10%';
     if (meta.skillKind === 'v2_combo') return 'MP 10 · 威力 70%×2';
-    if (meta.skillKind === 'v2_magic') return `MP ${meta.baseMp ?? 10} · 元素魔法`;
+    if (meta.skillKind === 'v2_magic') {
+        const base = meta.baseMp ?? 10;
+        const step = meta.mpPerLevel ?? 10;
+        return `MP ${base}（每升Lv +${step}） · 元素魔法`;
+    }
+    if (meta.skillKind === 'v2_heal') {
+        const base = meta.baseMp ?? 15;
+        const step = meta.mpPerLevel ?? 15;
+        return `MP ${base}（每升Lv +${step}） · 回復魔法 · 全場目標`;
+    }
     if (meta.isHeal) return `MP ${meta.baseMp ?? 10} · 恢復魔法`;
     if (meta.skillKey === 'life_meditate') return 'MP 0 · 冥想回魔';
+    if (meta.skillKind === 'dark_ritual') return 'MP 10 · 原地遇敵（map004）';
     if (meta.skillKind === 'mp_mastery') {
         return `被動 · MP上限 +${meta.mpPerLevel || 0}/LV · 每場戰鬥練功`;
     }
@@ -609,6 +643,13 @@ async function countBagItemQty(all, username, itemId) {
     return total;
 }
 
+async function lockBagItemRows(all, username, itemId) {
+    await all(
+        'SELECT instance_id FROM Player_Inventory WHERE username = ? AND item_id = ? AND slot_id >= 0 AND slot_id <= 19 FOR UPDATE',
+        [username, itemId]
+    );
+}
+
 async function deductBagItemsQty(all, run, username, itemId, qty, itemLabel) {
     let remaining = qty;
     while (remaining > 0) {
@@ -711,7 +752,7 @@ async function grantShopItem(username, itemId, qty, tx) {
         );
         if (existing && remaining > 0) {
             const add = Math.min(remaining, (meta.maxStack || 99) - Number(existing.quantity));
-            await run('UPDATE Player_Inventory SET quantity = quantity + ? WHERE instance_id = ?', [add, existing.instance_id]);
+            await run('UPDATE Player_Inventory SET quantity = COALESCE(quantity, 0) + ? WHERE instance_id = ?', [add, existing.instance_id]);
             remaining -= add;
             grantedQty += add;
         }
@@ -777,7 +818,10 @@ async function grantStackableItems(username, grants, tx) {
         );
         if (existing && remaining > 0) {
             const add = Math.min(remaining, meta.maxStack - Number(existing.quantity));
-            await run('UPDATE Player_Inventory SET quantity = quantity + ? WHERE instance_id = ?', [add, existing.instance_id]);
+            await run(
+                'UPDATE Player_Inventory SET quantity = COALESCE(quantity, 0) + ? WHERE instance_id = ?',
+                [add, existing.instance_id]
+            );
             existing.quantity = Number(existing.quantity) + add;
             remaining -= add;
             grantedMap[itemId] = (grantedMap[itemId] || 0) + add;
@@ -908,9 +952,10 @@ const SKILL_SEED_DESCRIPTIONS = {
     ml_fire_bolt: '火屬性魔法',
     ml_ice_bolt: '冰屬性魔法',
     ml_thunder_bolt: '雷屬性魔法',
-    ml_recover: '回復友方 HP',
+    ml_recover: '回復任意目標 HP；150×技能Lv + 目標Lv×3；每次 +10 技能EXP、+自身Lv×2 人物EXP',
     life_appraise: '鑑定物品等級',
     life_meditate: '非戰鬥回復 MP',
+    life_dark_ritual: '原地遇敵（map004）',
     ml_v2_combo: 'V2 連擊：每段 70% 傷害，隨機多段',
     ml_v2_power_slash: 'V2 強力斬：高傷低命中',
     ml_v2_magic_earth: 'V2 地屬性固定傷害',
@@ -1044,7 +1089,26 @@ async function givePetToPlayer(ownerId, monsterId, creatorName, petName = null) 
 
 app.use(cors());
 app.use(express.json());
-app.use(express.static(path.resolve(__dirname, '..', 'pika-online')));
+
+const staticRoot = path.resolve(__dirname, '..', 'pika-online');
+
+app.get('/api/client-version', (_req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({ build: CLIENT_BUILD });
+});
+
+app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const ext = path.extname(req.path).toLowerCase();
+    if (ext === '.html' || ext === '.js' || ext === '.css') {
+        res.set('Cache-Control', 'no-cache, must-revalidate');
+    } else if (['.webp', '.png', '.jpg', '.jpeg', '.gif', '.mp3', '.ogg', '.wav', '.ico'].includes(ext)) {
+        res.set('Cache-Control', 'public, max-age=86400');
+    }
+    next();
+});
+
+app.use(express.static(staticRoot));
 
 // --- 🚀 API Endpoints ---
 app.post('/login', async (req, res) => { const { user, pass } = req.body; try { const rows = await dbAll('SELECT username, id as char_id FROM users WHERE username = ? AND password = ?', [user, pass]); if (rows.length > 0) { res.json({ success: true, userData: rows[0] }); } else { res.status(401).json({ success: false, message: "帳號或密碼錯誤" }); } } catch (err) { res.status(500).json({ success: false, message: "資料庫錯誤" }); } });
@@ -1118,7 +1182,8 @@ app.post('/update-battle-result', async (req, res) => {
                 skillExpReport = await applySkillUsesToDb(charId, skillUses, { all, run });
             }
             if (!fled) {
-                const masteryReport = await applyMasteryBattleExp(charId, equippedWeaponClass, { all, run });
+                const weaponClass = equippedWeaponClass || await resolveEquippedWeaponClassFromDb(username, { all, run });
+                const masteryReport = await applyMasteryBattleExp(charId, weaponClass, { all, run });
                 if (masteryReport.length) skillExpReport = skillExpReport.concat(masteryReport);
             }
 
@@ -1520,13 +1585,14 @@ app.post('/adventure-quest-turnin', async (req, res) => {
             }
             if (questDef.type === 'daily') {
                 const doneRows = await all(
-                    'SELECT id FROM Player_Daily_Quests WHERE char_id = ? AND quest_key = ? AND period_key = ?',
+                    'SELECT id FROM Player_Daily_Quests WHERE char_id = ? AND quest_key = ? AND period_key = ? FOR UPDATE',
                     [cid, questKey, periodKey]
                 );
                 if (doneRows.length > 0) {
                     return { success: false, message: '今日已完成此每日任務（朝早六點後重置）' };
                 }
             }
+            await lockBagItemRows(all, username, questDef.itemId);
             const ownedQty = await countBagItemQty(all, username, questDef.itemId);
             if (ownedQty < questDef.qty) {
                 return { success: false, message: `${questDef.itemName}不足（需要 ${questDef.qty} 個）` };
@@ -1689,14 +1755,15 @@ app.get('/shop-skills/:charId', async (req, res) => {
         const catalog = shopKeys.map(key => {
             const meta = skillDb.getSkillMeta(key) || {};
             const isTechnique = meta.skillKind === 'v2_combo' || meta.skillKind === 'v2_power_slash';
+            const isScaledMp = isTechnique || meta.skillKind === 'v2_magic';
             return {
                 skillKey: key,
                 name: meta.name || key,
                 category: meta.category || 'battle',
                 baseMp: meta.baseMp ?? 0,
-                mpLabel: isTechnique ? techniqueMpLabel(meta) : String(meta.baseMp ?? 0),
+                mpLabel: isScaledMp ? techniqueMpLabel(meta) : String(meta.baseMp ?? 0),
                 detailLabel: skillShopDetailLabel(meta),
-                price: skillDb.LEARN_PRICE,
+                price: skillDb.getSkillLearnPrice(key),
                 learned: learned.has(key),
             };
         });
@@ -1757,14 +1824,15 @@ app.post('/learn-skill', async (req, res) => {
                 [cid, skillKey]
             );
             if (existing.length > 0) return { success: false, message: '已學過此技能' };
-            if (gold < skillDb.LEARN_PRICE) return { success: false, message: `金幣不足，需要 ${skillDb.LEARN_PRICE}G` };
+            const learnPrice = skillDb.getSkillLearnPrice(skillKey);
+            if (gold < learnPrice) return { success: false, message: `金幣不足，需要 ${learnPrice}G` };
             let defRows = await all('SELECT skill_id FROM Skill_Definitions WHERE skill_key = ?', [skillKey]);
             if (defRows.length === 0) {
                 await upsertSkillDefinition(skillKey, run);
                 defRows = await all('SELECT skill_id FROM Skill_Definitions WHERE skill_key = ?', [skillKey]);
             }
             if (defRows.length === 0) return { success: false, message: `技能「${meta.name}」資料同步失敗` };
-            gold -= skillDb.LEARN_PRICE;
+            gold -= learnPrice;
             await run('UPDATE users SET gold = ? WHERE id = ?', [gold, cid]);
             let hotbarSlot = null;
             if (meta.category === 'battle') {
@@ -1781,7 +1849,7 @@ app.post('/learn-skill', async (req, res) => {
                 'INSERT INTO Player_Skills (char_id, skill_id, level, exp, hotbar_slot) VALUES (?, ?, 1, 0, ?)',
                 [cid, defRows[0].skill_id, hotbarSlot]
             );
-            return { success: true, gold, skillKey, name: meta.name, price: skillDb.LEARN_PRICE, hotbarSlot };
+            return { success: true, gold, skillKey, name: meta.name, price: learnPrice, hotbarSlot };
         });
         if (!result.success) return res.status(400).json(result);
         await broadcastPlayerUpdate(cid);
@@ -2602,8 +2670,14 @@ async function broadcastPlayerUpdate(charId) {
 async function broadcastOnlineCount() {
     const sockets = await io.fetchSockets();
     const count = sockets.length;
+    const roster = sockets.map(s => ({
+        id: s.id,
+        char_id: s.data?.char_id ?? null,
+        char_name: s.data?.char_name || s.data?.name || null,
+        name: s.data?.name || s.data?.char_name || null,
+    }));
     console.log(`[Socket.io] Broadcasting online count: ${count}`);
-    io.emit('online_count', { count: count });
+    io.emit('online_count', { count, roster });
 }
 
 // --- 隊伍系統 ---
@@ -2671,6 +2745,21 @@ function notifyPartyMembersMapSync(party, leaderData) {
         face: leaderData.face ?? 1,
         view: leaderData.currentView || leaderData.view || 'front',
     };
+    if (Array.isArray(leaderData.trailHistory) && leaderData.trailHistory.length > 0) {
+        const gx = Number(leaderData.gridX);
+        const gy = Number(leaderData.gridY);
+        const head = leaderData.trailHistory[0];
+        if (head && Number(head[0]) === gx && Number(head[1]) === gy) {
+            payload.trailHistory = leaderData.trailHistory.slice(0, 5).map((c) => [Number(c[0]), Number(c[1])]);
+        }
+    }
+    if (leaderData.lastMoveDx != null || leaderData.lastMoveDy != null) {
+        payload.lastMoveDx = Number(leaderData.lastMoveDx) || 0;
+        payload.lastMoveDy = Number(leaderData.lastMoveDy) || 0;
+    } else if (leaderData.isMoving && leaderData.targetGridX != null) {
+        payload.lastMoveDx = leaderData.targetGridX - leaderData.gridX;
+        payload.lastMoveDy = leaderData.targetGridY - leaderData.gridY;
+    }
     if (leaderData.currentMapId === 'map004') {
         payload.map004Level = leaderData.map004Level ?? 1;
     }
@@ -2687,23 +2776,101 @@ function isSocketInPvp(socketId) {
     return pvpActiveBattles.has(socketId);
 }
 
-function clearPvpFlags(session) {
-    for (const id of session.recipients || []) {
-        pvpActiveBattles.delete(id);
+function isSocketInPartyBattle(socketId) {
+    const partyId = playerPartyMap.get(socketId);
+    return partyId != null && partyActiveBattles.has(partyId);
+}
+
+function broadcastSocketBattleStatus(socketId, isBattling) {
+    const s = io.sockets.sockets.get(socketId);
+    if (!s?.data) return;
+    s.data.isBattling = !!isBattling;
+    io.emit('player_update', { player: s.data });
+}
+
+function syncSocketBattlingFlag(socket) {
+    if (!socket?.data) return;
+    if (isSocketInPvp(socket.id) || isSocketInPartyBattle(socket.id)) {
+        socket.data.isBattling = true;
     }
 }
 
-function buildPvpInitialUnits(challengerMeta, opponentMeta, be) {
-    const { BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId, SLOT_RED_START } = be;
+function clearPvpFlags(session) {
+    for (const id of session.recipients || []) {
+        pvpActiveBattles.delete(id);
+        broadcastSocketBattleStatus(id, false);
+    }
+}
+
+function getPartyRoster(socketId) {
+    const partyId = playerPartyMap.get(socketId);
+    if (!partyId) {
+        return { leaderId: socketId, memberIds: [], allIds: [socketId] };
+    }
+    const party = parties.get(partyId);
+    if (!party) {
+        return { leaderId: socketId, memberIds: [], allIds: [socketId] };
+    }
+    const memberIds = [...new Set(party.memberIds.filter(id => id !== party.leaderId))];
+    return {
+        leaderId: party.leaderId,
+        memberIds,
+        allIds: [party.leaderId, ...memberIds],
+    };
+}
+
+function validatePvpParticipant(socketId, leaderMapId) {
+    const s = io.sockets.sockets.get(socketId);
+    if (!s?.data) return '有隊員已離線';
+    if (s.data.isBattling) return '有隊員正在戰鬥中';
+    if (isSocketInTrade(socketId)) return '有隊員正在交易中';
+    if (isSocketInPvp(socketId)) return '有隊員已在切磋中';
+    const partyId = playerPartyMap.get(socketId);
+    if (partyId && partyActiveBattles.has(partyId)) return '有隊員正在組隊戰鬥中';
+    const mapId = s.data.currentMapId;
+    if (!leaderMapId || !mapId || mapId !== leaderMapId) return '全員需在同一張地圖才能切磋';
+    return null;
+}
+
+async function buildPvpPartyUnits(roster, side) {
+    const rosterSize = roster.allIds.length;
+    const leaderId = roster.leaderId;
+    const orderedIds = [leaderId, ...roster.memberIds.filter(id => id !== leaderId)];
+    const units = [];
+    for (const socketId of orderedIds) {
+        const s = io.sockets.sockets.get(socketId);
+        if (!s?.data) continue;
+        const isLeader = socketId === leaderId;
+        let unitId;
+        if (side === 'blue') {
+            unitId = isLeader ? 'player-main' : `player-${socketId}`;
+        } else if (rosterSize === 1 && isLeader) {
+            unitId = 'player-opponent';
+        } else {
+            unitId = `player-${socketId}`;
+        }
+        units.push(await buildPartyBattleUnitAsync(s, unitId));
+    }
+    return units;
+}
+
+function buildTeamPvpInitialUnits(blueMetas, redMetas, be) {
+    const {
+        BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId, SLOT_RED_START,
+        sumMasteryAtkFromSkills, sumMpMasteryFromSkills, sumHpMasteryFromSkills,
+    } = be;
     const engine = new BattleEngine();
     const units = [];
 
     function addHeroAndPet(meta, heroUnitId, petUnitId, side, heroSlot) {
-        const stats = engine.calcHeroStats(meta.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 }, {
-            atk: meta.masteryAtkBonus || 0,
-            mp: meta.masteryMpBonus || 0,
-            hp: meta.masteryHpBonus || 0,
-        });
+        const masteryInput = meta.skills?.length
+            ? meta.skills
+            : {
+                atk: meta.masteryAtkBonus ?? sumMasteryAtkFromSkills(meta.skills),
+                mp: meta.masteryMpBonus ?? sumMpMasteryFromSkills(meta.skills),
+                hp: meta.masteryHpBonus ?? sumHpMasteryFromSkills(meta.skills),
+            };
+        const stats = engine.calcHeroStats(meta.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 }, masteryInput);
         const effectiveMaxHp = Math.max(stats.hp, Number(meta.max_hp) || 0);
         const effectiveMaxMp = Math.max(stats.mp, Number(meta.max_mp) || 0);
         units.push({
@@ -2749,14 +2916,62 @@ function buildPvpInitialUnits(challengerMeta, opponentMeta, be) {
         }
     }
 
-    addHeroAndPet(challengerMeta, 'player-main', 'pet-main', 'blue', PARTY_HERO_SLOTS[0] ?? 4);
-    addHeroAndPet(opponentMeta, 'player-opponent', 'pet-opponent', 'red', SLOT_RED_START);
+    blueMetas.forEach((meta, index) => {
+        const heroSlot = PARTY_HERO_SLOTS[index] ?? 4;
+        const petUnitId = meta.unitId === 'player-main' ? 'pet-main' : `pet-${meta.socketId}`;
+        addHeroAndPet(meta, meta.unitId, petUnitId, 'blue', heroSlot);
+    });
+
+    const redSize = redMetas.length;
+    redMetas.forEach((meta, index) => {
+        const heroSlot = redSize === 1
+            ? SLOT_RED_START
+            : SLOT_RED_START + ((PARTY_HERO_SLOTS[index] ?? 4) - 1);
+        const petUnitId = redSize === 1 ? 'pet-opponent' : `pet-${meta.socketId}`;
+        addHeroAndPet(meta, meta.unitId, petUnitId, 'red', heroSlot);
+    });
+
     return units;
+}
+
+function notifyTeamPvpPlayerFled(session, socketId) {
+    io.to(socketId).emit('party_battle_end', {
+        payload: {
+            battleId: session.battleId,
+            win: false,
+            fled: true,
+            finalUnits: session.unitState,
+            settlements: [{ socketId, heroExp: 0, petExp: 0, lootItems: [], pvp: true }],
+            pvp: true,
+        },
+    });
+}
+
+function handleTeamPvpPlayerExit(session, socketId) {
+    const meta = (session.partyUnits || []).find(u => u.socketId === socketId);
+    if (meta) markPartyUnitFled(session, meta);
+    session.partyUnits = (session.partyUnits || []).filter(u => u.socketId !== socketId);
+    session.recipients = (session.recipients || []).filter(id => id !== socketId);
+    pvpActiveBattles.delete(socketId);
+    broadcastSocketBattleStatus(socketId, false);
+    notifyTeamPvpPlayerFled(session, socketId);
+}
+
+function checkTeamPvpBattleEnd(session) {
+    const blueHeroesAlive = session.unitState.some(u => u.side === 'blue' && u.isHero && u.alive);
+    const redHeroesAlive = session.unitState.some(u => u.side === 'red' && u.isHero && u.alive);
+    return { ended: !blueHeroesAlive || !redHeroesAlive, blueWins: blueHeroesAlive && !redHeroesAlive };
 }
 
 async function endPvpBattleOnDisconnect(socketId) {
     for (const [battleId, session] of partyBattleSessions.entries()) {
         if (!session.isPvp || !session.recipients.includes(socketId)) continue;
+        if (session.isTeamPvp) {
+            handleTeamPvpPlayerExit(session, socketId);
+            const { ended, blueWins } = checkTeamPvpBattleEnd(session);
+            if (ended) await endPartyBattleSession(battleId, blueWins, false);
+            return;
+        }
         session.fleeLoserSocketId = socketId;
         await endPartyBattleSession(battleId, false, true);
         return;
@@ -2895,6 +3110,45 @@ async function buildEnemyUnits(tierInfo) {
     return enemies;
 }
 
+async function startPartyEncounterBattle(leaderSocket, party, tierInfo) {
+    const partyId = playerPartyMap.get(leaderSocket.id);
+    if (!partyId) throw new Error('你不在隊伍中');
+    if (partyActiveBattles.has(partyId)) throw new Error('已有進行中的戰鬥');
+    if (!tierInfo) throw new Error('遭遇資料不完整');
+
+    const uniqueMemberIds = [...new Set(party.memberIds.filter(id => id !== party.leaderId))];
+    const recipients = [party.leaderId, ...uniqueMemberIds];
+    const partyUnits = [await buildPartyBattleUnitAsync(leaderSocket, 'player-main')];
+
+    for (const memberId of uniqueMemberIds) {
+        const memberSocket = io.sockets.sockets.get(memberId);
+        if (memberSocket?.data) {
+            partyUnits.push(await buildPartyBattleUnitAsync(memberSocket, `player-${memberId}`));
+        }
+    }
+
+    await enrichPartyUnitsMasteryAtk(partyUnits);
+    await enrichPartyUnitsWeaponStats(partyUnits);
+
+    const battleId = `party-${partyId}-${Date.now()}`;
+    const enemies = await buildEnemyUnits(tierInfo);
+    const be = await loadBattleEngine();
+    const units = buildInitialUnits(partyUnits, enemies, be);
+    const payload = {
+        battleId, partyBattle: true, partyLeaderId: party.leaderId,
+        partyMembers: partyUnits, enemies, units, tierInfo,
+    };
+
+    recipients.forEach(id => { io.to(id).emit('party_encounter_start', { payload }); });
+    const timeoutId = setTimeout(() => finalizeBattleSession(battleId), 25000);
+    partyBattleSessions.set(battleId, {
+        battleId, partyId, recipients, partyUnits, tierInfo,
+        enemies, unitState: units, kills: [], commands: {}, skillUses: {}, round: 1, timeoutId, finalizing: false,
+    });
+    partyActiveBattles.set(partyId, battleId);
+    return battleId;
+}
+
 function buildInitialUnits(partyUnits, enemies, be) {
     const { BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId, sumMasteryAtkFromSkills, sumMpMasteryFromSkills, sumHpMasteryFromSkills } = be;
     const engine = new BattleEngine();
@@ -3025,9 +3279,12 @@ function markPartyUnitFled(session, meta) {
     let petId;
     if (meta.unitId === 'player-main') petId = 'pet-main';
     else if (meta.unitId === 'player-opponent') petId = 'pet-opponent';
-    else petId = `pet-${meta.socketId}`;
-    const pet = getSessionUnit(session, petId);
-    if (pet) pet.alive = false;
+    else if (meta.socketId) petId = `pet-${meta.socketId}`;
+    else petId = null;
+    if (petId) {
+        const pet = getSessionUnit(session, petId);
+        if (pet) pet.alive = false;
+    }
 }
 
 function resolveAttackTarget(attacker, targetId, session, be) {
@@ -3093,13 +3350,22 @@ async function simulateRound(battleId) {
 
     session.unitState.filter(u => u.isPet && u.alive).forEach(petUnit => {
         const enemies = session.unitState.filter(u => u.side !== petUnit.side);
-        const ai = be.buildPetAiCommand(petUnit, enemies, session.unitState, rng);
+        const ai = be.buildPetAiCommand(petUnit, enemies, session.unitState, rng, (key) => skillDb.getSkillMeta(key));
         if (ai.type === 'skip') return;
+        if (ai.type === 'skill' && ai.mpPrepaid && ai.mpCost) {
+            const curMp = petUnit.mp ?? petUnit.maxMp ?? 0;
+            petUnit.mp = Math.max(0, curMp - ai.mpCost);
+        }
         actions.push({
             attackerId: petUnit.unitId,
             attackerName: petUnit.name,
             type: ai.type,
             targetId: ai.targetId || null,
+            skillKey: ai.skillKey || null,
+            level: ai.level || null,
+            effectId: ai.effectId || null,
+            mpCost: ai.mpCost,
+            mpPrepaid: ai.mpPrepaid,
             agi: petUnit.agi,
         });
     });
@@ -3160,7 +3426,10 @@ async function simulateRound(battleId) {
             });
             if (fleeSuccess) {
                 markPartyUnitFled(session, meta);
-                if (session.isPvp) {
+                if (session.isPvp && session.isTeamPvp) {
+                    handleTeamPvpPlayerExit(session, meta.socketId);
+                    fledNotifyIds.push(meta.socketId);
+                } else if (session.isPvp) {
                     session.fled = true;
                     session.fleeLoserSocketId = meta.socketId;
                 } else if (isLeader) {
@@ -3189,27 +3458,29 @@ async function simulateRound(battleId) {
 
         if (act.type === 'skill' && act.skillKey) {
             const partyMeta = partyUnits.find(u => u.unitId === act.attackerId);
-            const skillEntry = getSkillMetaFromCache(act.skillKey, partyMeta?.skills);
+            const isPetAttacker = attacker.isPet || String(act.attackerId || '').startsWith('pet-');
+            const skillEntry = isPetAttacker ? null : getSkillMetaFromCache(act.skillKey, partyMeta?.skills);
             const skillMeta = skillDb.getSkillMeta(act.skillKey);
             if (!skillMeta) continue;
-            const level = skillEntry?.level || 1;
-            const mpCost = be.computeSkillMpCost(skillMeta.baseMp, level, skillMeta);
+            const level = isPetAttacker ? (act.level || 1) : (skillEntry?.level || act.level || 1);
+            const mpCost = act.mpCost ?? be.computeSkillMpCost(skillMeta.baseMp, level, skillMeta);
             const curMp = attacker.mp ?? attacker.maxMp ?? 0;
-            if (curMp < mpCost) continue;
-            attacker.mp = Math.max(0, curMp - mpCost);
+            if (!act.mpPrepaid) {
+                if (curMp < mpCost) continue;
+                attacker.mp = Math.max(0, curMp - mpCost);
+            }
 
             if (!session.skillUses) session.skillUses = {};
             const charId = partyMeta?.char_id;
-            if (charId) {
+            if (charId && !isPetAttacker) {
                 if (!session.skillUses[charId]) session.skillUses[charId] = {};
                 session.skillUses[charId][act.skillKey] = (session.skillUses[charId][act.skillKey] || 0) + 1;
             }
 
             if (skillMeta.isHeal) {
                 let target = act.targetId ? getSessionUnit(session, act.targetId) : null;
-                const allySide = attacker.side;
-                if (!target || !target.alive || target.side !== allySide) target = attacker;
-                const healAmount = be.computeSkillHeal(level);
+                if (!target || !target.alive) target = attacker;
+                const healAmount = be.computeRecoverHeal(level, target.level ?? 1);
                 target.hp = Math.min(target.maxHp, target.hp + healAmount);
                 timeline.push({
                     attackerId: act.attackerId,
@@ -3231,10 +3502,13 @@ async function simulateRound(battleId) {
 
             if (skillMeta.skillKind === 'v2_combo') {
                 const hitCount = be.computeV2ComboHitCount(level);
+                let comboTarget = act.targetId ? getSessionUnit(session, act.targetId) : null;
+                if (!comboTarget?.alive) comboTarget = pickRandomEnemy(attacker, session, rng);
+                if (comboTarget) {
+                    comboTarget = resolveAttackTarget(attacker, comboTarget.unitId, session, be);
+                }
                 for (let i = 0; i < hitCount; i++) {
-                    let target = pickRandomEnemy(attacker, session, rng);
-                    if (!target) break;
-                    target = resolveAttackTarget(attacker, target.unitId, session, be);
+                    const target = comboTarget;
                     if (!target) break;
                     const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
                         rollHit: () => be.rollPhysicalHit(attacker, target, rng),
@@ -3453,8 +3727,12 @@ async function settlePartyBattleExp(session, win) {
         const heroKills = killCounts[meta.unitId] || 0;
         const petUnitId = meta.unitId === 'player-main' ? 'pet-main' : `pet-${meta.socketId}`;
         const petKills = killCounts[petUnitId] || 0;
-        const heroExp = win ? be.sumKillExpForSessionKills(session, meta.unitId) : 0;
+        const killExp = win ? be.sumKillExpForSessionKills(session, meta.unitId) : 0;
         const petExp = win ? be.sumKillExpForSessionKills(session, petUnitId) : 0;
+        const recoverUses = charId && session.skillUses?.[charId]?.ml_recover
+            ? Math.max(0, session.skillUses[charId].ml_recover) : 0;
+        let heroExp = killExp;
+        let healCharExp = 0;
 
         let heroLeveledUp = false;
         let petLeveledUp = false;
@@ -3472,6 +3750,9 @@ async function settlePartyBattleExp(session, win) {
                         let level = r[0].level;
                         let exp = r[0].exp;
                         let bpPoints = r[0].bp_points;
+
+                        healCharExp = be.computeRecoverCharExp(level, recoverUses);
+                        heroExp = killExp + healCharExp;
 
                         if (heroExp > 0) {
                             const applied = be.applyExpLevelUp(level, exp, heroExp);
@@ -3507,7 +3788,9 @@ async function settlePartyBattleExp(session, win) {
                     }
 
                     if (charId) {
-                        const masteryReport = await applyMasteryBattleExp(charId, meta.equippedWeaponClass, { all, run });
+                        const weaponClass = meta.equippedWeaponClass
+                            || await resolveEquippedWeaponClassFromDb(username, { all, run });
+                        const masteryReport = await applyMasteryBattleExp(charId, weaponClass, { all, run });
                         if (masteryReport.length) skillExpReport = skillExpReport.concat(masteryReport);
                     }
 
@@ -3544,6 +3827,8 @@ async function settlePartyBattleExp(session, win) {
             socketId: meta.socketId,
             heroKills,
             heroExp,
+            healCharExp,
+            recoverUses,
             petKills,
             petExp,
             petId,
@@ -3584,10 +3869,12 @@ async function endPartyBattleSession(battleId, win, fled = false) {
     session.recipients.forEach(id => {
         let personalWin = fled ? false : win;
         if (session.isPvp) {
+            const challengerSide = session.challengerSideIds || [session.challengerSocketId];
+            const onChallengerSide = challengerSide.includes(id);
             if (session.fled && session.fleeLoserSocketId) {
                 personalWin = id !== session.fleeLoserSocketId;
             } else if (!fled) {
-                personalWin = id === session.challengerSocketId ? win : !win;
+                personalWin = onChallengerSide ? win : !win;
             }
         }
         io.to(id).emit('party_battle_end', {
@@ -4273,12 +4560,15 @@ io.on('connection', socket => {
                 socket.data = { ...socket.data, ...data.state, id: clientId };
             }
 
-            if (data.state.isBattling !== undefined) {
+            if (isSocketInPvp(socket.id) || isSocketInPartyBattle(socket.id)) {
+                socket.data.isBattling = true;
+            } else if (data.state.isBattling !== undefined) {
                 socket.data.isBattling = !!data.state.isBattling;
             }
 
             maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level);
             io.emit('player_update', { player: socket.data });
+            broadcastOnlineCount();
         } catch(e) { console.error("Error in player_state handler:", e) }
     });
 
@@ -4291,6 +4581,7 @@ io.on('connection', socket => {
         const prevMapId = socket.data.currentMapId;
         const prevMap004Level = socket.data.map004Level;
         socket.data = { ...socket.data, ...data.state, id: clientId };
+        syncSocketBattlingFlag(socket);
         maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level);
         socket.broadcast.emit('player_update', { player: socket.data });
     });
@@ -4353,38 +4644,79 @@ io.on('connection', socket => {
         const party = parties.get(partyId);
         if (!party || party.leaderId !== socket.id) return socket.emit('party_error', { message: '只有隊長能發起遭遇' });
         if (!data || !data.tierInfo) return socket.emit('party_error', { message: '遭遇資料不完整' });
-        if (partyActiveBattles.has(partyId)) return socket.emit('party_error', { message: '已有進行中的戰鬥' });
+        try {
+            await startPartyEncounterBattle(socket, party, data.tierInfo);
+        } catch (err) {
+            socket.emit('party_error', { message: err.message || '遭遇失敗' });
+        }
+    });
 
-        const uniqueMemberIds = [...new Set(party.memberIds.filter(id => id !== party.leaderId))];
-        const recipients = [party.leaderId, ...uniqueMemberIds];
-        const partyUnits = [await buildPartyBattleUnitAsync(socket, 'player-main')];
+    socket.on('life_dark_ritual', async (data) => {
+        const partyId = playerPartyMap.get(socket.id);
+        const party = partyId ? parties.get(partyId) : null;
+        if (party && party.leaderId !== socket.id) {
+            return socket.emit('party_error', { message: '隊伍中非隊長無法使用黑暗儀式' });
+        }
+        const mapId = socket.data?.currentMapId;
+        if (mapId === 'map003') return socket.emit('party_error', { message: '此地圖無法使用黑暗儀式' });
+        if (mapId !== 'map004') return socket.emit('party_error', { message: '僅能在隱藏迷宮使用黑暗儀式' });
+        if (socket.data?.isBattling) return socket.emit('party_error', { message: '戰鬥中無法使用' });
+        if (partyId && partyActiveBattles.has(partyId)) {
+            return socket.emit('party_error', { message: '已有進行中的戰鬥' });
+        }
+        if (!data || !data.tierInfo) return socket.emit('party_error', { message: '遭遇資料不完整' });
 
-        for (const memberId of uniqueMemberIds) {
-            const memberSocket = io.sockets.sockets.get(memberId);
-            if (memberSocket?.data) {
-                partyUnits.push(await buildPartyBattleUnitAsync(memberSocket, `player-${memberId}`));
-            }
+        const tierInfo = data.tierInfo;
+        const floor = socket.data?.map004Level ?? 1;
+        if (tierInfo.level != null && Number(tierInfo.level) !== Number(floor)) {
+            return socket.emit('party_error', { message: '遇敵資料與目前層數不符' });
         }
 
-        await enrichPartyUnitsMasteryAtk(partyUnits);
-        await enrichPartyUnitsWeaponStats(partyUnits);
+        const charId = socket.data?.char_id;
+        if (!charId) return socket.emit('party_error', { message: '角色資料不完整' });
 
-        const battleId = `party-${partyId}-${Date.now()}`;
-        const enemies = await buildEnemyUnits(data.tierInfo);
-        const be = await loadBattleEngine();
-        const units = buildInitialUnits(partyUnits, enemies, be);
-        const payload = {
-            battleId, partyBattle: true, partyLeaderId: party.leaderId,
-            partyMembers: partyUnits, enemies, units, tierInfo: data.tierInfo,
-        };
+        try {
+            const be = await loadBattleEngine();
+            const skillDb = await loadSkillDB();
+            const meta = skillDb.getSkillMeta('life_dark_ritual');
+            if (!meta) return socket.emit('party_error', { message: '技能資料錯誤' });
 
-        recipients.forEach(id => { io.to(id).emit('party_encounter_start', { payload }); });
-        const timeoutId = setTimeout(() => finalizeBattleSession(battleId), 25000);
-        partyBattleSessions.set(battleId, {
-            battleId, partyId, recipients, partyUnits, tierInfo: data.tierInfo,
-            enemies, unitState: units, kills: [], commands: {}, skillUses: {}, round: 1, timeoutId, finalizing: false,
-        });
-        partyActiveBattles.set(partyId, battleId);
+            const mpResult = await withTransaction(async ({ all, run }) => {
+                const rows = await all(
+                    `SELECT ps.level, ps.exp, ps.skill_id, sd.max_level, u.mp, u.max_mp
+                     FROM Player_Skills ps
+                     JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                     JOIN users u ON u.id = ps.char_id
+                     WHERE ps.char_id = ? AND sd.skill_key = ?`,
+                    [charId, 'life_dark_ritual']
+                );
+                if (rows.length === 0) return { success: false, message: '尚未學習黑暗儀式' };
+                const row = rows[0];
+                const mpCost = be.computeSkillMpCost(meta.baseMp, row.level, meta);
+                let mp = Math.max(0, Number(row.mp ?? row.max_mp));
+                if (mp < mpCost) return { success: false, message: `MP 不足，需要 ${mpCost}` };
+                mp -= mpCost;
+                const applied = be.applySkillExpGain(row.level, row.exp, skillDb.SKILL_EXP_PER_USE, row.max_level || skillDb.SKILL_MAX_LEVEL);
+                await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
+                    [applied.level, applied.exp, charId, row.skill_id]);
+                await run('UPDATE users SET mp = ? WHERE id = ?', [mp, charId]);
+                return { success: true, mp };
+            });
+
+            if (!mpResult.success) return socket.emit('party_error', { message: mpResult.message });
+
+            if (party && party.leaderId === socket.id) {
+                await startPartyEncounterBattle(socket, party, tierInfo);
+                await broadcastPlayerUpdate(charId);
+                socket.emit('life_dark_ritual_ok', { mp: mpResult.mp });
+            } else {
+                await broadcastPlayerUpdate(charId);
+                socket.emit('life_dark_ritual_ok', { mp: mpResult.mp, tierInfo, solo: true });
+            }
+        } catch (err) {
+            console.error('[life_dark_ritual]', err);
+            socket.emit('party_error', { message: err.message || '黑暗儀式失敗' });
+        }
     });
 
     socket.on('battle_command', (data) => {
@@ -4421,38 +4753,47 @@ io.on('connection', socket => {
                 return socket.emit('pvp_error', { message: '組隊戰鬥中無法切磋' });
             }
 
-            const targetSocket = io.sockets.sockets.get(targetId);
-            if (!targetSocket) {
-                return socket.emit('pvp_error', { message: '對方已離線' });
-            }
-            if (targetSocket.data?.isBattling) {
-                return socket.emit('pvp_error', { message: '對方正在戰鬥中' });
-            }
-            if (isSocketInTrade(targetId)) {
-                return socket.emit('pvp_error', { message: '對方正在交易中' });
-            }
-            if (isSocketInPvp(targetId)) {
-                return socket.emit('pvp_error', { message: '對方已在切磋中' });
-            }
-            if (partyActiveBattles.has(playerPartyMap.get(targetId))) {
-                return socket.emit('pvp_error', { message: '對方正在組隊戰鬥中' });
+            const challengerPartyId = playerPartyMap.get(socket.id);
+            if (challengerPartyId) {
+                const party = parties.get(challengerPartyId);
+                if (party && party.leaderId !== socket.id) {
+                    return socket.emit('pvp_error', { message: '只有隊長可以發起切磋' });
+                }
             }
 
-            const myMap = socket.data?.currentMapId;
-            const targetMap = targetSocket.data?.currentMapId;
-            if (!myMap || !targetMap || myMap !== targetMap) {
-                return socket.emit('pvp_error', { message: '需在同一張地圖才能切磋' });
+            const challengerRoster = getPartyRoster(socket.id);
+            const opponentRoster = getPartyRoster(targetId);
+
+            const overlap = challengerRoster.allIds.filter(id => opponentRoster.allIds.includes(id));
+            if (overlap.length > 0) {
+                return socket.emit('pvp_error', { message: '無法與隊友切磋' });
             }
 
-            const challengerUnit = await buildPartyBattleUnitAsync(socket, 'player-main');
-            const opponentUnit = await buildPartyBattleUnitAsync(targetSocket, 'player-opponent');
-            await enrichPartyUnitsMasteryAtk([challengerUnit, opponentUnit]);
-            await enrichPartyUnitsWeaponStats([challengerUnit, opponentUnit]);
+            const leaderMap = socket.data?.currentMapId;
+            const allParticipantIds = [...new Set([...challengerRoster.allIds, ...opponentRoster.allIds])];
+            for (const pid of allParticipantIds) {
+                const err = validatePvpParticipant(pid, leaderMap);
+                if (err) return socket.emit('pvp_error', { message: err });
+            }
+
+            const blueUnits = await buildPvpPartyUnits(challengerRoster, 'blue');
+            const redUnits = await buildPvpPartyUnits(opponentRoster, 'red');
+            if (blueUnits.length === 0 || redUnits.length === 0) {
+                return socket.emit('pvp_error', { message: '雙方至少需有一名玩家在線' });
+            }
+
+            await enrichPartyUnitsMasteryAtk([...blueUnits, ...redUnits]);
+            await enrichPartyUnitsWeaponStats([...blueUnits, ...redUnits]);
+
             const battleId = `pvp-${socket.id}-${targetId}-${Date.now()}`;
             const be = await loadBattleEngine();
-            const units = buildPvpInitialUnits(challengerUnit, opponentUnit, be);
-            const partyUnits = [challengerUnit, opponentUnit];
-            const recipients = [socket.id, targetId];
+            const units = buildTeamPvpInitialUnits(blueUnits, redUnits, be);
+            const partyUnits = [...blueUnits, ...redUnits];
+            const challengerSideIds = blueUnits.map(u => u.socketId);
+            const opponentSideIds = redUnits.map(u => u.socketId);
+            const recipients = [...challengerSideIds, ...opponentSideIds];
+            const isTeamPvp = challengerRoster.allIds.length > 1 || opponentRoster.allIds.length > 1;
+
             const payload = {
                 battleId,
                 pvpBattle: true,
@@ -4467,8 +4808,11 @@ io.on('connection', socket => {
             partyBattleSessions.set(battleId, {
                 battleId,
                 isPvp: true,
+                isTeamPvp,
                 challengerSocketId: socket.id,
                 opponentSocketId: targetId,
+                challengerSideIds,
+                opponentSideIds,
                 recipients,
                 partyUnits,
                 unitState: units,
@@ -4479,12 +4823,19 @@ io.on('connection', socket => {
                 timeoutId,
                 finalizing: false,
             });
-            pvpActiveBattles.set(socket.id, battleId);
-            pvpActiveBattles.set(targetId, battleId);
+            recipients.forEach(id => { pvpActiveBattles.set(id, battleId); });
 
             const challengerName = socket.data?.name || socket.data?.char_name || '玩家';
-            io.to(targetId).emit('pvp_notify', { fromName: challengerName, fromId: socket.id });
+            const notifyName = challengerRoster.allIds.length > 1 ? `${challengerName} 的隊伍` : challengerName;
+            opponentSideIds.forEach(id => {
+                io.to(id).emit('pvp_notify', {
+                    fromName: notifyName,
+                    fromId: socket.id,
+                    teamPvp: isTeamPvp,
+                });
+            });
             recipients.forEach(id => { io.to(id).emit('pvp_battle_start', { payload }); });
+            recipients.forEach(id => { broadcastSocketBattleStatus(id, true); });
         } catch (e) {
             console.error('[pvp_start]', e);
             socket.emit('pvp_error', { message: '切磋建立失敗' });

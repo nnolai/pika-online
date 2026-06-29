@@ -369,7 +369,7 @@
             localStorage.setItem('game_user_data', JSON.stringify(current_character_data));
             const battleCache = { bp: current_character_data.bp, skin: current_character_data.skin_id || 0 };
             sessionStorage.setItem('player_battle_data', JSON.stringify(battleCache));
-            window.location.href = 'game_play.html'; 
+            window.location.href = `game_play.html?_t=${Date.now()}`;
         }
     }
 </script>

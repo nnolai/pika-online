@@ -30,3 +30,32 @@ body {
 #chat-btn { padding: 5px 15px; background: #8b5a2b; border: none; color: white; font-weight: bold; border-radius: 0 5px 5px 0; cursor: pointer; }
 #joyBox { width: 80px; height: 80px; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; position: absolute; left: 50%; bottom: 15px; transform: translateX(-50%); display: block; z-index: 100; pointer-events: none; }
 #joyStick { width: 30px; height: 30px; background: rgba(255,255,255,0.5); border-radius: 50%; position: absolute; left: 25px; top: 25px; }
+.shortcut-fab {
+    position: absolute;
+    bottom: 15px;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-radius: 50%;
+    background: rgba(30, 20, 10, 0.65);
+    color: #fff;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    z-index: 120;
+    pointer-events: auto;
+    touch-action: manipulation;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    transition: transform 0.1s ease, opacity 0.1s ease, background 0.15s ease;
+}
+#shortcut-book-btn { left: 12px; }
+#shortcut-action-btn { right: 12px; }
+.shortcut-fab:active {
+    transform: scale(0.88);
+    opacity: 0.85;
+    background: rgba(139, 90, 43, 0.85);
+}

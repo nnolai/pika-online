@@ -116,6 +116,23 @@ class AttackEffects {
         for (let i = 0; i < 20; i++) this.particles.push(this._createSpark(x, y));
     }
 
+    handleHeal(x, y, amount) {
+        this.damageTexts.push({
+            x, y: y - 50,
+            amount,
+            life: 1.0,
+            vy: -5,
+            type: 'healText',
+        });
+        for (let i = 0; i < 8; i++) {
+            const p = this._createSpark(x, y);
+            p.color = Math.random() > 0.5 ? '#88ffaa' : '#ccffdd';
+            p.vx *= 0.5;
+            p.vy *= 0.5;
+            this.particles.push(p);
+        }
+    }
+
     /** 技能爆點：只跳傷害數字，唔加斬擊／火花 */
     handleDamageNumber(x, y, amount) {
         this.screenShake = 4;
@@ -377,6 +394,11 @@ class AttackEffects {
                 ctx.font = `bold ${d.fontSize || 36}px Arial`;
                 ctx.textAlign = "center";
                 ctx.fillText(d.text, d.x, d.y);
+            } else if (d.type === 'healText') {
+                ctx.fillStyle = `rgba(68, 255, 136, ${d.life})`;
+                ctx.font = "bold 40px Arial";
+                ctx.textAlign = "center";
+                ctx.fillText("+" + d.amount, d.x, d.y);
             } else {
                 ctx.fillStyle = `rgba(255, 50, 50, ${d.life})`;
                 ctx.font = "bold 40px Arial";

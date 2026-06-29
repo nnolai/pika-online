@@ -16,7 +16,9 @@ import {
     computeV2ComboHitDamageWithCrit,
     computeV2PowerSlashDamageWithCrit,
     computeSkillDamage,
-    computeSkillHeal,
+    computeRecoverHeal,
+    computeRecoverCharExp,
+    computeRecoverFxScale,
     computeSkillMpCost,
     computeV2ComboHitCount,
     computeV2MagicDamage,
@@ -44,6 +46,16 @@ const V2_TECH_CHARGE_MS = 500;
 const V2_MAGIC_CHARGE_MS = 1000;
 
 const delay = ms => new Promise(r => setTimeout(r, ms));
+
+function skillBypassesFrontBlock(meta) {
+    if (!meta) return false;
+    return meta.skillKind === 'v2_magic' || meta.skillKind === 'v2_heal' || meta.healAnyTarget
+        || (meta.isMagic && !meta.isHeal);
+}
+
+function isHealAnyTargetSkill(meta) {
+    return !!(meta?.healAnyTarget || meta?.skillKind === 'v2_heal');
+}
 
 const ELEMENT_BEATS = { earth: 'water', water: 'fire', fire: 'wind', wind: 'earth' };
 
@@ -97,8 +109,10 @@ function getBattleUsername() {
 
 function resolveEquippedWeaponClass() {
     const eq = window.playerEquipment?.weapon;
-    if (!eq?.id) return null;
-    const db = window.ITEM_DATABASE?.[String(eq.id)];
+    if (!eq) return null;
+    const itemId = eq.id ?? eq.item_id;
+    if (!itemId) return null;
+    const db = window.ITEM_DATABASE?.[String(itemId)];
     return db?.weaponClass || null;
 }
 
@@ -1200,12 +1214,15 @@ export class GameController {
         const meta = getSkillMeta(skill.skillKey) || skill.meta || {};
         this.gameState.phase = 'select_skill_target';
         const mySide = curUnit?.side || 'blue';
-        this.gameState.skillTargetSide = meta.isHeal ? mySide : this.getEnemySideForUnit(curUnit);
+        const healAny = isHealAnyTargetSkill(meta);
+        this.gameState.skillTargetSide = healAny
+            ? null
+            : (meta.isHeal ? mySide : this.getEnemySideForUnit(curUnit));
         this.gridWrapper.style.display = 'none';
         this.menuZone.style.pointerEvents = 'none';
         this.cancelButton.style.setProperty('display', 'flex', 'important');
         this.renderer.setControlsLocked(true);
-        const playTransition = meta.isHeal
+        const playTransition = (healAny || meta.isHeal)
             ? this.playAllyTargetTransition.bind(this, curUnit)
             : this.playEnemyTargetTransition.bind(this, curUnit);
         if (playTransition) {
@@ -1229,7 +1246,13 @@ export class GameController {
         const curUnit = this.getCurrentDecisionUnit();
         if (!curUnit) return;
         const meta = getSkillMeta(this.pendingSkill.skillKey) || {};
-        if (meta.isHeal) {
+        const healAny = isHealAnyTargetSkill(meta);
+        if (healAny) {
+            if (!clickedTarget.alive) {
+                alert('請選擇存活目標');
+                return;
+            }
+        } else if (meta.isHeal) {
             if (clickedTarget.side !== curUnit.side || !clickedTarget.alive) {
                 alert('請選擇友方目標');
                 return;
@@ -1238,8 +1261,7 @@ export class GameController {
             alert('請選擇敵方目標');
             return;
         }
-        const magicBypassBlock = meta.skillKind === 'v2_magic' || (meta.isMagic && !meta.isHeal);
-        if (!magicBypassBlock && this.isTargetBlocked(clickedTarget, curUnit)) {
+        if (!skillBypassesFrontBlock(meta) && this.isTargetBlocked(clickedTarget, curUnit)) {
             alert(`🛡️ 前排保護：[${clickedTarget.name}] 正受到前方隊友掩護！`);
             return;
         }
@@ -1563,6 +1585,7 @@ export class GameController {
         if (mine) {
             const parts = [];
             if (mine.heroExp > 0) parts.push(`角色 +${mine.heroExp} EXP`);
+            if (mine.healCharExp > 0) parts.push(`單體治療 +${mine.healCharExp} 人物 EXP（${mine.recoverUses || 0} 次）`);
             if (mine.petExp > 0) parts.push(`寵物 +${mine.petExp} EXP`);
             if (parts.length) console.log(`[組隊戰鬥結算] ${parts.join('，')}`);
         }
@@ -1614,6 +1637,9 @@ export class GameController {
                 heroName,
                 petName,
                 heroExp: mine?.heroExp || 0,
+                killExp: Math.max(0, (mine?.heroExp || 0) - (mine?.healCharExp || 0)),
+                healCharExp: mine?.healCharExp || 0,
+                recoverUses: mine?.recoverUses || 0,
                 petExp: mine?.petExp || 0,
                 heroKills: mine?.heroKills || 0,
                 petKills: mine?.petKills || 0,
@@ -1636,11 +1662,18 @@ export class GameController {
             const victim = this.units.find(u => u.id === k.victimId);
             return victim?.level ?? 1;
         };
+        const killExp = win ? sumKillExpForKills(this.killLog, playerUnit?.id, resolveVictimLevel) : 0;
+        const recoverUses = this.skillUseCounts?.ml_recover || 0;
+        const charLevel = window.player?.level ?? playerUnit?.level ?? 1;
+        const healCharExp = computeRecoverCharExp(charLevel, recoverUses);
         return {
             win: !!win,
             heroName,
             petName,
-            heroExp: win ? sumKillExpForKills(this.killLog, playerUnit?.id, resolveVictimLevel) : 0,
+            heroExp: killExp + healCharExp,
+            killExp,
+            healCharExp,
+            recoverUses,
             petExp: win ? sumKillExpForKills(this.killLog, myPetUnit?.id, resolveVictimLevel) : 0,
             heroKills,
             petKills,
@@ -1707,9 +1740,16 @@ export class GameController {
                     ? `切磋結束（不結算 HP/MP/EXP）`
                     : `切磋結束（不結算 HP/MP/EXP）`;
             } else {
-                heroLine = summary.win && summary.heroExp > 0
-                    ? `角色 ${summary.heroName}　+${summary.heroExp} EXP（${summary.heroKills} 擊殺）`
-                    : summary.win ? `角色 ${summary.heroName}　+0 EXP` : `角色 ${summary.heroName}`;
+                const killExp = summary.killExp || 0;
+                const healCharExp = summary.healCharExp || 0;
+                const recoverUses = summary.recoverUses || 0;
+                if (summary.win && killExp > 0) {
+                    heroLine = `角色 ${summary.heroName}　+${killExp} EXP（${summary.heroKills} 擊殺）`;
+                } else if (killExp > 0 || healCharExp > 0) {
+                    heroLine = `角色 ${summary.heroName}　+${killExp + healCharExp} EXP`;
+                } else {
+                    heroLine = summary.win ? `角色 ${summary.heroName}　+0 EXP` : `角色 ${summary.heroName}`;
+                }
                 const hasPet = !!(this.tierInfo?.pet || window.player?.active_pet);
                 petLine = hasPet && summary.win && summary.petExp > 0
                     ? `寵物 ${summary.petName}　+${summary.petExp} EXP（${summary.petKills} 擊殺）`
@@ -1718,6 +1758,9 @@ export class GameController {
                 if (summary.petLeveledUp) levelLines.push('<div class="battle-result-levelup">寵物升級了！</div>');
                 lootLine = this._buildLootResultHtml(summary.lootItems, summary.win);
                 skillExpHtml = this._buildSkillExpResultHtml(summary.skillExpReport);
+                if (healCharExp > 0) {
+                    levelLines.push(`<div class="battle-result-line">單體治療　+${healCharExp} 人物 EXP（${recoverUses} 次）</div>`);
+                }
             }
 
             overlay.innerHTML = `
@@ -1917,7 +1960,9 @@ export class GameController {
 
         const aiUnits = this.units.filter(u => u.alive && (!u.isHero || u.side === 'red'));
         aiUnits.forEach(unit => {
-            if (unit.id.startsWith('player-pet')) {
+            const isPetUnit = unit.id.startsWith('player-pet') || unit.id === 'pet-main'
+                || (unit.side === 'blue' && unit.id.startsWith('pet-'));
+            if (isPetUnit) {
                 if (unit.ai_commands && unit.ai_commands.length > 0) {
                     const command = unit.ai_commands[Math.floor(Math.random() * unit.ai_commands.length)];
                     const pushPetAttack = () => {
@@ -2026,8 +2071,10 @@ export class GameController {
                     let target = this.findUnit(cmd.targetId);
                     const catalogMeta = getSkillMeta(cmd.skillKey);
                     if (!catalogMeta) continue;
-                    const skillEntry = this.getSkillEntry(cmd.skillKey);
-                    const level = skillEntry?.level || cmd.level || 1;
+                    const isPetUnit = attacker.id.startsWith('player-pet') || attacker.id === 'pet-main'
+                        || (attacker.side === 'blue' && attacker.id.startsWith('pet-'));
+                    const skillEntry = isPetUnit ? null : this.getSkillEntry(cmd.skillKey);
+                    const level = isPetUnit ? (cmd.level || 1) : (skillEntry?.level || cmd.level || 1);
                     if (!this.partyBattle) {
                         const mpCost = cmd.mpCost ?? computeSkillMpCost(catalogMeta?.baseMp || 0, level, catalogMeta);
                         if (!cmd.mpPrepaid) {
@@ -2041,7 +2088,7 @@ export class GameController {
                     if (catalogMeta?.isHeal || cmd.healAmount != null) {
                         if (!target || !target.alive) continue;
                         if (!this.partyBattle) {
-                            const heal = computeSkillHeal(level);
+                            const heal = computeRecoverHeal(level, target.level ?? 1);
                             await this.performSkillSmooth(attacker, target, {
                                 skillKey: cmd.skillKey,
                                 effectId: cmd.effectId || catalogMeta?.effectId,
@@ -2054,9 +2101,9 @@ export class GameController {
                         }
                     } else if (catalogMeta.skillKind === 'v2_combo') {
                         if (!this.partyBattle) {
-                            await this.performV2ComboSmooth(attacker, level, catalogMeta);
+                            await this.performV2ComboSmooth(attacker, level, catalogMeta, cmd.targetId);
                         } else if (target) {
-                            await this.performAttackSmooth(attacker, target, cmd);
+                            await this.performV2ComboSmooth(attacker, level, catalogMeta, cmd.targetId);
                         }
                     } else if (catalogMeta.skillKind === 'v2_power_slash') {
                         if (!target || !target.alive) continue;
@@ -2124,7 +2171,7 @@ export class GameController {
         this.startDecisionPhase();
     }
 
-    async playTechChargeAtHome(attacker, target, effectId, level = 1) {
+    async playTechChargeAtHome(attacker, target, effectId, level = 1, hitCount = null) {
         this.beginV2ChargeCamera();
         const anchorTarget = target || attacker;
         const homePos = this.getUnitHome3D(attacker);
@@ -2132,6 +2179,7 @@ export class GameController {
         if (this.renderer?.playSkillEffect) {
             await this.renderer.playSkillEffect(effectId, targetPos3D, homePos, {
                 level,
+                ...(hitCount != null ? { hitCount } : {}),
                 gatherOnly: true,
                 ...this.skillFxAnchors(attacker, anchorTarget),
             });
@@ -2594,7 +2642,7 @@ export class GameController {
             const targetPos3D = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
             const effectId = opts.effectId || opts.skillKey;
             const casterPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
-            const isV2Magic = effectId?.startsWith('ml_v2_magic_');
+            const isV2Magic = effectId?.startsWith('ml_v2_magic_') || effectId === 'ml_heal_all';
             if (isV2Magic) this.beginV2ChargeCamera();
             this.playExecutionCameraIfNeeded(attacker, target, 0);
 
@@ -2624,24 +2672,27 @@ export class GameController {
                     return;
                 }
                 const fxAnchors = this.skillFxAnchors(attacker, target);
+                const isHealFx = effectId === 'ml_heal_all' || opts.skillKey === 'ml_recover';
+                const healFxScale = isHealFx
+                    ? (this.renderer.getBattleFxScale?.() ?? 0.56) * computeRecoverFxScale(opts.level ?? 1)
+                    : undefined;
                 try {
                     if (effectId && this.renderer?.playSkillEffect) {
+                        const fxOpts = {
+                            level: opts.level ?? 1,
+                            hitCount: opts.hitCount,
+                            advantage: !!opts.advantage,
+                            ...fxAnchors,
+                            ...(healFxScale != null ? { fxScale: healFxScale } : {}),
+                        };
                         if (isV2Magic) {
                             this.renderer.playSkillEffect(effectId, targetPos3D, casterPos3D, {
-                                level: opts.level ?? 1,
-                                hitCount: opts.hitCount,
-                                advantage: !!opts.advantage,
+                                ...fxOpts,
                                 fireAndForget: true,
-                                ...fxAnchors,
                             });
                             await delay(getV2MagicImpactMs(effectId));
                         } else {
-                            await this.renderer.playSkillEffect(effectId, targetPos3D, casterPos3D, {
-                                level: opts.level ?? 1,
-                                hitCount: opts.hitCount,
-                                advantage: !!opts.advantage,
-                                ...fxAnchors,
-                            });
+                            await this.renderer.playSkillEffect(effectId, targetPos3D, casterPos3D, fxOpts);
                         }
                     }
                     const wasAlive = target.alive && getUnitHp(target) > 0;
@@ -2658,7 +2709,11 @@ export class GameController {
                         }
                     }
                     if (opts.healAmount) {
-                        this.renderer.trigger3DAttackParticle(fxAnchors.resolveTarget(), opts.healAmount);
+                        if (this.renderer.trigger3DHealParticle) {
+                            this.renderer.trigger3DHealParticle(fxAnchors.resolveTarget(), opts.healAmount);
+                        } else {
+                            this.renderer.trigger3DAttackParticle(fxAnchors.resolveTarget(), opts.healAmount);
+                        }
                     } else if (opts.damage > 0) {
                         if (isV2Magic && this.renderer.trigger3DDamageNumber) {
                             this.renderer.trigger3DDamageNumber(fxAnchors.resolveTarget(), opts.damage);
@@ -2690,31 +2745,30 @@ export class GameController {
 
     resolveSkillTarget(attacker, target, skillMeta = null) {
         if (!target) return null;
-        const magicBypassBlock = skillMeta?.skillKind === 'v2_magic'
-            || (skillMeta?.isMagic && !skillMeta?.isHeal);
-        if (!magicBypassBlock && target.side === 'red' && this.isTargetBlocked(target, attacker)) {
+        if (!skillBypassesFrontBlock(skillMeta) && target.side === 'red' && this.isTargetBlocked(target, attacker)) {
             const blocker = this.findBlocker(target, attacker);
             if (blocker) return blocker;
         }
         return target;
     }
 
-    async performV2ComboSmooth(attacker, level, meta) {
+    async performV2ComboSmooth(attacker, level, meta, initialTargetId = null) {
         const hits = computeV2ComboHitCount(level);
         const effectId = meta.effectId || 'ml_v2_combo';
         attacker.isAttacking = true;
 
-        const previewTarget = this.pickRandomEnemy(attacker);
-        if (previewTarget) {
-            this.playExecutionCameraIfNeeded(attacker, previewTarget, 0);
+        let target = initialTargetId ? this.findUnit(initialTargetId) : null;
+        if (!target?.alive) target = this.pickRandomEnemy(attacker);
+        if (!target) {
+            attacker.isAttacking = false;
+            return;
         }
-        await this.playTechChargeAtHome(attacker, previewTarget, effectId, level);
+        target = this.resolveSkillTarget(attacker, target, meta);
+
+        this.playExecutionCameraIfNeeded(attacker, target, 0);
+        await this.playTechChargeAtHome(attacker, target, effectId, level, hits);
 
         for (let i = 0; i < hits; i++) {
-            let target = this.pickRandomEnemy(attacker);
-            if (!target) break;
-            target = this.resolveSkillTarget(attacker, target);
-
             await this.performSkillMoveHit(attacker, target, {
                 effectId,
                 level,
@@ -2855,7 +2909,11 @@ export class GameController {
                     const victim = this.units.find(u => u.id === k.victimId);
                     return victim?.level ?? 1;
                 };
-                const heroExp = win ? sumKillExpForKills(this.killLog, playerUnit.id, resolveVictimLevel) : 0;
+                const killExp = win ? sumKillExpForKills(this.killLog, playerUnit.id, resolveVictimLevel) : 0;
+                const recoverUses = this.skillUseCounts?.ml_recover || 0;
+                const charLevel = window.player?.level ?? playerUnit.level ?? 1;
+                const healCharExp = computeRecoverCharExp(charLevel, recoverUses);
+                const heroExp = killExp + healCharExp;
                 const kills = win
                     ? this.killLog.filter(k => k.monsterKey).map(k => ({ monsterKey: k.monsterKey }))
                     : [];
@@ -2894,7 +2952,12 @@ export class GameController {
                             this.skillExpReport = resData.skillExpReport;
                         }
                     }
-                    if (heroExp > 0) console.log(`[戰鬥結算] 角色 +${heroExp} EXP（${heroKills} 擊殺）`);
+                    if (heroExp > 0) {
+                        const parts = [];
+                        if (killExp > 0) parts.push(`擊殺 +${killExp}`);
+                        if (healCharExp > 0) parts.push(`單體治療 +${healCharExp}（${recoverUses} 次）`);
+                        console.log(`[戰鬥結算] 角色 +${heroExp} EXP（${parts.join('、')}）`);
+                    }
                 } catch (e) {
                     console.error("上傳結算至資料庫時通訊失敗:", e);
                 }

@@ -2417,7 +2417,8 @@ function initBookSystem() {
                     if (cs.fixedDamage) extra = ' · 固定傷 ' + cs.fixedDamage;
                     if (cs.hitPenalty) extra += ' · 命中-' + cs.hitPenalty + '%';
                     if (cs.mpPerLevel) extra += ' · MP+' + cs.mpPerLevel + '/Lv';
-                    if (cs.healAmount) extra = ' · 回復 ' + cs.healAmount + ' HP';
+                    if (cs.healHint) extra = ' · 回復 ' + cs.healHint;
+                    else if (cs.healAmount) extra = ' · 回復 ' + cs.healAmount + ' HP';
                     const slotNum = sk.hotbarSlot != null ? sk.hotbarSlot : (index + 1);
                     return '<div class="skill-card skill-card-draggable" data-skill-key="' + sk.skillKey + '">' +
                         '<div class="skill-card-head">' +
@@ -2442,6 +2443,7 @@ function initBookSystem() {
                     if (cs.hpBonus) extra = ' · HP上限 +' + cs.hpBonus;
                     if (cs.appraiseMaxLvl) extra = ' · 可鑑 Lv' + cs.appraiseMaxLvl;
                     if (cs.meditateMp) extra = ' · 冥想 +' + cs.meditateMp + ' MP';
+                    if (cs.darkRitualHint) extra = ' · ' + cs.darkRitualHint;
                     if (cs.recoveryPct) extra = ' · 回復 ' + cs.recoveryPct + '%上限MP · 冷卻10分';
                     if (sk.cooldownRemainingMs > 0) {
                         const remainSec = Math.ceil(sk.cooldownRemainingMs / 1000);
@@ -2607,6 +2609,28 @@ function initBookSystem() {
             const localData = JSON.parse(localStorage.getItem('game_user_data'));
             const charId = localData ? (localData.char_id || localData.id) : null;
             if (!charId) return alert('請先登入');
+
+            if (skillKey === 'life_dark_ritual') {
+                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
+                if (window.currentMapConfig?.mapId === 'map003') return alert('此地圖無法使用黑暗儀式');
+                if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
+                const party = window.myCurrentParty;
+                if (party?.leader && party.leader !== window.myId) {
+                    return alert('隊伍中非隊長無法使用黑暗儀式');
+                }
+                const tierInfo = window.currentMapConfig.resolveEncounterTier?.();
+                if (!tierInfo) return alert('此層沒有遇敵資料');
+                if ((window.player?.mp ?? 0) < 10) return alert('MP 不足，需要 10');
+                if (typeof window.sendLifeDarkRitual === 'function') {
+                    window.sendLifeDarkRitual(tierInfo);
+                    const overlay = document.getElementById('book-overlay');
+                    if (overlay) overlay.style.display = 'none';
+                } else {
+                    alert('連線未就緒');
+                }
+                return;
+            }
+
             try {
                 const res = await fetch(this.API_BASE + '/use-life-skill', {
                     method: 'POST',

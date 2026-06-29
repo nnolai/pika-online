@@ -66,7 +66,7 @@ export function initInput() {
     const joyBox = document.getElementById('joyBox');
     const joyStick = document.getElementById('joyStick');
     function resetJoy() { joyInput.isTouching = false; joyInput.x = 0; joyInput.y = 0; joyStick.style.transform = "translate(0,0)"; joyBox.style.left = '50%'; joyBox.style.bottom = '15px'; joyBox.style.top = 'auto'; joyBox.style.transform = 'translateX(-50%)'; }
-    function handleStart(e) { if (e.target.closest('#chat-area,#chat-input-wrap')) return; const t = e.touches ? e.touches[0] : e; const r = ctrlZone.getBoundingClientRect(); joyInput.isTouching = true; joyBox.style.top = (t.clientY - r.top - 40) + 'px'; joyBox.style.left = (t.clientX - r.left - 40) + 'px'; joyBox.style.bottom = 'auto'; joyBox.style.transform = 'none'; const nb = joyBox.getBoundingClientRect(); joyCenterX = nb.left + 40; joyCenterY = nb.top + 40; }
+    function handleStart(e) { if (e.target.closest('#chat-area,#chat-input-wrap,#shortcut-book-btn,#shortcut-action-btn')) return; const t = e.touches ? e.touches[0] : e; const r = ctrlZone.getBoundingClientRect(); joyInput.isTouching = true; joyBox.style.top = (t.clientY - r.top - 40) + 'px'; joyBox.style.left = (t.clientX - r.left - 40) + 'px'; joyBox.style.bottom = 'auto'; joyBox.style.transform = 'none'; const nb = joyBox.getBoundingClientRect(); joyCenterX = nb.left + 40; joyCenterY = nb.top + 40; }
     function handleMove(e) { if (!joyInput.isTouching) return; const t = e.touches ? e.touches[0] : e; const dx = t.clientX - joyCenterX; const dy = t.clientY - joyCenterY; const dist = Math.sqrt(dx * dx + dy * dy); if (dist > 5) { joyInput.x = dx / dist; joyInput.y = dy / dist; const mx = dist > 25 ? dx / dist * 25 : dx; const my = dist > 25 ? dy / dist * 25 : dy; joyStick.style.transform = `translate(${mx}px,${my}px)`; } }
     ctrlZone.addEventListener('touchstart', handleStart);
     ctrlZone.addEventListener('touchmove', handleMove);
@@ -136,8 +136,10 @@ export function tryStepMove(dx, dy, timestamp, opts = {}) {
 
     player._fromPartyFollow = !!opts.fromParty;
     if (opts.fromParty && opts.syncStartTime != null) {
-        player.moveStartTime = opts.syncStartTime;
-        player._moveDuration = opts.syncDuration || MOVE_DURATION;
+        const syncDur = opts.syncDuration || MOVE_DURATION;
+        const elapsed = timestamp - opts.syncStartTime;
+        player.moveStartTime = elapsed >= syncDur ? timestamp : opts.syncStartTime;
+        player._moveDuration = syncDur;
     } else {
         player.moveStartTime = timestamp;
         player._moveDuration = opts.fromParty ? (opts.syncDuration || PARTY_FOLLOW_DURATION) : MOVE_DURATION;

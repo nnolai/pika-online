@@ -8,6 +8,8 @@ import { startBattle } from './game.js';
 const chatBox = document.getElementById('chat-area');
 const chatInput = document.getElementById('chat-msg');
 const sendButton = document.getElementById('chat-btn');
+const shortcutBookBtn = document.getElementById('shortcut-book-btn');
+const shortcutActionBtn = document.getElementById('shortcut-action-btn');
 
 const BUBBLE_MS = 4000;
 const MAX_MSG_LEN = 30;
@@ -85,6 +87,28 @@ export function initChat() {
             setTimeout(resetPageScroll, 300);
         });
     }
+    if (shortcutBookBtn) {
+        shortcutBookBtn.addEventListener('click', openBookFromChat);
+    }
+    if (shortcutActionBtn) {
+        shortcutActionBtn.addEventListener('click', openActionFromChat);
+    }
+}
+
+function openBookFromChat() {
+    if (window.isInTrade) {
+        alert('交易中無法開啟手冊');
+        return;
+    }
+    if (window.BookSystem && typeof window.BookSystem.open === 'function') {
+        window.BookSystem.open();
+    }
+}
+
+function openActionFromChat() {
+    if (window.ActionSystem && typeof window.ActionSystem.open === 'function') {
+        window.ActionSystem.open();
+    }
 }
 
 function sendMessage() {
@@ -97,22 +121,13 @@ function sendMessage() {
     chatSending = true;
     try {
         if (messageText.toLowerCase() === 'book') {
-            if (window.isInTrade) {
-                alert('交易中無法開啟手冊');
-                chatInput.value = '';
-                return;
-            }
-            if (window.BookSystem && typeof window.BookSystem.open === 'function') {
-                window.BookSystem.open();
-            }
+            openBookFromChat();
             chatInput.value = '';
             return;
         }
 
         if (messageText.toLowerCase() === 'action') {
-            if (window.ActionSystem && typeof window.ActionSystem.open === 'function') {
-                window.ActionSystem.open();
-            }
+            openActionFromChat();
             chatInput.value = '';
             return;
         }

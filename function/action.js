@@ -281,12 +281,20 @@ function initActionSystem() {
                 this.close();
             } else if (type === '對戰玩家') {
                 if (window.isBattling || window.isInTrade) return;
+                const party = window.myCurrentParty;
+                if (party && party.leader && party.leader !== window.myId) {
+                    alert('只有隊長可以發起切磋');
+                    return;
+                }
                 if (window.setPvpMode) window.setPvpMode(true);
                 else window.isPvpMode = true;
                 if (window.setFriendMode) window.setFriendMode(false);
                 if (window.setTradeMode) window.setTradeMode(false);
                 if (window.setJoinMode) window.setJoinMode(false);
-                alert('【切磋模式】請點擊其他玩家發起切磋（不結算 HP/MP/EXP）');
+                const teamHint = party && party.members && party.members.length > 0
+                    ? '（你的隊伍將全員參戰）'
+                    : '';
+                alert(`【切磋模式】請點擊其他玩家發起切磋${teamHint}。若對方在隊伍中，對方全隊也會參戰（不結算 HP/MP/EXP）`);
                 this.close();
             } else {
                 this.close();

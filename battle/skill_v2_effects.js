@@ -3,6 +3,7 @@
  */
 
 import { LuxeParticleEngine, LUXE_FACTORIES } from './skill_particle_luxe.js';
+import { EFFECT_FACTORIES } from './skill_particle_effects.js';
 import {
     CrossgateOverlay,
     CG_TECH_CHARGE as TECH_CHARGE,
@@ -195,6 +196,28 @@ function regV2(id, fn) {
     LUXE_FACTORIES[id] = fn;
 }
 
+function scaleHealParticles(particles, cx, groundY, scale) {
+    if (!scale || scale === 1) return particles || [];
+    return (particles || []).map(p => {
+        const next = { ...p };
+        const anchorY = p.groundY ?? groundY;
+        if (next.x != null) next.x = cx + (next.x - cx) * scale;
+        if (next.y != null) next.y = anchorY + (next.y - anchorY) * scale;
+        if (next.groundY != null) next.groundY = groundY;
+        if (next.size != null) next.size *= scale;
+        if (next.sizeEnd != null) next.sizeEnd *= scale;
+        if (next.height != null) next.height *= scale;
+        if (next.width != null) next.width *= scale;
+        if (next.zPeak != null) next.zPeak *= scale;
+        if (next.z != null) next.z *= scale;
+        if (next.sx != null) next.sx = cx + (next.sx - cx) * scale;
+        if (next.sy != null) next.sy = anchorY + (next.sy - anchorY) * scale;
+        if (next.tx != null) next.tx = cx + (next.tx - cx) * scale;
+        if (next.ty != null) next.ty = anchorY + (next.ty - anchorY) * scale;
+        return next;
+    });
+}
+
 const techRelease = TECH_CHARGE + TECH_DASH;
 const TECH_FX_BOOST = 1.32;
 
@@ -306,9 +329,32 @@ regV2('ml_v2_magic_wind', (cx, cy, ctx) => {
     };
 });
 
+regV2('ml_heal_all', (cx, cy, ctx) => {
+    const m = mgCtx(cx, cy, ctx);
+    const base = EFFECT_FACTORIES.ml_heal_all(cx, cy, ctx);
+    const release = MAGIC_CHARGE;
+    const scale = m.fx;
+    return {
+        ...base,
+        particles: scaleHealParticles(
+            (base.particles || []).map(p => ({
+                ...p,
+                delay: (p.delay || 0) + release,
+            })),
+            cx,
+            m.groundY,
+            scale,
+        ),
+        duration: Math.ceil((MAGIC_CHARGE + 0.95) * 1000),
+        shake: 6 * scale,
+        flash: base.flash ?? 0.12,
+    };
+});
+
 /** V2 魔法爆點時刻（毫秒，由特效開始計） */
 export function getV2MagicImpactMs(effectId) {
     const base = MAGIC_CHARGE * 1000;
+    if (effectId === 'ml_heal_all') return base + 700;
     if (effectId === 'ml_v2_magic_fire') return base + 630;
     if (effectId === 'ml_v2_magic_water') return base + 520;
     if (effectId === 'ml_v2_magic_earth') return base + 720;

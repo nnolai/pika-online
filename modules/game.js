@@ -1,4 +1,4 @@
-import { connectToServer, sendPlayerState, sendBattleStatus, onPlayersUpdated, onPlayerDisconnected, onConnectionLost, onChat, onPartyEncounterStart, onPvpBattleStart, onPvpError, onPvpNotify, onBattleTimeline, myId, allPlayers, updateRemotePlayers, sendMove, getRemotePlayerInterpolation } from './network.js';
+import { connectToServer, sendPlayerState, sendBattleStatus, onPlayersUpdated, onPlayerDisconnected, onConnectionLost, onChat, onPartyEncounterStart, onPvpBattleStart, onPvpError, onPvpNotify, onBattleTimeline, myId, allPlayers, updateRemotePlayers, sendMove, getRemotePlayerInterpolation, getOnlineRosterForDisplay, setConnectionStatusUI } from './network.js';
 import * as network from './network.js';
 import { renderLoop, captureBattleBackground, isSnapshotMostlyBlank, onPlayerListUpdate, removePlayerSprite, setMap003CloudCanvasVisible } from './rendering.js';
 import { initPlayer, player, setMapTransitionCallback, updatePlayerMovement, interpolatePlayerPosition, initInput, checkEncounter, joyInput } from './player.js';
@@ -24,6 +24,7 @@ import { initGroceryShop, startGroceryShopEntry, exitGroceryShop } from '../shop
 import { initGuardQuest } from './guard_quest.js';
 import { getAdvTitleLabel } from './adventure_rank.js';
 import { returnToGameplay, playReloginFadeIn } from './relogin.js';
+import { ensureClientBuildUpToDate } from './client_version.js';
 
 window.isBattling = false;
 window.isInTrade = false;
@@ -265,7 +266,24 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
     player.pixelX = targetX * newGridSize + (newGridSize / 2); player.pixelY = targetY * newGridSize + (newGridSize / 2);
     player.x = player.pixelX; player.y = player.pixelY; player.isMoving = false; player.currentMapId = targetMapId;
     if (targetMapId === 'map004' && typeof newMapConfig.syncLocalPlayerFromGrid === 'function') {
-        newMapConfig.syncLocalPlayerFromGrid(targetX, targetY);
+        const partySync = options.partyMapSync;
+        let seededHistory = null;
+        if (partySync) {
+            const { seedMemberTrailHistory } = await import('./party_trail.js');
+            seededHistory = seedMemberTrailHistory(targetX, targetY, {
+                gridX: partySync.gridX ?? targetX,
+                gridY: partySync.gridY ?? targetY,
+                positionHistory: partySync.trailHistory?.map((c) => [c[0], c[1]]),
+                lastMoveDx: partySync.lastMoveDx,
+                lastMoveDy: partySync.lastMoveDy,
+            }, partySync);
+            player.positionHistory = seededHistory;
+        } else if (fromOtherMap && typeof newMapConfig.seedLeaderEntryTrail === 'function') {
+            // 跨地圖傳送唔係步行向量；用預設入場方向（身後向南延伸 trail）
+            newMapConfig.seedLeaderEntryTrail(targetX, targetY, 0, 1);
+            seededHistory = player.positionHistory;
+        }
+        newMapConfig.syncLocalPlayerFromGrid(targetX, targetY, seededHistory);
     }
     if (targetMapId === 'map003') { if (!map006Img.src) await initMode7Assets(); }
     sendPlayerState(player);
@@ -380,13 +398,19 @@ async function initGame() {
         onPartyEncounterStart(startBattle);
         onPvpBattleStart((payload) => {
             if (window.ActionSystem) window.ActionSystem._pvpStarting = false;
+            window.isBattling = true;
+            sendBattleStatus(true);
+            if (window.player) sendPlayerState({ ...window.player, isBattling: true });
             startBattle({ ...payload, pvpBattle: true, partyBattle: true });
         });
         onPvpError((message) => window.ActionSystem?.onPvpError?.(message));
         onPvpNotify(async (data) => {
             const name = data?.fromName || '玩家';
             const { addSystemChatMessage } = await import('./chat.js');
-            addSystemChatMessage(`${name} 向你發起切磋！`);
+            const msg = data?.teamPvp
+                ? `${name} 向你發起隊伍切磋！`
+                : `${name} 向你發起切磋！`;
+            addSystemChatMessage(msg);
         });
         onBattleTimeline((payload) => window.currentBattleController?.receiveBattleTimeline(payload));
         if (typeof network.onPartyBattleEnd === 'function') {
@@ -421,29 +445,72 @@ async function initGame() {
                 onError: (data) => window.ActionSystem?.onTradeError?.(data),
             });
         }
-        document.getElementById('st').innerText = "Connecting...";
+        setConnectionStatusUI('connecting');
         if (bgm) bgm.volume = 0.5;
         requestAnimationFrame(gameLoop);
-    } catch (error) { console.error("Game init failed:", error); document.getElementById('st').innerText = "Offline"; requestAnimationFrame(gameLoop); }
+    } catch (error) { console.error("Game init failed:", error); setConnectionStatusUI('offline'); requestAnimationFrame(gameLoop); }
 }
 
 function initPlayerCounter() {
     const playerCounter = document.getElementById('player-counter');
     const playerListPopup = document.getElementById('player-list-popup');
-    if (playerCounter && playerListPopup) {
-        playerCounter.addEventListener('click', (e) => { e.stopPropagation(); playerListPopup.classList.toggle('visible'); });
-        window.addEventListener('click', () => playerListPopup.classList.remove('visible'));
+    const playerListBackdrop = document.getElementById('player-list-backdrop');
+    const playerInfo = document.getElementById('player-info');
+    if (!playerCounter || !playerListPopup) return;
+
+    let ignoreOutsideCloseUntil = 0;
+
+    const setPopupOpen = (open) => {
+        playerListPopup.classList.toggle('visible', open);
+        if (playerListBackdrop) playerListBackdrop.classList.toggle('visible', open);
+    };
+
+    const togglePopup = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const opening = !playerListPopup.classList.contains('visible');
+        if (opening) {
+            updatePlayerListDOM();
+            ignoreOutsideCloseUntil = Date.now() + 500;
+        }
+        setPopupOpen(opening);
+    };
+
+    playerCounter.addEventListener('pointerup', togglePopup);
+    playerListPopup.addEventListener('pointerup', (e) => e.stopPropagation());
+    if (playerListBackdrop) {
+        playerListBackdrop.addEventListener('pointerup', (e) => {
+            e.stopPropagation();
+            setPopupOpen(false);
+        });
     }
+
+    if (playerInfo) {
+        playerInfo.style.touchAction = 'manipulation';
+    }
+
+    document.addEventListener('pointerup', (e) => {
+        if (Date.now() < ignoreOutsideCloseUntil) return;
+        if (playerInfo?.contains(e.target)) return;
+        if (playerListBackdrop?.contains(e.target)) return;
+        setPopupOpen(false);
+    });
 }
 
 function updatePlayerListDOM() {
-    const playerList = document.getElementById('player-list'), playerCounter = document.getElementById('player-counter');
+    const playerList = document.getElementById('player-list');
+    const playerCounter = document.getElementById('player-counter');
     if (!playerList || !playerCounter) return;
-    const playerCount = Object.keys(allPlayers).length;
-    playerCounter.textContent = `線上玩家: (${playerCount})`;
+
+    const { totalCount, myName, others } = getOnlineRosterForDisplay();
+
+    playerCounter.textContent = `線上(${totalCount})`;
     playerList.innerHTML = '';
-    if (playerCount === 0) { playerList.innerHTML = '<li>只有你一個人</li>'; } 
-    else { for (const id in allPlayers) { if (allPlayers[id]?.name) playerList.innerHTML += `<li>${allPlayers[id].name}${id === myId ? ' (You)' : ''}</li>`; } }
+
+    playerList.innerHTML += `<li>${myName} (You)</li>`;
+    for (const name of others) {
+        playerList.innerHTML += `<li>${name}</li>`;
+    }
 }
 
 let wasBattling = false;
@@ -499,4 +566,10 @@ window.returnToGameplay = returnToGameplay;
 window.returnToLogin = returnToGameplay;
 window.logout = returnToGameplay;
 
-initGame();
+async function bootstrap() {
+    const ready = await ensureClientBuildUpToDate();
+    if (!ready) return;
+    initGame();
+}
+
+bootstrap();

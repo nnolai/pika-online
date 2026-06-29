@@ -270,7 +270,7 @@ export class CrossgateOverlay {
     }
 
     isMagic(id) {
-        return id?.startsWith('ml_v2_magic_');
+        return id === 'ml_heal_all' || id?.startsWith('ml_v2_magic_');
     }
 
     initMagic(id, targetX, targetY, lv) {

@@ -38,7 +38,9 @@ export function returnToGameplay() {
     setTimeout(() => {
         try { disconnectFromServer(); } catch (_) { /* ignore */ }
         sessionStorage.setItem(RELOGIN_FADE_IN_KEY, '1');
-        window.location.href = 'game_play.html';
+        const reloginUrl = new URL('game_play.html', window.location.href);
+        reloginUrl.searchParams.set('_t', String(Date.now()));
+        window.location.href = reloginUrl.toString();
     }, RELOGIN_FADE_MS);
 }
 

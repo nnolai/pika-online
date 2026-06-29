@@ -15,6 +15,15 @@ import { processedSprites, map006Img, initMode7Assets } from './mode7.js';
 import { heroConfig as cfg } from '../model/player_move.js';
 import { PetRenderer } from '../pet/pet_renderer.js';
 import { shouldShowPetForPlayer, isPartyTrainActive } from './party.js';
+import {
+    shouldUsePartyTrainVisual,
+    getPartyLeaderRef,
+    getPlayerSlotsBehindLeader,
+    getChainVisualPos,
+    tickPartyTrainVisual,
+    clearPartyTrainVisualState,
+    gridDeltaToView
+} from './party_train_visual.js';
 import { drawDynamicSky, drawMap003CloudsInSky } from './sky.js?v=20260621g';
 import { getAdvTitleLabel } from './adventure_rank.js';
 
@@ -754,6 +763,43 @@ function getPlayerRenderPosition(p, now, gridSize, isMe) {
     const half = gridSize / 2;
     if (isMe) return { x: p.pixelX, y: p.pixelY, moving: !!p.isMoving };
 
+    if (shouldUsePartyTrainVisual(p)) {
+        const leader = getPartyLeaderRef(p);
+        const slotsBack = getPlayerSlotsBehindLeader(p);
+        if (leader && slotsBack > 0) {
+            const chainPos = getChainVisualPos(leader, slotsBack, now);
+            if (chainPos) {
+                const lagSteps = Math.abs(chainPos.gx - (p._trainVisual?.gx ?? chainPos.gx))
+                    + Math.abs(chainPos.gy - (p._trainVisual?.gy ?? chainPos.gy));
+                if (lagSteps > 2) {
+                    p._trainVisual = tickPartyTrainVisual(
+                        p._trainVisual,
+                        chainPos.gx,
+                        chainPos.gy,
+                        now
+                    );
+                    const v = p._trainVisual;
+                    p._trainVisualDir = v.isMoving
+                        ? { dx: v.toX - v.fromX, dy: v.toY - v.fromY }
+                        : chainPos.dir;
+                    return {
+                        x: v.visualX * gridSize,
+                        y: v.visualY * gridSize,
+                        moving: !!v.isMoving || chainPos.isMoving,
+                    };
+                }
+                p._trainVisualDir = chainPos.dir;
+                return {
+                    x: chainPos.visualX * gridSize,
+                    y: chainPos.visualY * gridSize,
+                    moving: chainPos.isMoving,
+                };
+            }
+        }
+    } else {
+        clearPartyTrainVisualState(p);
+    }
+
     const interp = getRemotePlayerInterpolation(p, now);
     if (interp) {
         const { fromX, fromY, toX, toY, prog } = interp;
@@ -792,28 +838,71 @@ function getPetRenderPosition(p, now, gridSize, isMe) {
                 return {
                     x: petOriginX + (petDestX - petOriginX) * prog,
                     y: petOriginY + (petDestY - petOriginY) * prog,
-                    moving: true
+                    moving: true,
                 };
             }
             return { x: petOriginX, y: petOriginY, moving: false };
         }
 
         const interp = getRemotePlayerInterpolation(p, now);
-        if (interp && (p.isMoving || p._visualMoving)) {
+        const visuallyMoving = isRemotePlayerVisuallyMoving(p, now);
+        if (interp && (p.isMoving || p._visualMoving || visuallyMoving)) {
             const prog = interp.prog;
             return {
                 x: petOriginX + (petDestX - petOriginX) * prog,
                 y: petOriginY + (petDestY - petOriginY) * prog,
-                moving: isRemotePlayerVisuallyMoving(p, now)
+                moving: visuallyMoving,
             };
+        }
+        if (visuallyMoving) {
+            return { x: petDestX, y: petDestY, moving: true };
         }
         return { x: petOriginX, y: petOriginY, moving: false };
     }
-    if (history.length === 1) return { x: history[0][0] * gridSize + half, y: history[0][1] * gridSize + half, moving: false };
+    if (history.length === 1) {
+        return {
+            x: history[0][0] * gridSize + half,
+            y: history[0][1] * gridSize + half,
+            moving: false,
+        };
+    }
     return null;
 }
 
-function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '') {
+export { getPetRenderPosition };
+
+function getTrainVisualDrawView(p) {
+    if (p._trainVisualDir) {
+        const { dx, dy } = p._trainVisualDir;
+        if (dx !== 0 || dy !== 0) {
+            return gridDeltaToView(dx, dy, p.face || 1);
+        }
+    }
+    return { currentView: p.currentView || p.view || 'front', face: p.face || 1 };
+}
+
+function drawBattleStatusBubble(targetCtx, dH, advTitle = '') {
+    const label = '⚔️';
+    targetCtx.font = 'bold 18px sans-serif';
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'middle';
+    const tw = targetCtx.measureText(label).width;
+    const msgLift = advTitle ? -11 : 0;
+    const bw = tw + 14;
+    const bh = 22;
+    const bx = -bw / 2;
+    const by = -dH - 22 + msgLift;
+    targetCtx.fillStyle = 'rgba(255,255,255,0.96)';
+    targetCtx.strokeStyle = '#8b0000';
+    targetCtx.lineWidth = 1.5;
+    targetCtx.beginPath();
+    targetCtx.roundRect(bx, by, bw, bh, 5);
+    targetCtx.fill();
+    targetCtx.stroke();
+    targetCtx.fillText(label, 0, by + bh / 2);
+}
+
+function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '', isBattling = false) {
     let now = Date.now();
     
     const idleGrace = isOtherPlayer ? REMOTE_IDLE_DELAY_MS : 200;
@@ -860,7 +949,9 @@ function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, 
         }
     }
 
-    if (msg && mt > 0 && now - mt < 4000) {
+    if (isBattling) {
+        drawBattleStatusBubble(targetCtx, dH, advTitle);
+    } else if (msg && mt > 0 && now - mt < 4000) {
         targetCtx.font = "bold 12px sans-serif";
         let tw = targetCtx.measureText(msg).width;
         let bw = tw + 16, bh = 22;
@@ -962,35 +1053,33 @@ export function renderLoop(timestamp, renderOptions = {}) {
                 const pos = getPlayerRenderPosition(p, now, currentGridSize, false);
                 renderEntities.push({ type: 'player', p: p, isMe: false, worldX: pos.x, worldY: pos.y, visualMoving: pos.moving });
 
-                if (shouldShowPetForPlayer(p) && p.active_pet && p.active_pet.monster_id) {
+                if (shouldShowPetForPlayer(p) && p.active_pet && p.active_pet.monster_id && !p.isBattling) {
                     const petPos = getPetRenderPosition(p, now, currentGridSize, false);
                     if (petPos) {
-                        renderEntities.push({ type: 'other_pet', p: p, worldX: petPos.x, worldY: petPos.y, visualMoving: petPos.moving });
+                        renderEntities.push({
+                            type: 'other_pet',
+                            p: p,
+                            worldX: petPos.x,
+                            worldY: petPos.y,
+                            visualMoving: petPos.moving,
+                        });
                     }
                 }
             }
 
             renderEntities.push({ type: 'player', p: player, isMe: true, worldX: player.pixelX, worldY: player.pixelY, visualMoving: player.isMoving });
 
-            if (!isPartyTrainActive() && shouldShowPetForPlayer(player) && player.active_pet && player.positionHistory.length > 1) {
-                let petWorldX, petWorldY;
-                const halfGrid = currentGridSize / 2;
-                const petOriginPos = player.positionHistory[1]; const petDestPos = player.positionHistory[0];
-                let petOriginX = petOriginPos[0] * currentGridSize + halfGrid; let petOriginY = petOriginPos[1] * currentGridSize + halfGrid;
-
-                if (player.isMoving && player.moveStartTime > 0) {
-                    const moveDur = player._moveDuration || MOVE_DURATION;
-                    const prog = Math.min((now - player.moveStartTime) / moveDur, 1);
-                    const petDestX = petDestPos[0] * currentGridSize + halfGrid; const petDestY = petDestPos[1] * currentGridSize + halfGrid;
-                    petWorldX = petOriginX + (petDestX - petOriginX) * prog; petWorldY = petOriginY + (petDestY - petOriginY) * prog;
-                } else {
-                    petWorldX = petOriginX; petWorldY = petOriginY;
+            if (!isPartyTrainActive() && shouldShowPetForPlayer(player) && player.active_pet) {
+                const petPos = getPetRenderPosition(player, now, currentGridSize, true);
+                if (petPos) {
+                    renderEntities.push({
+                        type: 'pet',
+                        worldX: petPos.x,
+                        worldY: petPos.y,
+                        player: player,
+                        visualMoving: petPos.moving,
+                    });
                 }
-                renderEntities.push({ type: 'pet', worldX: petWorldX, worldY: petWorldY, player: player });
-            } else if (!isPartyTrainActive() && shouldShowPetForPlayer(player) && player.active_pet && player.positionHistory.length > 0) {
-                const petPos = player.positionHistory[0];
-                const petWorldX = petPos[0] * currentGridSize + halfGrid; const petWorldY = petPos[1] * currentGridSize + halfGrid;
-                renderEntities.push({ type: 'pet', worldX: petWorldX, worldY: petWorldY, player: player });
             }
         }
         
@@ -1043,8 +1132,25 @@ export function renderLoop(timestamp, renderOptions = {}) {
 
             if (ent.type === 'player') {
                 const moving = ent.isMe ? ent.p.isMoving : (ent.visualMoving ?? isRemotePlayerVisuallyMoving(ent.p, now));
+                const trainView = !ent.isMe ? getTrainVisualDrawView(ent.p) : null;
                 const advTitle = getAdvTitleLabel(ent.p) || ent.p.adv_title || ent.p.adv_title_label || '';
-                drawP(drawCtx, ent.p.face, ent.p.currentView, ent.p.lastMoveTime, ent.p.name, moving, ent.isMe ? "#00FF00" : "#FFFFFF", ent.p.msg, ent.p.msgTime, ent.p.skin_id || 0, dW, dH, !ent.isMe, advTitle);
+                drawP(
+                    drawCtx,
+                    trainView ? trainView.face : ent.p.face,
+                    trainView ? trainView.currentView : ent.p.currentView,
+                    ent.p.lastMoveTime,
+                    ent.p.name,
+                    moving,
+                    ent.isMe ? "#00FF00" : "#FFFFFF",
+                    ent.p.msg,
+                    ent.p.msgTime,
+                    ent.p.skin_id || 0,
+                    dW,
+                    dH,
+                    !ent.isMe,
+                    advTitle,
+                    !!ent.p.isBattling
+                );
             } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                 try {
                     const targetPlayer = ent.type === 'pet' ? (window.player || player) : ent.p;
@@ -1052,7 +1158,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
                         let mIdStr = String(targetPlayer.active_pet.monster_id);
                         const monsterIdNumber = mIdStr.includes('_') ? parseInt(mIdStr.split('_')[1]) : parseInt(mIdStr);
                         if (!isNaN(monsterIdNumber)) {
-                            const animType = targetPlayer.isMoving ? 'RUN' : 'IDLE';
+                            const animType = (ent.visualMoving ?? ent.p?.isMoving) ? 'RUN' : 'IDLE';
                             const flipX = (targetPlayer.face === -1);
                             petRenderer.draw(drawCtx, monsterIdNumber, animType, HERO_SCALE * 3.0, flipX);
 
@@ -1133,34 +1239,37 @@ export function renderLoop(timestamp, renderOptions = {}) {
         if (!skipUnits) {
             for (const p of getRemotePlayersForRender(mapConfig.mapId)) {
                 const pos = getPlayerRenderPosition(p, now, currentGridSize, false);
-                renderList2D.push({ type: 'player', p: p, isMe: false, x: pos.x, y: pos.y, sortY: pos.y });
+                renderList2D.push({ type: 'player', p: p, isMe: false, x: pos.x, y: pos.y, sortY: pos.y, visualMoving: pos.moving });
 
-                if (shouldShowPetForPlayer(p) && p.active_pet && p.active_pet.monster_id) {
+                if (shouldShowPetForPlayer(p) && p.active_pet && p.active_pet.monster_id && !p.isBattling) {
                     const petPos = getPetRenderPosition(p, now, currentGridSize, false);
-                    if (petPos) { renderList2D.push({ type: 'other_pet', p: p, x: petPos.x, y: petPos.y, sortY: petPos.y }); }
+                    if (petPos) {
+                        renderList2D.push({
+                            type: 'other_pet',
+                            p: p,
+                            x: petPos.x,
+                            y: petPos.y,
+                            sortY: petPos.y,
+                            visualMoving: petPos.moving,
+                        });
+                    }
                 }
             }
 
             renderList2D.push({ type: 'player', p: player, isMe: true, x: player.pixelX, y: player.pixelY, sortY: player.pixelY });
 
-            if (!isPartyTrainActive() && shouldShowPetForPlayer(player) && player.active_pet && player.positionHistory.length > 1) {
-                let petPixelX, petPixelY; const halfGrid = currentGridSize / 2;
-                const petOriginPos = player.positionHistory[1]; const petDestPos = player.positionHistory[0];
-                let petOriginX = petOriginPos[0] * currentGridSize + halfGrid; let petOriginY = petOriginPos[1] * currentGridSize + halfGrid;
-
-                if (player.isMoving && player.moveStartTime > 0) {
-                    const moveDur = player._moveDuration || MOVE_DURATION;
-                    const prog = Math.min((now - player.moveStartTime) / moveDur, 1);
-                    const petDestX = petDestPos[0] * currentGridSize + halfGrid; const petDestY = petDestPos[1] * currentGridSize + halfGrid;
-                    petPixelX = petOriginX + (petDestX - petOriginX) * prog; petPixelY = petOriginY + (petDestY - petOriginY) * prog;
-                } else {
-                    petPixelX = petOriginX; petPixelY = petOriginY;
+            if (!isPartyTrainActive() && shouldShowPetForPlayer(player) && player.active_pet) {
+                const petPos = getPetRenderPosition(player, now, currentGridSize, true);
+                if (petPos) {
+                    renderList2D.push({
+                        type: 'pet',
+                        player: player,
+                        x: petPos.x,
+                        y: petPos.y,
+                        sortY: petPos.y,
+                        visualMoving: petPos.moving,
+                    });
                 }
-                renderList2D.push({ type: 'pet', player: player, x: petPixelX, y: petPixelY, sortY: petPixelY });
-            } else if (!isPartyTrainActive() && shouldShowPetForPlayer(player) && player.active_pet && player.positionHistory.length > 0) {
-                const petPos = player.positionHistory[0];
-                const petPixelX = petPos[0] * currentGridSize + (currentGridSize / 2); const petPixelY = petPos[1] * currentGridSize + (currentGridSize / 2);
-                renderList2D.push({ type: 'pet', player: player, x: petPixelX, y: petPixelY, sortY: petPixelY });
             }
         }
 
@@ -1187,7 +1296,24 @@ export function renderLoop(timestamp, renderOptions = {}) {
                  drawCtx.save(); drawCtx.translate(ent.x, ent.y);
                  if (ent.type === 'player') {
                     const moving = ent.isMe ? ent.p.isMoving : (ent.visualMoving ?? isRemotePlayerVisuallyMoving(ent.p, now));
-                    drawP(drawCtx, ent.p.face, ent.p.currentView, ent.p.lastMoveTime, ent.p.name, moving, ent.isMe ? "#00FF00" : "#FFFFFF", ent.p.msg, ent.p.msgTime, ent.p.skin_id || 0, standardWidth, standardHeight, !ent.isMe);
+                    const trainView = !ent.isMe ? getTrainVisualDrawView(ent.p) : null;
+                    drawP(
+                        drawCtx,
+                        trainView ? trainView.face : ent.p.face,
+                        trainView ? trainView.currentView : ent.p.currentView,
+                        ent.p.lastMoveTime,
+                        ent.p.name,
+                        moving,
+                        ent.isMe ? "#00FF00" : "#FFFFFF",
+                        ent.p.msg,
+                        ent.p.msgTime,
+                        ent.p.skin_id || 0,
+                        standardWidth,
+                        standardHeight,
+                        !ent.isMe,
+                        '',
+                        !!ent.p.isBattling
+                    );
                  } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                      try {
                         const tgt = ent.type === 'pet' ? (window.player || player) : ent.p;
@@ -1195,7 +1321,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
                         if (tgt && tgt.active_pet) {
                             let mIdStr = String(tgt.active_pet.monster_id); const mNum = mIdStr.includes('_') ? parseInt(mIdStr.split('_')[1]) : parseInt(mIdStr);
                             if (!isNaN(mNum)) {
-                                const anim = tgt.isMoving ? 'RUN' : 'IDLE'; petRenderer.draw(drawCtx, mNum, anim, HERO_SCALE * 3.0, (tgt.face === -1));
+                                const anim = (ent.visualMoving ?? tgt.isMoving) ? 'RUN' : 'IDLE'; petRenderer.draw(drawCtx, mNum, anim, HERO_SCALE * 3.0, (tgt.face === -1));
                                 const pName = tgt.active_pet.name || tgt.active_pet.pet_name;
                                 if (pName) { drawCtx.fillStyle = "rgba(255, 255, 0, 0.9)"; drawCtx.font = "bold 10px Arial"; drawCtx.textAlign = "center"; drawCtx.fillText(pName, 0, -70); }
                             }

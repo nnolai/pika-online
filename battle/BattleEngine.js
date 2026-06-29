@@ -557,6 +557,13 @@ export function computeSkillMpCost(baseMp, level, meta = null) {
     if (meta?.skillKind === 'v2_combo' || meta?.skillKind === 'v2_power_slash') {
         return computeV2TechniqueMpCost(level);
     }
+    if (meta?.skillKind === 'v2_magic') {
+        return computeV2MagicMpCost(level);
+    }
+    if (meta?.skillKind === 'v2_heal') {
+        return computeRecoverMpCost(level);
+    }
+    if (meta?.skillKind === 'dark_ritual') return 10;
     if (!baseMp) return 0;
     const mult = Math.max(0.5, 1 - (Math.max(1, level) - 1) * 0.05);
     return Math.max(1, Math.floor(baseMp * mult));
@@ -564,10 +571,17 @@ export function computeSkillMpCost(baseMp, level, meta = null) {
 
 export const V2_TECHNIQUE_BASE_MP = 10;
 export const V2_TECHNIQUE_MP_STEP = 5;
+export const V2_MAGIC_BASE_MP = 10;
+export const V2_MAGIC_MP_STEP = 10;
 
 export function computeV2TechniqueMpCost(level) {
     const lv = Math.max(1, level);
     return V2_TECHNIQUE_BASE_MP + (lv - 1) * V2_TECHNIQUE_MP_STEP;
+}
+
+export function computeV2MagicMpCost(level) {
+    const lv = Math.max(1, level);
+    return V2_MAGIC_BASE_MP + (lv - 1) * V2_MAGIC_MP_STEP;
 }
 
 export function computeSkillPowerMult(powerMult, level) {
@@ -581,6 +595,35 @@ export function computeSkillHitBonus(level, isMagic) {
 
 export function computeSkillHeal(level) {
     return 30 + Math.max(1, level) * 10;
+}
+
+export const RECOVER_BASE_MP = 15;
+export const RECOVER_MP_PER_LEVEL = 15;
+export const RECOVER_BASE_HEAL = 150;
+export const RECOVER_HEAL_PER_LEVEL = 150;
+export const RECOVER_TARGET_LEVEL_MULT = 3;
+export const RECOVER_CHAR_EXP_PER_LEVEL_MULT = 2;
+
+export function computeRecoverMpCost(skillLevel) {
+    const lv = Math.max(1, skillLevel);
+    return RECOVER_BASE_MP + (lv - 1) * RECOVER_MP_PER_LEVEL;
+}
+
+export function computeRecoverHeal(skillLevel, targetCharLevel) {
+    const skLv = Math.max(1, skillLevel);
+    const tgtLv = Math.max(1, targetCharLevel);
+    return RECOVER_BASE_HEAL + (skLv - 1) * RECOVER_HEAL_PER_LEVEL + tgtLv * RECOVER_TARGET_LEVEL_MULT;
+}
+
+export function computeRecoverCharExp(casterCharLevel, useCount) {
+    const uses = Math.max(0, useCount || 0);
+    const lv = Math.max(1, casterCharLevel || 1);
+    return uses * lv * RECOVER_CHAR_EXP_PER_LEVEL_MULT;
+}
+
+export function computeRecoverFxScale(skillLevel) {
+    const lv = Math.max(1, Math.min(10, skillLevel || 1));
+    return 0.5 + (lv - 1) * 0.1;
 }
 
 export function computeMeditateMp(level) {
@@ -652,7 +695,8 @@ export function computeAppraiseMaxLevel(level) {
 }
 
 export function computeV2ComboHitCount(level) {
-    return 1 + Math.max(1, level);
+    const lv = Math.max(1, parseInt(level, 10) || 1);
+    return lv + 1;
 }
 
 export function computeV2ComboHitDamage(attacker, target, level, rng = Math.random) {
@@ -799,6 +843,9 @@ export function buildSkillComputedStats(meta, level) {
             cooldownMs: MP_RECOVERY_COOLDOWN_MS,
         };
     }
+    if (meta.skillKind === 'dark_ritual') {
+        return { mpCost: 10, darkRitualHint: '原地遇敵（map004）' };
+    }
     if (meta.skillKind === 'v2_combo') {
         return {
             mpCost,
@@ -814,7 +861,15 @@ export function buildSkillComputedStats(meta, level) {
         return { mpCost, powerPct, hitPenalty, hitBonus: -hitPenalty, mpPerLevel: V2_TECHNIQUE_MP_STEP };
     }
     if (meta.skillKind === 'v2_magic') {
-        return { mpCost, fixedDamage: computeV2MagicDamage(lv), hitBonus: 0 };
+        return { mpCost, fixedDamage: computeV2MagicDamage(lv), hitBonus: 0, mpPerLevel: V2_MAGIC_MP_STEP };
+    }
+    if (meta.skillKind === 'v2_heal') {
+        return {
+            mpCost,
+            healHint: `${RECOVER_BASE_HEAL}×技能Lv + 目標Lv×${RECOVER_TARGET_LEVEL_MULT}`,
+            mpPerLevel: RECOVER_MP_PER_LEVEL,
+            healPerLevel: RECOVER_HEAL_PER_LEVEL,
+        };
     }
     const powerPct = Math.round(computeSkillPowerMult(meta.powerMult, level) * 100);
     return {

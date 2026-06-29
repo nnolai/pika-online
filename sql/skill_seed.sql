@@ -11,7 +11,7 @@ VALUES
   ('ml_fire_bolt',    '火焰箭', 'battle', 'magic',    10, 18, 'ml_fire_bolt',    '火屬性魔法'),
   ('ml_ice_bolt',     '冰凍箭', 'battle', 'magic',    10, 18, 'ml_ice_bolt',     '冰屬性魔法'),
   ('ml_thunder_bolt', '雷電',   'battle', 'magic',    10, 20, 'ml_thunder_bolt', '雷屬性魔法'),
-  ('ml_recover',      '單體治療','battle', 'support',  10, 25, 'ml_recover',      '回復友方 HP'),
+  ('ml_recover',      '單體治療','battle', 'magic',    10, 15, 'ml_heal_all',   '回復任意目標 HP'),
   ('life_appraise',   '鑑定',   'life',   'craft',    10,  5, NULL,              '鑑定物品等級'),
   ('life_meditate',   '冥想',   'life',   'support',  10,  0, NULL,              '非戰鬥回復 MP'),
   ('ml_v2_combo',        '連擊',       'battle', 'physical', 10, 5, 'ml_v2_combo',        'V2 連擊：每段 70% 傷害，隨機多段'),
@@ -26,7 +26,8 @@ VALUES
   ('life_bow_mastery',   '弓術精通',   'life',   'mastery',  10,  0, NULL, '被動：攻擊 +20/LV；裝備弓類武器戰鬥練功'),
   ('life_magic_mastery', '魔力精通',   'life',   'mastery',  10,  0, NULL, '被動：MP上限 +150/LV'),
   ('life_mp_recovery', '魔力恢復',   'life',   'support',  10,  0, NULL, '每10分鐘回復自身10%上限MP，每升Lv +4%'),
-  ('life_stamina_mastery', '體力精通', 'life',   'mastery',  10,  0, NULL, '被動：HP上限 +70/LV')
+  ('life_stamina_mastery', '體力精通', 'life',   'mastery',  10,  0, NULL, '被動：HP上限 +70/LV'),
+  ('life_dark_ritual',     '黑暗儀式', 'life',   'support',  10, 10, NULL, '原地遇敵（map004）')
 ON DUPLICATE KEY UPDATE
   `name` = VALUES(`name`),
   `category` = VALUES(`category`),

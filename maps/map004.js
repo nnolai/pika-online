@@ -1,7 +1,26 @@
-import { allPlayers, myId, getRemotePlayerInterpolation, getRemotePlayersForRender, sendPartyJoin, sendPartyEncounter } from '../modules/network.js';
+import { allPlayers, myId, getRemotePlayerInterpolation, getRemotePlayersForRender, sendPartyJoin, sendPartyEncounter, isRemotePlayerVisuallyMoving } from '../modules/network.js';
 import { getAdvTitleLabel } from '../modules/adventure_rank.js';
 import { PetRenderer } from '../pet/pet_renderer.js';
 import { createMap004MiniPortalState, drawMap004MiniPortal, createMap004Portal3DParticleState, updateMap004Portal3DParticles, syncMap004Portal3DPoints } from './map004_portal.js';
+import {
+    isPartyTrainMember as isPartyTrainMemberShared,
+    shouldUsePartyTrainVisual as shouldUsePartyTrainVisualShared,
+    getPlayerSlotsBehindLeader as getPlayerSlotsBehindLeaderShared,
+    getPartyLeaderRef as getPartyLeaderRefShared,
+    getChainVisualPos as getChainVisualPosShared,
+    tickPartyTrainVisual as tickPartyTrainVisualShared
+} from '../modules/party_train_visual.js';
+import {
+    getTrailSlot,
+    getChainSlot,
+    seedMemberTrailHistory,
+    seedTrailHistory,
+    sanitizeTrailHistory,
+    isBackwardWorldStep,
+    getWorldTravelVector,
+} from '../modules/party_trail.js';
+import { shouldShowPetForPlayer } from '../modules/party.js';
+import { getPetRenderPosition } from '../modules/rendering.js';
 
 const map004PetRenderer = new PetRenderer();
 
@@ -10,6 +29,7 @@ const MAP004_MOVE_DIAG_MS = 707;
 const MAP004_MIN_CATCHUP_MS = 130;
 const MAP004_MAX_CATCHUP_FACTOR = 3;
 const MAP004_IDLE_DELAY_MS = 300;
+const MAP004_REMOTE_WALK_HOLD_MS = MAP004_MOVE_STRAIGHT_MS + 80;
 const MAP004_NAME_COLOR_SELF = '#00FF00';
 const MAP004_NAME_COLOR_OTHER = '#ffffff';
 const MAP004_NAME_HEAD_OFFSET = 2.5;
@@ -45,6 +65,10 @@ function computeMap004CatchUpDuration(fromX, fromY, toX, toY, lagSteps, frontRem
         return Math.max(MAP004_MIN_CATCHUP_MS, Math.min(base, frontRemainingMs));
     }
     return base;
+}
+
+function map004TrainStepDuration(fromX, fromY, toX, toY, lagSteps) {
+    return computeMap004CatchUpDuration(fromX, fromY, toX, toY, lagSteps, null);
 }
 
 function smoothstep(t) {
@@ -164,16 +188,17 @@ function paintMap004ChatBubble(ctx, width, height, msg) {
 
 function paintMap004BattleBubble(ctx, width, height) {
     ctx.clearRect(0, 0, width, height);
-    ctx.font = "bold 26px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const tw = ctx.measureText("⚔️").width;
+    const label = '⚔️';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width;
     const bw = tw + 14;
     const bh = 38;
     const bx = (width - bw) / 2;
     const by = 6;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
-    ctx.strokeStyle = "#8b0000";
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.strokeStyle = '#8b0000';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, bh, 8);
@@ -185,7 +210,7 @@ function paintMap004BattleBubble(ctx, width, height) {
     ctx.lineTo(width / 2 + 7, by + bh);
     ctx.fill();
     ctx.stroke();
-    ctx.fillText("⚔️", width / 2, by + bh / 2);
+    ctx.fillText(label, width / 2, by + bh / 2);
 }
 
 const MAP004_CHAT_BUBBLE_SCALE = { x: 3.5, y: 0.85 };
@@ -390,9 +415,9 @@ export const map004Config = {
     floor5BossCleared: false,
     origin_point: { gridX: 3, gridY: 3 },
     encounterTiers: {
-        '1': { rate: 0.03, monsters: ['monster_051'], quantity: [1, 3], level: 1 },
+        '1': { rate: 0.06, monsters: ['monster_051'], quantity: [1, 3], level: 1 },
         '2': {
-            rate: 0.03,
+            rate: 0.06,
             monsters: ['monster_051', 'monster_002'],
             featuredMonster: 'monster_002',
             featuredRate: 0.8,
@@ -400,7 +425,7 @@ export const map004Config = {
             level: 2,
         },
         '3': {
-            rate: 0.03,
+            rate: 0.06,
             monsters: ['monster_051', 'monster_002', 'monster_017'],
             featuredMonster: 'monster_017',
             featuredRate: 0.8,
@@ -408,7 +433,7 @@ export const map004Config = {
             level: 3,
         },
         '4': {
-            rate: 0.03,
+            rate: 0.06,
             monsters: ['monster_051', 'monster_002', 'monster_017', 'monster_020'],
             featuredMonster: 'monster_020',
             featuredRate: 0.8,
@@ -416,16 +441,16 @@ export const map004Config = {
             level: 4,
         },
         '5': {
-            rate: 0.03,
+            rate: 0.06,
             monsters: ['monster_051', 'monster_002', 'monster_017', 'monster_020'],
             featuredMonster: 'monster_020',
             featuredRate: 0.8,
             quantity: [1, 4],
             level: 5,
         },
-        '6': { rate: 0.03, monsters: ['monster_051'], quantity: [1, 3], level: 6 },
+        '6': { rate: 0.06, monsters: ['monster_051'], quantity: [1, 3], level: 6 },
         '7': {
-            rate: 0.03,
+            rate: 0.06,
             monsters: ['monster_051', 'monster_002'],
             featuredMonster: 'monster_002',
             featuredRate: 0.8,
@@ -433,7 +458,7 @@ export const map004Config = {
             level: 7,
         },
         '8': {
-            rate: 0.03,
+            rate: 0.06,
             monsters: ['monster_051', 'monster_002', 'monster_017'],
             featuredMonster: 'monster_017',
             featuredRate: 0.8,
@@ -441,7 +466,7 @@ export const map004Config = {
             level: 8,
         },
         '9': {
-            rate: 0.03,
+            rate: 0.06,
             monsters: ['monster_051', 'monster_002', 'monster_017', 'monster_020'],
             featuredMonster: 'monster_020',
             featuredRate: 0.8,
@@ -531,6 +556,7 @@ export const map004Config = {
         if (window.player) {
             window.player.gridX = this.origin_point.gridX;
             window.player.gridY = this.origin_point.gridY;
+            this.seedLeaderEntryTrail(this.origin_point.gridX, this.origin_point.gridY, 0, 1);
         }
         if (typeof window.sendPlayerState === 'function' && window.player) {
             window.sendPlayerState(window.player);
@@ -783,11 +809,6 @@ export const map004Config = {
                 continue;
             }
 
-            if (p.isBattling) {
-                this.removeRemotePlayer3D(id);
-                continue;
-            }
-
             activeIds.add(id);
 
             let remote = this.three.remotePlayerSprites[id];
@@ -799,24 +820,44 @@ export const map004Config = {
             let tx, tz;
             let useTrainVisual = false;
 
-            if (this.shouldUsePartyTrainVisual(p)) {
+            if (p.isBattling) {
+                delete remote.trainVisual;
+                delete p._trainVisualDir;
+                tx = (p.gridX + 0.5) * this.unitSize;
+                tz = (p.gridY + 0.5) * this.unitSize;
+                p._isActuallyMoving3D = false;
+            } else if (this.shouldUsePartyTrainVisual(p)) {
                 const leader = this.getPartyLeaderRef(p);
                 const slotsBack = this.getPlayerSlotsBehindLeader(p);
-                const ideal = leader ? this.getLeaderTrailSlot(leader, slotsBack, now) : null;
-                if (ideal) {
-                    remote.trainVisual = this.tickPartyTrainVisual(remote.trainVisual, ideal.gx, ideal.gy, now);
-                    const v = remote.trainVisual;
-                    tx = v.visualX * this.unitSize;
-                    tz = v.visualY * this.unitSize;
-                    p._isActuallyMoving3D = !!v.isMoving;
-                    p._trainVisualDir = v.isMoving
-                        ? { dx: v.toX - v.fromX, dy: v.toY - v.fromY }
-                        : null;
+                const chainPos = leader ? this.getChainVisualPos(leader, slotsBack, now) : null;
+                if (chainPos) {
+                    const lagSteps = Math.abs(chainPos.gx - (remote.trainVisual?.gx ?? chainPos.gx))
+                        + Math.abs(chainPos.gy - (remote.trainVisual?.gy ?? chainPos.gy));
+                    if (lagSteps > 2) {
+                        remote.trainVisual = this.tickPartyTrainVisual(
+                            remote.trainVisual,
+                            chainPos.gx,
+                            chainPos.gy,
+                            now
+                        );
+                        const v = remote.trainVisual;
+                        tx = v.visualX * this.unitSize;
+                        tz = v.visualY * this.unitSize;
+                        p._isActuallyMoving3D = !!v.isMoving || chainPos.isMoving;
+                        p._trainVisualDir = v.isMoving
+                            ? { dx: v.toX - v.fromX, dy: v.toY - v.fromY }
+                            : chainPos.dir;
+                    } else {
+                        tx = chainPos.visualX * this.unitSize;
+                        tz = chainPos.visualY * this.unitSize;
+                        p._isActuallyMoving3D = chainPos.isMoving;
+                        p._trainVisualDir = chainPos.dir;
+                    }
                     useTrainVisual = true;
                 }
             }
 
-            if (!useTrainVisual) {
+            if (!useTrainVisual && !p.isBattling) {
                 delete remote.trainVisual;
                 delete p._trainVisualDir;
                 const interp = getRemotePlayerInterpolation(p, now);
@@ -824,13 +865,15 @@ export const map004Config = {
                     tx = (interp.fromX + (interp.toX - interp.fromX) * interp.prog + 0.5) * this.unitSize;
                     tz = (interp.fromY + (interp.toY - interp.fromY) * interp.prog + 0.5) * this.unitSize;
                     const sliding = interp.prog < 1 && (interp.fromX !== interp.toX || interp.fromY !== interp.toY);
-                    p._isActuallyMoving3D = sliding;
+                    p._isActuallyMoving3D = sliding || !!p.isMoving || !!p._visualMoving
+                        || isRemotePlayerVisuallyMoving(p, now);
                 } else {
                     const gx = (p.isMoving && p.targetGridX != null) ? p.targetGridX : p.gridX;
                     const gy = (p.isMoving && p.targetGridY != null) ? p.targetGridY : p.gridY;
                     tx = (gx + 0.5) * this.unitSize;
                     tz = (gy + 0.5) * this.unitSize;
-                    p._isActuallyMoving3D = false;
+                    p._isActuallyMoving3D = !!p.isMoving || !!p._visualMoving
+                        || isRemotePlayerVisuallyMoving(p, now);
                 }
             }
             remote.sprite.position.set(tx, 0.02, tz);
@@ -841,6 +884,7 @@ export const map004Config = {
             this.updateRemotePlayerNameLabel(remote, p);
             this.updateRemotePlayerChatBubble(remote, p, headPos);
             this.updateOtherPlayerSpriteTexture(id, p);
+            this.updateRemotePlayerPet3D(remote, p, now);
         }
         for (const id in this.three.remotePlayerSprites) {
             if (!activeIds.has(id)) this.removeRemotePlayer3D(id);
@@ -880,6 +924,24 @@ export const map004Config = {
 
         sprite.userData.playerId = p.id || null;
         billboard.userData.playerId = p.id || null;
+
+        const petCanvas = document.createElement('canvas');
+        petCanvas.width = 128;
+        petCanvas.height = 128;
+        const petTexture = new THREE.CanvasTexture(petCanvas);
+        petTexture.magFilter = THREE.NearestFilter;
+        petTexture.minFilter = THREE.NearestFilter;
+        const petSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: petTexture,
+            transparent: true,
+            depthTest: true,
+        }));
+        petSprite.scale.set(1.4, 1.4, 1);
+        petSprite.renderOrder = 999;
+        if (petSprite.center) petSprite.center.set(0.5, 0);
+        petSprite.visible = false;
+        this.three.scene.add(petSprite);
+
         return {
             sprite,
             billboard,
@@ -890,11 +952,48 @@ export const map004Config = {
             chatCanvas,
             chatTexture,
             chatBillboard,
+            petSprite,
+            petCanvas,
+            petTexture,
+            lastPetMonsterId: null,
+            lastPetAnim: null,
             lastName: p.name || p.char_name || "Player",
             lastNameKey: (p.name || p.char_name || "Player") + '|' + remoteAdvTitle,
             lastRenderedMsg: "",
             lastBubbleMode: null
         };
+    },
+
+    updateRemotePlayerPet3D: function(remote, p, now) {
+        if (!remote?.petSprite) return;
+        if (!shouldShowPetForPlayer(p) || !p.active_pet?.monster_id || p.isBattling) {
+            remote.petSprite.visible = false;
+            return;
+        }
+        const petPos = getPetRenderPosition(p, now, 1, false);
+        if (!petPos) {
+            remote.petSprite.visible = false;
+            return;
+        }
+        const px = petPos.x * this.unitSize;
+        const pz = petPos.y * this.unitSize;
+        remote.petSprite.position.set(px, 0.01, pz);
+        remote.petSprite.visible = true;
+
+        let mIdStr = String(p.active_pet.monster_id);
+        const monsterId = mIdStr.includes('_') ? parseInt(mIdStr.split('_')[1], 10) : parseInt(mIdStr, 10);
+        const anim = petPos.moving ? 'RUN' : 'IDLE';
+        if (!Number.isFinite(monsterId)) return;
+        if (remote.lastPetMonsterId === monsterId && remote.lastPetAnim === anim) return;
+        remote.lastPetMonsterId = monsterId;
+        remote.lastPetAnim = anim;
+        const ctx = remote.petCanvas.getContext('2d');
+        ctx.clearRect(0, 0, 128, 128);
+        ctx.save();
+        ctx.translate(64, 124);
+        map004PetRenderer.draw(ctx, monsterId, anim, 1.2, p.face === -1);
+        ctx.restore();
+        remote.petTexture.needsUpdate = true;
     },
 
     removeRemotePlayer3D: function(id) {
@@ -903,11 +1002,14 @@ export const map004Config = {
             this.three.scene.remove(remote.sprite);
             this.three.scene.remove(remote.billboard);
             if (remote.chatBillboard) this.three.scene.remove(remote.chatBillboard);
+            if (remote.petSprite) this.three.scene.remove(remote.petSprite);
             remote.texture?.dispose();
             remote.nameTexture?.dispose();
             remote.chatTexture?.dispose();
+            remote.petTexture?.dispose();
             remote.billboard?.material?.dispose();
             remote.chatBillboard?.material?.dispose();
+            remote.petSprite?.material?.dispose();
             delete this.three.remotePlayerSprites[id];
         }
     },
@@ -946,14 +1048,16 @@ export const map004Config = {
 
         const interpSliding = !!(interp && interp.prog < 1 && (interp.toX !== interp.fromX || interp.toY !== interp.fromY));
         const trainSliding = !!(remote.trainVisual && remote.trainVisual.isMoving);
-        const activelyMoving = interpSliding || trainSliding;
+        const networkWalking = !!(p.isMoving || p._visualMoving || p._isActuallyMoving3D
+            || isRemotePlayerVisuallyMoving(p, now));
+        const activelyMoving = interpSliding || trainSliding || networkWalking;
 
         if (activelyMoving) {
             remote.lastMoveActiveTime = now;
         }
 
         const useWalkAnim = activelyMoving ||
-            (remote.lastMoveActiveTime != null && (now - remote.lastMoveActiveTime) < MAP004_IDLE_DELAY_MS);
+            (remote.lastMoveActiveTime != null && (now - remote.lastMoveActiveTime) < MAP004_REMOTE_WALK_HOLD_MS);
 
         const modelIdx = Math.min(Math.max(parseInt(p.skin_id) || 0, 0), 9);
         let img = window.playerImages && window.playerImages[modelIdx]?.complete && window.idleImages && window.idleImages[modelIdx]?.complete ? (useWalkAnim ? window.playerImages[modelIdx] : window.idleImages[modelIdx]) : null;
@@ -1473,23 +1577,30 @@ export const map004Config = {
         return { x, y };
     },
 
-    syncPartyMapWithLeader: function(party, leader) {
+    syncPartyMapWithLeader: function(party, leader, payload = null) {
         if (!party || !leader?.currentMapId) return;
         const chain = [party.leader, ...(party.members || [])];
         const myIdx = Math.max(0, chain.indexOf(myId));
-        const slot = this.getPartySlotGrid(
-            leader.gridX,
-            leader.gridY,
-            myIdx,
-            leader.face ?? 1,
-            leader.currentView || leader.view || 'front'
-        );
+        const leaderGx = leader.gridX;
+        const leaderGy = leader.gridY;
+        const rawTrail = payload?.trailHistory ?? leader.positionHistory?.slice(0, 5);
+        const safeTrail = sanitizeTrailHistory(leaderGx, leaderGy, rawTrail);
+        const syncPayload = payload || {
+            gridX: leaderGx,
+            gridY: leaderGy,
+            trailHistory: safeTrail ?? undefined,
+            lastMoveDx: leader.lastMoveDx,
+            lastMoveDy: leader.lastMoveDy,
+        };
+        if (!payload && safeTrail) syncPayload.trailHistory = safeTrail;
+        const slot = getChainSlot(leader, myIdx, syncPayload);
         this.resetPartyTrainState();
-        this.three.partyTrain.frontId = party.leader;
+        const frontId = this.getPartyFrontPlayerId() || party.leader;
+        this.three.partyTrain.frontId = frontId;
         this.three.partyTrain.lastFrontGrid = [leader.gridX, leader.gridY];
         if (typeof window.executeMapTransition === 'function') {
             const opts = leader.currentMapId === 'map004'
-                ? { map004Level: leader.map004Level ?? 1 }
+                ? { map004Level: leader.map004Level ?? 1, partyMapSync: syncPayload }
                 : {};
             window.executeMapTransition(leader.currentMapId, slot.x, slot.y, opts);
         }
@@ -1499,7 +1610,7 @@ export const map004Config = {
         this.three.partyTrain = { frontId: null, lastFrontGrid: null };
     },
 
-    syncLocalPlayerFromGrid: function(gx, gy) {
+    syncLocalPlayerFromGrid: function(gx, gy, history = null) {
         this.three.px = gx;
         this.three.py = gy;
         this.three.startX = gx;
@@ -1519,8 +1630,15 @@ export const map004Config = {
             window.player.targetGridX = gx;
             window.player.targetGridY = gy;
             window.player.isMoving = false;
-            window.player.positionHistory = Array.from({ length: 2 }, () => [gx, gy]);
+            window.player.positionHistory = history
+                ? history.map((c) => [c[0], c[1]])
+                : Array.from({ length: 10 }, () => [gx, gy]);
         }
+    },
+
+    seedLeaderEntryTrail: function(gx, gy, entryDx, entryDy) {
+        if (!window.player) return;
+        window.player.positionHistory = seedTrailHistory(gx, gy, entryDx, entryDy, 10);
     },
 
     isLocalPartyMember: function() {
@@ -1543,45 +1661,23 @@ export const map004Config = {
     },
 
     getPartyBehindGrid: function(frontP) {
-        if (!frontP) return null;
-        if (frontP.positionHistory && frontP.positionHistory.length > 1) {
-            const [gx, gy] = frontP.positionHistory[1];
-            return { x: gx, y: gy };
-        }
-        const face = frontP.face || 1;
-        const view = frontP.currentView || frontP.view || 'front';
-        let x = frontP.gridX;
-        let y = frontP.gridY;
-        if (view === 'back' || view === 'DOWN') y += 1;
-        else if (view === 'front' || view === 'UP') y -= 1;
-        else x -= face;
-        return { x, y };
+        return getTrailSlot(frontP, 1);
     },
 
     isPartyTrainMember: function(p) {
-        if (!p?.partyChain || p.partyChain.length < 2) return false;
-        const idx = p.partyChain.indexOf(p.id);
-        return idx > 0;
+        return isPartyTrainMemberShared(p);
     },
 
-    /** 只有隊長自己嘅畫面先用火車視覺，避免覆蓋真實 network 位置 */
     shouldUsePartyTrainVisual: function(p) {
-        if (!this.isPartyTrainMember(p)) return false;
-        const party = window.myCurrentParty;
-        if (!party || party.leader !== myId) return false;
-        return p.partyChain?.[0] === party.leader;
+        return shouldUsePartyTrainVisualShared(p);
     },
 
     getPlayerSlotsBehindLeader: function(p) {
-        if (!this.isPartyTrainMember(p)) return 0;
-        return p.partyChain.indexOf(p.id);
+        return getPlayerSlotsBehindLeaderShared(p);
     },
 
     getPartyLeaderRef: function(p) {
-        if (!p?.partyChain?.length) return null;
-        const leaderId = p.partyChain[0];
-        if (leaderId === myId) return window.player;
-        return allPlayers[leaderId] || null;
+        return getPartyLeaderRefShared(p);
     },
 
     isLeaderMoving3D: function(leader, now) {
@@ -1592,124 +1688,20 @@ export const map004Config = {
         return !!(leader.isMoving || leader._visualMoving || getRemotePlayerInterpolation(leader, now));
     },
 
-    /** 隊長路徑上落後 N 格的理想格子（隊長視覺火車位） */
     getLeaderTrailSlot: function(leader, slotsBack, now) {
-        if (!leader || slotsBack <= 0) return null;
-        const hist = Array.isArray(leader.positionHistory) ? leader.positionHistory : [];
-        const moving = this.isLeaderMoving3D(leader, now);
+        return getChainVisualPosShared(leader, slotsBack, now, () => !!this.three.isMovingState);
+    },
 
-        if (moving) {
-            if (slotsBack === 1) {
-                return { gx: leader.gridX, gy: leader.gridY };
-            }
-            const idx = slotsBack - 1;
-            if (hist.length > idx) {
-                return { gx: hist[idx][0], gy: hist[idx][1] };
-            }
-        } else if (hist.length > slotsBack) {
-            return { gx: hist[slotsBack][0], gy: hist[slotsBack][1] };
-        }
-
-        let x = leader.gridX;
-        let y = leader.gridY;
-        const face = leader.face || 1;
-        const view = leader.currentView || leader.view || 'front';
-        for (let s = 0; s < slotsBack; s++) {
-            if (view === 'back' || view === 'DOWN') y += 1;
-            else if (view === 'front' || view === 'UP') y -= 1;
-            else x -= face;
-        }
-        return { gx: x, gy: y };
+    getChainVisualPos: function(leader, slotsBack, now) {
+        return getChainVisualPosShared(leader, slotsBack, now, () => !!this.three.isMovingState);
     },
 
     tickPartyTrainVisual: function(visual, idealGx, idealGy, now) {
-        if (!visual) {
-            return {
-                gx: idealGx,
-                gy: idealGy,
-                visualX: idealGx + 0.5,
-                visualY: idealGy + 0.5,
-                isMoving: false
-            };
-        }
-
-        const lagSteps = Math.abs(idealGx - visual.gx) + Math.abs(idealGy - visual.gy);
-        if (lagSteps >= 5) {
-            return {
-                gx: idealGx,
-                gy: idealGy,
-                visualX: idealGx + 0.5,
-                visualY: idealGy + 0.5,
-                isMoving: false
-            };
-        }
-
-        if (visual.gx === idealGx && visual.gy === idealGy) {
-            visual.isMoving = false;
-            visual.visualX = idealGx + 0.5;
-            visual.visualY = idealGy + 0.5;
-            return visual;
-        }
-
-        if (!visual.isMoving) {
-            const dx = idealGx - visual.gx;
-            const dy = idealGy - visual.gy;
-            let stepX = 0;
-            let stepY = 0;
-            if (Math.abs(dx) + Math.abs(dy) === 1) {
-                stepX = dx;
-                stepY = dy;
-            } else {
-                stepX = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
-                stepY = stepX === 0 ? Math.sign(dy) : 0;
-            }
-            visual.fromX = visual.gx;
-            visual.fromY = visual.gy;
-            visual.toX = visual.gx + stepX;
-            visual.toY = visual.gy + stepY;
-            visual.moveStartTime = now;
-            visual.moveDurationMs = computeMap004CatchUpDuration(
-                visual.gx, visual.gy, visual.toX, visual.toY, lagSteps, null
-            );
-            visual.isMoving = true;
-        }
-
-        if (visual.isMoving) {
-            const rawProg = Math.min((now - visual.moveStartTime) / visual.moveDurationMs, 1);
-            visual.visualX = visual.fromX + 0.5 + (visual.toX - visual.fromX) * rawProg;
-            visual.visualY = visual.fromY + 0.5 + (visual.toY - visual.fromY) * rawProg;
-            if (rawProg >= 1) {
-                visual.gx = visual.toX;
-                visual.gy = visual.toY;
-                visual.isMoving = false;
-            }
-        }
-
-        return visual;
+        return tickPartyTrainVisualShared(visual, idealGx, idealGy, now, map004TrainStepDuration);
     },
 
     computePartyFollowTarget: function(front) {
-        const train = this.three.partyTrain;
-        if (front.isMoving) {
-            return { x: front.gridX, y: front.gridY };
-        }
-
-        const fg = front.gridX;
-        const fy = front.gridY;
-        const last = train.lastFrontGrid;
-
-        if (!last) {
-            train.lastFrontGrid = [fg, fy];
-            return this.getPartyBehindGrid(front);
-        }
-
-        const [lastGx, lastGy] = last;
-        if (fg === lastGx && fy === lastGy) {
-            return this.getPartyBehindGrid(front);
-        }
-
-        train.lastFrontGrid = [fg, fy];
-        return { x: lastGx, y: lastGy };
+        return getTrailSlot(front, 1);
     },
 
     snapThreeToGrid: function(gx, gy, notify = true) {
@@ -1805,6 +1797,7 @@ export const map004Config = {
     },
 
     update3DPartyFollowTick: function() {
+        if (this.three.isMovingState) return;
         const now = performance.now();
         const party = window.myCurrentParty;
         if (!party || !this.isLocalPartyMember()) return;
@@ -1839,10 +1832,6 @@ export const map004Config = {
         if (this.three.px === target.x && this.three.py === target.y) return;
 
         const lagSteps = Math.abs(target.x - this.three.px) + Math.abs(target.y - this.three.py);
-        if (lagSteps >= 5) {
-            this.snapThreeToGrid(target.x, target.y);
-            return;
-        }
 
         const dx = target.x - this.three.px;
         const dy = target.y - this.three.py;
@@ -1856,6 +1845,9 @@ export const map004Config = {
             stepY = stepX === 0 ? Math.sign(dy) : 0;
         }
         if (stepX === 0 && stepY === 0) return;
+
+        const travel = getWorldTravelVector(front);
+        if (isBackwardWorldStep(stepX, stepY, travel)) return;
 
         const nGX = this.three.px + stepX;
         const nGY = this.three.py + stepY;

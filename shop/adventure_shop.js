@@ -87,6 +87,7 @@ let hoverSkillIndex = -1;
 let skillScrollOffset = 0;
 let skillTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false };
 let questTouchPointerId = null;
+let questZoomTapPending = null;
 
 let learnCatalog = [];
 let forgetCatalog = [];
@@ -986,6 +987,11 @@ export function initAdventureShop() {
             onPointerMove(e.clientX, e.clientY);
             return;
         }
+        if (currentView === VIEW.QUEST && isAdventureQuestZoomOpen()) {
+            onPointerMove(e.clientX, e.clientY);
+            questZoomTapPending = { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY };
+            return;
+        }
         onPointerMove(e.clientX, e.clientY);
         onPointerDown(e.clientX, e.clientY);
         if ((viewBeforeDown === VIEW.MAIN && (currentView === VIEW.LEARN || currentView === VIEW.FORGET)) ||
@@ -1018,6 +1024,14 @@ export function initAdventureShop() {
         onPointerMove(e.clientX, e.clientY);
     });
     canvas.addEventListener('pointerup', (e) => {
+        if (questZoomTapPending && e.pointerId === questZoomTapPending.pointerId) {
+            const pending = questZoomTapPending;
+            questZoomTapPending = null;
+            onPointerMove(pending.clientX, pending.clientY);
+            onPointerDown(pending.clientX, pending.clientY);
+            try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+            return;
+        }
         if (isAdventureQuestTouchScrollActive() && e.pointerId === questTouchPointerId) {
             const moved = adventureQuestPointerUpScroll();
             questTouchPointerId = null;
@@ -1042,6 +1056,7 @@ export function initAdventureShop() {
     });
     canvas.addEventListener('pointercancel', () => {
         skillTouchScroll.active = false;
+        questZoomTapPending = null;
         adventureQuestPointerUpScroll();
         questTouchPointerId = null;
     });

@@ -4,10 +4,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
     <title>Pika Online - 模組化 Mode 7 版本</title>
 
     <!-- 引入樣式表 -->
-    <link rel="stylesheet" href="style.css?v=20260621h">
+    <link rel="stylesheet" href="style.css">
     
     <!-- UI 優化樣式 -->
     <style>
@@ -19,56 +22,104 @@
             flex-shrink: 0;
             width: 100%;
             box-sizing: border-box;
-            padding: 2px 5px;
-            font-size: 11px; /* 使用更小的字體 */
+            padding: 2px 4px;
+            font-size: 10px;
             background: rgba(0,0,0,0.3);
             border-radius: 4px;
-            margin-bottom: 5px;
-            color: white; /* ✨ 將內部預設文字顏色改為白色 */
+            margin-bottom: 2px;
+            color: white;
+            position: relative;
+            z-index: 300;
+            touch-action: manipulation;
+        }
+
+        #coords {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 55vw;
+            font-size: 10px;
+            line-height: 1.2;
+        }
+
+        @media (max-width: 400px) {
+            .coords-label { display: none; }
         }
 
         /* 玩家資訊區域 (計數器與彈出框的容器) */
         #player-info {
-            position: relative; /* 為了彈出框的絕對定位 */
+            position: relative;
+            touch-action: manipulation;
+            flex-shrink: 0;
         }
 
-        /* 玩家計數器 */
+        /* 玩家計數器：視覺緊湊，::before 擴大觸控區 */
         #player-counter {
+            position: relative;
             cursor: pointer;
-            padding: 3px 5px;
-            border-radius: 3px;
+            padding: 4px 8px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: flex-end;
+            border-radius: 4px;
+            font-size: 11px;
+            line-height: 1.2;
             transition: background 0.2s;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        #player-counter::before {
+            content: '';
+            position: absolute;
+            inset: -10px -8px;
         }
         #player-counter:hover {
             background: rgba(255,255,255,0.2);
         }
 
+        #player-list-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 305;
+            background: transparent;
+        }
+        #player-list-backdrop.visible {
+            display: block;
+        }
+
         /* 玩家列表彈出框 */
         #player-list-popup {
-            display: none; /* 預設隱藏 */
+            display: none;
             position: absolute;
             top: 100%;
             right: 0;
-            background: rgba(0,0,0,0.85);
+            margin-top: 2px;
+            background: rgba(0,0,0,0.9);
             border: 1px solid #888;
             border-radius: 4px;
-            padding: 5px;
-            min-width: 120px;
-            z-index: 10;
-            max-height: 150px;
+            padding: 4px 0;
+            min-width: 140px;
+            z-index: 310;
+            max-height: min(50vh, 240px);
             overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            touch-action: pan-y;
         }
         #player-list-popup.visible {
-            display: block; /* 用於 JS 切換顯示 */
+            display: block;
         }
         #player-list {
             list-style: none;
             padding: 0;
             margin: 0;
-            color: white; /* 確保彈出列表的文字也是白色 */
+            color: white;
         }
         #player-list li {
-            padding: 2px 5px;
+            padding: 6px 10px;
+            font-size: 12px;
             border-bottom: 1px solid #444;
         }
         #player-list li:last-child {
@@ -116,10 +167,11 @@
     </audio>
 
     <!-- 全新設計的頂部狀態列 -->
+    <div id="player-list-backdrop"></div>
     <div id="status-bar">
-        <div id="coords">座標: <span id="pos" style="color:#ffea00">...</span> | <span id="st">初始化中...</span></div>
+        <div id="coords"><span class="coords-label">座標: </span><span id="pos" style="color:#ffea00">...</span> | <span id="st">初始化中…</span></div>
         <div id="player-info">
-            <div id="player-counter">線上玩家: (0)</div>
+            <div id="player-counter">線上(0)</div>
             <div id="player-list-popup">
                 <ul id="player-list"></ul>
             </div>
@@ -151,6 +203,8 @@
             <input type="text" id="chat-msg" placeholder="輸入訊息..." maxlength="30">
             <button id="chat-btn">發送</button>
         </div>
+        <button type="button" id="shortcut-book-btn" class="shortcut-fab" aria-label="冒險手冊">📜</button>
+        <button type="button" id="shortcut-action-btn" class="shortcut-fab" aria-label="指令功能">⚡</button>
         <div id="joyBox"><div id="joyStick"></div></div>
     </div>
 
@@ -162,7 +216,7 @@
     <script src="function/action.js"></script>
     
     <!-- 遊戲主入口 -->
-    <script type="module" src="modules/game.js?v=20260628a"></script>
+    <script type="module" src="modules/game.js"></script>
 
 </body>
 </html>
