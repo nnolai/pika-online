@@ -2704,15 +2704,17 @@ function buildPvpInitialUnits(challengerMeta, opponentMeta, be) {
             mp: meta.masteryMpBonus || 0,
             hp: meta.masteryHpBonus || 0,
         });
+        const effectiveMaxHp = Math.max(stats.hp, Number(meta.max_hp) || 0);
+        const effectiveMaxMp = Math.max(stats.mp, Number(meta.max_mp) || 0);
         units.push({
             unitId: heroUnitId,
             name: meta.name,
             side,
             slotNumber: heroSlot,
-            hp: meta.hp ?? stats.hp,
-            maxHp: stats.hp,
-            mp: meta.mp ?? stats.mp,
-            maxMp: stats.mp,
+            hp: meta.hp != null ? Math.min(effectiveMaxHp, Number(meta.hp)) : effectiveMaxHp,
+            maxHp: effectiveMaxHp,
+            mp: meta.mp != null ? Math.min(effectiveMaxMp, Number(meta.mp)) : effectiveMaxMp,
+            maxMp: effectiveMaxMp,
             atk: stats.atk,
             def: stats.def,
             agi: stats.agi,
@@ -2771,8 +2773,10 @@ function buildPartyBattleUnit(socket, unitId) {
         username: socket.data.username || null,
         name: socket.data.name || socket.data.char_name || '隊員',
         bp: socket.data.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 },
-        hp: socket.data.hp || 100,
-        mp: socket.data.mp || 50,
+        hp: socket.data.hp ?? 100,
+        mp: socket.data.mp ?? 50,
+        max_hp: socket.data.max_hp ?? socket.data.maxHp ?? null,
+        max_mp: socket.data.max_mp ?? socket.data.maxMp ?? null,
         skin: socket.data.skin_id || 0,
         battle_pos: socket.data.battle_pos || 1,
         skills: Array.isArray(socket.data.skills) ? socket.data.skills : [],
@@ -2787,6 +2791,30 @@ function buildPartyBattleUnit(socket, unitId) {
             ai_commands: pet.ai_commands,
         } : null,
     };
+}
+
+async function buildPartyBattleUnitAsync(socket, unitId) {
+    const base = buildPartyBattleUnit(socket, unitId);
+    const charId = base.char_id;
+    if (!charId) return base;
+    try {
+        const rows = await dbAll('SELECT hp, mp, max_hp, max_mp FROM users WHERE id = ?', [charId]);
+        if (rows.length > 0) {
+            const u = rows[0];
+            const maxHp = Math.max(0, Number(u.max_hp) || 0);
+            const maxMp = Math.max(0, Number(u.max_mp) || 0);
+            const hpRaw = Number(u.hp ?? maxHp);
+            const mpRaw = Number(u.mp ?? maxMp);
+            base.max_hp = maxHp || base.max_hp;
+            base.max_mp = maxMp || base.max_mp;
+            base.hp = Math.max(0, maxHp > 0 ? Math.min(maxHp, hpRaw) : hpRaw);
+            base.mp = Math.max(0, maxMp > 0 ? Math.min(maxMp, mpRaw) : mpRaw);
+        }
+        base.skills = await formatCharSkills(charId);
+    } catch (e) {
+        console.warn('[buildPartyBattleUnitAsync]', e.message);
+    }
+    return base;
 }
 
 async function buildEnemyUnits(tierInfo) {
@@ -2884,15 +2912,17 @@ function buildInitialUnits(partyUnits, enemies, be) {
                 hp: member.masteryHpBonus ?? sumHpMasteryFromSkills(member.skills),
             };
         const stats = engine.calcHeroStats(member.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 }, masteryInput);
+        const effectiveMaxHp = Math.max(stats.hp, Number(member.max_hp) || 0);
+        const effectiveMaxMp = Math.max(stats.mp, Number(member.max_mp) || 0);
         const unit = {
             unitId: member.unitId,
             name: member.name,
             side: 'blue',
             slotNumber: heroSlot,
-            hp: member.hp ?? stats.hp,
-            maxHp: stats.hp,
-            mp: member.mp ?? stats.mp,
-            maxMp: stats.mp,
+            hp: member.hp != null ? Math.min(effectiveMaxHp, Number(member.hp)) : effectiveMaxHp,
+            maxHp: effectiveMaxHp,
+            mp: member.mp != null ? Math.min(effectiveMaxMp, Number(member.mp)) : effectiveMaxMp,
+            maxMp: effectiveMaxMp,
             atk: stats.atk,
             def: stats.def,
             agi: stats.agi,
@@ -3164,8 +3194,9 @@ async function simulateRound(battleId) {
             if (!skillMeta) continue;
             const level = skillEntry?.level || 1;
             const mpCost = be.computeSkillMpCost(skillMeta.baseMp, level, skillMeta);
-            if ((attacker.mp ?? 0) < mpCost) continue;
-            attacker.mp = Math.max(0, (attacker.mp ?? 0) - mpCost);
+            const curMp = attacker.mp ?? attacker.maxMp ?? 0;
+            if (curMp < mpCost) continue;
+            attacker.mp = Math.max(0, curMp - mpCost);
 
             if (!session.skillUses) session.skillUses = {};
             const charId = partyMeta?.char_id;
@@ -4326,12 +4357,14 @@ io.on('connection', socket => {
 
         const uniqueMemberIds = [...new Set(party.memberIds.filter(id => id !== party.leaderId))];
         const recipients = [party.leaderId, ...uniqueMemberIds];
-        const partyUnits = [buildPartyBattleUnit(socket, 'player-main')];
+        const partyUnits = [await buildPartyBattleUnitAsync(socket, 'player-main')];
 
-        uniqueMemberIds.forEach((memberId) => {
+        for (const memberId of uniqueMemberIds) {
             const memberSocket = io.sockets.sockets.get(memberId);
-            if (memberSocket && memberSocket.data) partyUnits.push(buildPartyBattleUnit(memberSocket, `player-${memberId}`));
-        });
+            if (memberSocket?.data) {
+                partyUnits.push(await buildPartyBattleUnitAsync(memberSocket, `player-${memberId}`));
+            }
+        }
 
         await enrichPartyUnitsMasteryAtk(partyUnits);
         await enrichPartyUnitsWeaponStats(partyUnits);
@@ -4411,8 +4444,8 @@ io.on('connection', socket => {
                 return socket.emit('pvp_error', { message: '需在同一張地圖才能切磋' });
             }
 
-            const challengerUnit = buildPartyBattleUnit(socket, 'player-main');
-            const opponentUnit = buildPartyBattleUnit(targetSocket, 'player-opponent');
+            const challengerUnit = await buildPartyBattleUnitAsync(socket, 'player-main');
+            const opponentUnit = await buildPartyBattleUnitAsync(targetSocket, 'player-opponent');
             await enrichPartyUnitsMasteryAtk([challengerUnit, opponentUnit]);
             await enrichPartyUnitsWeaponStats([challengerUnit, opponentUnit]);
             const battleId = `pvp-${socket.id}-${targetId}-${Date.now()}`;

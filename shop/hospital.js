@@ -720,6 +720,7 @@ async function performHeal(index, { partialMp = false } = {}) {
         if (data.gold != null) player.gold = data.gold;
         if (data.maxHp != null) player.max_hp = data.maxHp;
         if (data.maxMp != null) player.max_mp = data.maxMp;
+        sendPlayerState(player);
 
         const isFree = data.cost === 0;
         if (data.cost > 0) playCoinPaySound();

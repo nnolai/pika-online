@@ -144,6 +144,13 @@ function resolveBattleHeroHpMp(rawData, heroStats) {
     };
 }
 
+function getUnitMp(unit) {
+    if (!unit) return 0;
+    if (unit.curMp != null) return Math.max(0, Number(unit.curMp));
+    if (unit.mp != null) return Math.max(0, Number(unit.mp));
+    return Math.max(0, Number(unit.maxMp ?? 0));
+}
+
 function resolveLootDisplayName(itemId, fallbackName) {
     const id = Number(itemId) || 0;
     const info = typeof window.getItemInfo === 'function' ? window.getItemInfo(String(id)) : null;
@@ -782,7 +789,7 @@ export class GameController {
     }
 
     getDecisionHeroes() {
-        if (this.pvpBattle) {
+        if (this.pvpBattle || this.partyBattle) {
             const owned = this.getOwnerUnitIds();
             return this.units.filter(u => u.isHero && u.alive && owned.includes(u.id));
         }
@@ -1129,6 +1136,13 @@ export class GameController {
         if (this.partyBattle && !this.pvpBattle && !this.isOwnedUnit(unit)) {
             this.currentDecisionIndex++;
             this.nextUnitDecision();
+            return;
+        }
+        if (this.partyBattle && this.isOwnedUnit(unit)) {
+            this.gameState.phase = 'decision';
+            this.gridWrapper.style.display = 'grid';
+            this.menuZone.style.pointerEvents = 'auto';
+            this.restoreMainMenuGrid();
         }
     }
 
@@ -1166,7 +1180,7 @@ export class GameController {
         this.gridWrapper.innerHTML = '';
         skills.forEach((sk) => {
             const mp = sk.computedStats?.mpCost ?? sk.meta?.baseMp ?? 0;
-            const curMp = curUnit.curMp ?? curUnit.mp ?? 0;
+            const curMp = getUnitMp(curUnit);
             const btn = document.createElement('button');
             btn.className = 'battle-cmd-btn';
             btn.innerHTML = `<span class="btn-text">${sk.name} Lv${sk.level}<br>${mp} MP</span>`;
