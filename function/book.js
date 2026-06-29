@@ -2444,6 +2444,7 @@ function initBookSystem() {
                     if (cs.appraiseMaxLvl) extra = ' · 可鑑 Lv' + cs.appraiseMaxLvl;
                     if (cs.meditateMp) extra = ' · 冥想 +' + cs.meditateMp + ' MP';
                     if (cs.darkRitualHint) extra = ' · ' + cs.darkRitualHint;
+                    if (cs.gatherHint) extra = ' · ' + cs.gatherHint;
                     if (cs.recoveryPct) extra = ' · 回復 ' + cs.recoveryPct + '%上限MP · 冷卻10分';
                     if (sk.cooldownRemainingMs > 0) {
                         const remainSec = Math.ceil(sk.cooldownRemainingMs / 1000);
@@ -2609,6 +2610,39 @@ function initBookSystem() {
             const localData = JSON.parse(localStorage.getItem('game_user_data'));
             const charId = localData ? (localData.char_id || localData.id) : null;
             if (!charId) return alert('請先登入');
+
+            if (skillKey === 'life_logging') {
+                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
+                if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
+                if ((window.currentMapConfig?.currentLevel ?? 1) !== 1) return alert('請前往地下城第1層');
+                if (window.myCurrentParty) return alert('採集只能單人進行');
+                if ((window.player?.mp ?? 0) < 5) return alert('MP 不足，需要 5');
+                if (typeof window.setGatherTargetMode === 'function') {
+                    window.setGatherTargetMode(true, 'life_logging');
+                    alert('🪓【伐木模式】請點擊枯枝原木樹妖');
+                    const overlay = document.getElementById('book-overlay');
+                    if (overlay) overlay.style.display = 'none';
+                } else {
+                    alert('連線未就緒');
+                }
+                return;
+            }
+            if (skillKey === 'life_mining') {
+                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
+                if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
+                if ((window.currentMapConfig?.currentLevel ?? 1) !== 3) return alert('請前往地下城第3層');
+                if (window.myCurrentParty) return alert('採集只能單人進行');
+                if ((window.player?.mp ?? 0) < 5) return alert('MP 不足，需要 5');
+                if (typeof window.setGatherTargetMode === 'function') {
+                    window.setGatherTargetMode(true, 'life_mining');
+                    alert('⛏️【挖礦模式】請點擊銅礦石食人花');
+                    const overlay = document.getElementById('book-overlay');
+                    if (overlay) overlay.style.display = 'none';
+                } else {
+                    alert('連線未就緒');
+                }
+                return;
+            }
 
             if (skillKey === 'life_dark_ritual') {
                 if (window.isBattling || window.isInTrade) return alert('目前無法使用');

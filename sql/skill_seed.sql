@@ -27,7 +27,9 @@ VALUES
   ('life_magic_mastery', '魔力精通',   'life',   'mastery',  10,  0, NULL, '被動：MP上限 +150/LV'),
   ('life_mp_recovery', '魔力恢復',   'life',   'support',  10,  0, NULL, '每10分鐘回復自身10%上限MP，每升Lv +4%'),
   ('life_stamina_mastery', '體力精通', 'life',   'mastery',  10,  0, NULL, '被動：HP上限 +70/LV'),
-  ('life_dark_ritual',     '黑暗儀式', 'life',   'support',  10, 10, NULL, '原地遇敵（map004）')
+  ('life_dark_ritual',     '黑暗儀式', 'life',   'support',  10, 10, NULL, '原地遇敵（map004）'),
+  ('life_logging',         '伐木',     'life',   'gather',   10,  5, NULL, 'map004 伐木採集（每次 -5 MP）'),
+  ('life_mining',          '挖礦',     'life',   'mining',   10,  5, NULL, 'map004 挖礦採集（每次 -5 MP）')
 ON DUPLICATE KEY UPDATE
   `name` = VALUES(`name`),
   `category` = VALUES(`category`),

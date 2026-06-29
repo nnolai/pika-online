@@ -58,6 +58,16 @@ const SKILL_CATALOG = {
         baseMp: 10, learnPrice: 500, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
         skillKind: 'dark_ritual',
     },
+    life_logging: {
+        skillKey: 'life_logging', name: '伐木', category: 'life', subCategory: 'gather',
+        baseMp: 5, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'gather_wood',
+    },
+    life_mining: {
+        skillKey: 'life_mining', name: '挖礦', category: 'life', subCategory: 'mining',
+        baseMp: 5, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'gather_ore',
+    },
     ml_v2_combo: {
         skillKey: 'ml_v2_combo', name: '連擊', category: 'battle', subCategory: 'physical',
         baseMp: 10, mpPerLevel: 5, powerMult: 0.7, isMagic: false, isHeal: false, effectId: 'ml_v2_combo',
@@ -128,6 +138,8 @@ const SKILL_CATALOG = {
 const WEAPON_SHOP_SKILL_KEYS = [
     'ml_v2_combo',
     'ml_v2_power_slash',
+    'life_logging',
+    'life_mining',
 ];
 
 const MAGIC_SHOP_SKILL_KEYS = [
@@ -154,7 +166,7 @@ const ADVENTURE_SHOP_SKILL_KEYS = [
 const ITEM_SHOP_SKILL_KEYS = ['life_appraise'];
 const PET_SHOP_SKILL_KEYS = ['ml_recover'];
 const ARMOR_SHOP_SKILL_KEYS = ['life_stamina_mastery'];
-const GROCERY_SHOP_SKILL_KEYS = ['life_meditate'];
+const GROCERY_SHOP_SKILL_KEYS = ['life_meditate', 'life_logging', 'life_mining'];
 
 const STAT_MASTERY_BATTLE_EXP_KEYS = [
     'life_magic_mastery',

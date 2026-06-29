@@ -881,8 +881,7 @@ function getTrainVisualDrawView(p) {
     return { currentView: p.currentView || p.view || 'front', face: p.face || 1 };
 }
 
-function drawBattleStatusBubble(targetCtx, dH, advTitle = '') {
-    const label = '⚔️';
+function drawBattleStatusBubble(targetCtx, dH, advTitle = '', label = '⚔️') {
     targetCtx.font = 'bold 18px sans-serif';
     targetCtx.textAlign = 'center';
     targetCtx.textBaseline = 'middle';
@@ -902,7 +901,7 @@ function drawBattleStatusBubble(targetCtx, dH, advTitle = '') {
     targetCtx.fillText(label, 0, by + bh / 2);
 }
 
-function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '', isBattling = false) {
+function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '', isBattling = false, battleBubbleEmoji = '⚔️') {
     let now = Date.now();
     
     const idleGrace = isOtherPlayer ? REMOTE_IDLE_DELAY_MS : 200;
@@ -950,7 +949,7 @@ function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, 
     }
 
     if (isBattling) {
-        drawBattleStatusBubble(targetCtx, dH, advTitle);
+        drawBattleStatusBubble(targetCtx, dH, advTitle, battleBubbleEmoji || '⚔️');
     } else if (msg && mt > 0 && now - mt < 4000) {
         targetCtx.font = "bold 12px sans-serif";
         let tw = targetCtx.measureText(msg).width;
@@ -1149,7 +1148,8 @@ export function renderLoop(timestamp, renderOptions = {}) {
                     dH,
                     !ent.isMe,
                     advTitle,
-                    !!ent.p.isBattling
+                    !!ent.p.isBattling,
+                    ent.p.battleBubbleEmoji || '⚔️'
                 );
             } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                 try {
@@ -1312,7 +1312,8 @@ export function renderLoop(timestamp, renderOptions = {}) {
                         standardHeight,
                         !ent.isMe,
                         '',
-                        !!ent.p.isBattling
+                        !!ent.p.isBattling,
+                        ent.p.battleBubbleEmoji || '⚔️'
                     );
                  } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                      try {

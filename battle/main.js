@@ -290,6 +290,23 @@ export class GameController {
             .btn-icon { font-size:1.1rem; filter:drop-shadow(1px 1px 1px rgba(0,0,0,.8)); line-height:1; }
             .btn-text { letter-spacing:1px; }
 
+            #battle-grid-wrapper.battle-gather-flee-grid {
+                display: grid !important;
+                grid-template-columns: repeat(3, 1fr) !important;
+                grid-template-rows: repeat(2, 1fr) !important;
+                gap: 6px !important;
+                width: 100% !important;
+                height: 100% !important;
+            }
+            .battle-gather-flee-btn {
+                grid-column: 3 !important;
+                grid-row: 2 !important;
+                width: 100% !important;
+                height: 100% !important;
+                min-height: 0 !important;
+                padding: 6px 0 !important;
+            }
+
             #battle-pure-timer {
                 position: absolute;
                 top: 25px;
@@ -732,6 +749,13 @@ export class GameController {
                     pet_id: parseInt(eData.id), monsterKey: mIdString,
                     attributes: eData.attributes || null,
                 };
+                if (this.tierInfo?.gatherBattle) {
+                    unit.gatherInvincible = true;
+                    unit.curHp = 99999;
+                    unit.maxHp = 99999;
+                    unit.hp = 99999;
+                    unit.displayHp = 99999;
+                }
                 this.initUnitPos3D(unit, true);
                 this.units.push(unit);
             }
@@ -914,6 +938,23 @@ export class GameController {
         }, { passive: false });
     }
 
+    isGatherFleeOnly() {
+        return !!(this.tierInfo?.gatherBattle || this.tierInfo?.fleeOnly);
+    }
+
+    buildGatherFleeGrid() {
+        if (!this.gridWrapper) return;
+        this.gridWrapper.innerHTML = '';
+        this.gridWrapper.className = 'battle-gather-flee-grid';
+        this.gridWrapper.style.display = 'grid';
+        const btn = document.createElement('button');
+        btn.className = 'battle-cmd-btn battle-gather-flee-btn';
+        btn.innerHTML = `<span class="btn-icon">💨</span><span class="btn-text">逃跑</span>`;
+        btn.style.cursor = 'pointer';
+        btn.onclick = () => this.handleMenuSelect(5);
+        this.gridWrapper.appendChild(btn);
+    }
+
     createBattleMenu() {
         const container = document.getElementById('gameCanvas-container');
         
@@ -934,6 +975,10 @@ export class GameController {
         const gridWrapper = document.createElement('div');
         gridWrapper.id = 'battle-grid-wrapper';
         gridWrapper.style = "display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; height: 100%; pointer-events: auto;";
+        if (this.isGatherFleeOnly()) {
+            this.gridWrapper = gridWrapper;
+            this.buildGatherFleeGrid();
+        } else {
         const menuOptions = [
             { label: "攻擊", icon: "⚔️" }, { label: "防禦", icon: "🛡️" }, { label: "技能", icon: "✨" },
             { label: "物品", icon: "🎒" }, { label: "位置", icon: "📍" }, { label: "逃跑", icon: "💨" }
@@ -946,6 +991,7 @@ export class GameController {
             btn.onclick = () => this.handleMenuSelect(idx);
             gridWrapper.appendChild(btn);
         });
+        }
         menuZone.appendChild(gridWrapper);
         const cancelBtn = document.createElement('button');
         cancelBtn.id = 'battle-cancel-btn';
@@ -1161,6 +1207,10 @@ export class GameController {
     }
 
     autoSelectCommands() {
+        if (this.tierInfo?.gatherBattle) {
+            this.autoSelectGatherCommands();
+            return;
+        }
         const aliveHeroes = this.getDecisionHeroes();
         for (let i = this.currentDecisionIndex; i < aliveHeroes.length; i++) {
             if (this.partyBattle && !this.pvpBattle && !this.isOwnedUnit(aliveHeroes[i])) continue;
@@ -1168,8 +1218,26 @@ export class GameController {
         }
     }
 
+    autoSelectGatherCommands() {
+        const boss = this.units.find(u => u.side === 'red' && u.alive);
+        const aliveHeroes = this.getDecisionHeroes();
+        for (let i = this.currentDecisionIndex; i < aliveHeroes.length; i++) {
+            if (this.partyBattle && !this.pvpBattle && !this.isOwnedUnit(aliveHeroes[i])) continue;
+            if (boss) {
+                this.commandQueue.push({ attackerId: aliveHeroes[i].id, type: 'attack', targetId: boss.id });
+            } else {
+                this.commandQueue.push({ attackerId: aliveHeroes[i].id, type: 'defense' });
+            }
+        }
+    }
+
     restoreMainMenuGrid() {
         if (!this.gridWrapper) return;
+        if (this.isGatherFleeOnly()) {
+            this.buildGatherFleeGrid();
+            return;
+        }
+        this.gridWrapper.className = '';
         this.gridWrapper.innerHTML = '';
         const menuOptions = [
             { label: "攻擊", icon: "⚔️" }, { label: "防禦", icon: "🛡️" }, { label: "技能", icon: "✨" },
@@ -1962,6 +2030,19 @@ export class GameController {
         aiUnits.forEach(unit => {
             const isPetUnit = unit.id.startsWith('player-pet') || unit.id === 'pet-main'
                 || (unit.side === 'blue' && unit.id.startsWith('pet-'));
+            if (this.tierInfo?.gatherBattle && unit.side === 'red') {
+                this.commandQueue.push({ attackerId: unit.id, type: 'defense' });
+                return;
+            }
+            if (this.tierInfo?.gatherBattle && isPetUnit) {
+                const boss = this.units.find(u => u.side === 'red' && u.alive);
+                if (boss) {
+                    this.commandQueue.push({ attackerId: unit.id, type: 'attack', targetId: boss.id });
+                } else {
+                    this.commandQueue.push({ attackerId: unit.id, type: 'skip' });
+                }
+                return;
+            }
             if (isPetUnit) {
                 if (unit.ai_commands && unit.ai_commands.length > 0) {
                     const command = unit.ai_commands[Math.floor(Math.random() * unit.ai_commands.length)];
@@ -2167,8 +2248,97 @@ export class GameController {
             if (this.checkBattleEnd()) return;
         }
 
+        if (this.tierInfo?.gatherBattle) {
+            await this.settleGatherRound();
+            return;
+        }
+
         this.startTurnCountdown();
         this.startDecisionPhase();
+    }
+
+    async settleGatherRound() {
+        if (this._gatherSettling) return;
+        this._gatherSettling = true;
+        try {
+            const boss = this.units.find(u => u.side === 'red' && u.alive);
+            const playerUnit = this.units.find(u => u.id === 'player-main');
+            const itemId = this.tierInfo?.gatherRewardItemId ?? 301;
+            const skillKey = this.tierInfo?.gatherSkillKey ?? 'life_logging';
+            const mpCost = this.tierInfo?.gatherMpCost ?? 5;
+
+            if (boss && playerUnit) {
+                const from3D = boss.pos3D || this.renderer.getSlot3D(boss.slotNumber);
+                const to3D = playerUnit.pos3D || this.renderer.getSlot3D(playerUnit.slotNumber);
+                if (this.renderer?.triggerLootDrop) {
+                    await this.renderer.triggerLootDrop(from3D, to3D, itemId);
+                }
+            }
+
+            const localData = JSON.parse(localStorage.getItem('game_user_data') || '{}');
+            const charId = localData.char_id || localData.id;
+            const res = await fetch('https://molai.mycloudnas.com:3001/gather-round', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ charId, skillKey, itemId, qty: 1 }),
+            });
+            const data = await res.json();
+            if (!data.success) {
+                alert(data.message || '採集失敗');
+                this._gatherSettling = false;
+                this.endBattle(false, true);
+                return;
+            }
+            if (window.player) {
+                window.player.mp = data.mp;
+                if (data.hp != null) window.player.hp = data.hp;
+            }
+            if (playerUnit) {
+                playerUnit.curMp = data.mp;
+                playerUnit.mp = data.mp;
+                if (data.hp != null) playerUnit.curHp = data.hp;
+            }
+            if (data.skillKey && Array.isArray(window.playerSkills)) {
+                const sk = window.playerSkills.find((s) => s.skillKey === data.skillKey);
+                if (sk) {
+                    sk.level = data.level;
+                    sk.exp = data.exp;
+                }
+            }
+            if (typeof window.sendPlayerState === 'function' && window.player) {
+                window.sendPlayerState({ ...window.player, mp: data.mp, hp: data.hp ?? window.player.hp });
+            }
+            const toast = data.message || `採集成功，得到 ${data.itemName || '素材'} x1`;
+            try {
+                const { addSystemChatMessage } = await import('../modules/chat.js');
+                addSystemChatMessage(toast);
+            } catch (_) {
+                alert(toast);
+            }
+
+            if ((data.mp ?? 0) < mpCost) {
+                alert('MP 不足，自動結束採集');
+                this._gatherSettling = false;
+                this.endBattle(false, true);
+                return;
+            }
+
+            if (boss) {
+                boss.curHp = boss.maxHp;
+                boss.displayHp = boss.maxHp;
+                boss.alive = true;
+            }
+
+            this.commandQueue = [];
+            this.currentDecisionIndex = 0;
+            this._gatherSettling = false;
+            this.startTurnCountdown();
+            this.startDecisionPhase();
+        } catch (e) {
+            console.error('[settleGatherRound]', e);
+            this._gatherSettling = false;
+            this.endBattle(false, true);
+        }
     }
 
     async playTechChargeAtHome(attacker, target, effectId, level = 1, hitCount = null) {
@@ -2225,6 +2395,13 @@ export class GameController {
         if (dmg > 0 && !opts.skipShake) target.shake = 10;
 
         const killed = !opts.deferDeath && wasAlive && !target.alive && target.side === 'red';
+        if (target.gatherInvincible) {
+            target.curHp = target.maxHp;
+            if (target.hp !== undefined) target.hp = target.maxHp;
+            target.displayHp = target.maxHp;
+            target.alive = true;
+            return { dmg: dmg || 0, missed: false, wasAlive, killed: false };
+        }
         if (killed) {
             this.killLog.push({
                 killerId: attacker.id,
@@ -2847,6 +3024,17 @@ export class GameController {
     checkBattleEnd() {
         if (this.partyBattle) return false;
         const isLiving = (u) => u.alive && u.curHp > 0;
+        if (this.tierInfo?.gatherBattle) {
+            const blueAlive = this.units.some(u => u.side === 'blue' && isLiving(u));
+            if (!blueAlive) {
+                if (!this.isFinalizingBattle) {
+                    this.isFinalizingBattle = true;
+                    this.endBattle(false);
+                }
+                return true;
+            }
+            return false;
+        }
         const blueAlive = this.units.some(u => u.side === 'blue' && isLiving(u));
         const redAlive = this.units.some(u => u.side === 'red' && isLiving(u));
         if (!redAlive) {
@@ -2878,6 +3066,7 @@ export class GameController {
                 if (playerUnit) await this.syncBattleHpOnly(playerUnit);
             }
             window.isBattling = false;
+            if (typeof window.clearBattleBubbleEmoji === 'function') window.clearBattleBubbleEmoji();
             if (typeof window.sendBattleStatus === 'function') window.sendBattleStatus(false);
             if (typeof window.sendPlayerState === 'function' && window.player) {
                 window.sendPlayerState({ ...window.player, isBattling: false });
@@ -3025,6 +3214,7 @@ export class GameController {
 
         window.isBattling = false;
         this.partyBattleEnded = true;
+        if (typeof window.clearBattleBubbleEmoji === 'function') window.clearBattleBubbleEmoji();
         if (typeof window.sendBattleStatus === 'function') window.sendBattleStatus(false);
         if (typeof window.sendPlayerState === 'function' && window.player) {
             window.sendPlayerState({ ...window.player, isBattling: false });

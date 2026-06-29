@@ -689,6 +689,11 @@ function injectCurrentState(state) {
         } catch (_) {}
     }
     state.isBattling = !!window.isBattling;
+    if (window.isBattling && window.battleBubbleEmoji) {
+        state.battleBubbleEmoji = window.battleBubbleEmoji;
+    } else {
+        state.battleBubbleEmoji = null;
+    }
 
     if (player?.positionHistory?.length && window.myCurrentParty?.leader === myId) {
         const gx = player.gridX;
@@ -713,7 +718,10 @@ function injectCurrentState(state) {
 
 export function sendBattleStatus(isBattling) {
     if (socket && socket.connected) {
-        socket.emit('battle_status', { isBattling: !!isBattling });
+        socket.emit('battle_status', {
+            isBattling: !!isBattling,
+            battleBubbleEmoji: isBattling ? (window.battleBubbleEmoji || '⚔️') : null,
+        });
     }
 }
 

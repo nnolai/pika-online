@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_29_6_2026_16';
+const CLIENT_BUILD = 'ver_29_6_2026_21';
 
 const express = require('express');
 const https = require('https'); 
@@ -345,6 +345,8 @@ function skillShopDetailLabel(meta) {
     }
     if (meta.isHeal) return `MP ${meta.baseMp ?? 10} · 恢復魔法`;
     if (meta.skillKey === 'life_meditate') return 'MP 0 · 冥想回魔';
+    if (meta.skillKind === 'gather_wood') return 'MP 5 · map004 伐木採集';
+    if (meta.skillKind === 'gather_ore') return 'MP 5 · map004 挖礦採集';
     if (meta.skillKind === 'dark_ritual') return 'MP 10 · 原地遇敵（map004）';
     if (meta.skillKind === 'mp_mastery') {
         return `被動 · MP上限 +${meta.mpPerLevel || 0}/LV · 每場戰鬥練功`;
@@ -956,6 +958,8 @@ const SKILL_SEED_DESCRIPTIONS = {
     life_appraise: '鑑定物品等級',
     life_meditate: '非戰鬥回復 MP',
     life_dark_ritual: '原地遇敵（map004）',
+    life_logging: 'map004 伐木採集（每次 -5 MP，+5 技能EXP）',
+    life_mining: 'map004 挖礦採集（每次 -5 MP，+5 技能EXP）',
     ml_v2_combo: 'V2 連擊：每段 70% 傷害，隨機多段',
     ml_v2_power_slash: 'V2 強力斬：高傷低命中',
     ml_v2_magic_earth: 'V2 地屬性固定傷害',
@@ -2023,6 +2027,79 @@ app.post('/use-life-skill', async (req, res) => {
         res.json(result);
     } catch (err) {
         console.error('[API /use-life-skill]', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/gather-round', async (req, res) => {
+    const { charId, skillKey, itemId, qty } = req.body;
+    const cid = parseInt(charId, 10);
+    const id = parseInt(itemId, 10);
+    const grantQty = Math.max(1, parseInt(qty, 10) || 1);
+    if (!cid || !skillKey || !id) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    if (skillKey !== 'life_logging' && skillKey !== 'life_mining') {
+        return res.status(400).json({ success: false, message: '無效的採集技能' });
+    }
+    const expectedItem = skillKey === 'life_logging' ? 301 : 311;
+    if (id !== expectedItem) {
+        return res.status(400).json({ success: false, message: '物品與技能不符' });
+    }
+    try {
+        const be = await loadBattleEngine();
+        const skillDb = await loadSkillDB();
+        const meta = skillDb.getSkillMeta(skillKey);
+        if (!meta) return res.status(400).json({ success: false, message: '未知技能' });
+        const mpCost = meta.baseMp ?? 5;
+        const skillExpGain = 5;
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT username, hp, mp, max_hp, max_mp FROM users WHERE id = ?', [cid]);
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            const username = userRows[0].username;
+            const skillRows = await all(
+                `SELECT ps.level, ps.exp, ps.skill_id, sd.max_level
+                 FROM Player_Skills ps
+                 JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                 WHERE ps.char_id = ? AND sd.skill_key = ?`,
+                [cid, skillKey]
+            );
+            if (!skillRows.length) return { success: false, message: '尚未學習此技能' };
+            const row = skillRows[0];
+            let hp = Math.max(0, Number(userRows[0].hp ?? userRows[0].max_hp));
+            let mp = Math.max(0, Number(userRows[0].mp ?? userRows[0].max_mp));
+            if (mp < mpCost) return { success: false, message: `MP 不足，需要 ${mpCost}` };
+            mp -= mpCost;
+            const applied = be.applySkillExpGain(
+                row.level, row.exp, skillExpGain, row.max_level || skillDb.SKILL_MAX_LEVEL
+            );
+            await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
+                [applied.level, applied.exp, cid, row.skill_id]);
+            await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
+            const grants = await grantStackableItems(username, [{ itemId: id, qty: grantQty }], { all, run });
+            const itemName = getItemDisplayName(id);
+            const actionLabel = skillKey === 'life_logging' ? '伐木成功' : '挖礦成功';
+            return {
+                success: true,
+                hp, mp,
+                itemId: id,
+                itemName,
+                qty: grantQty,
+                skillKey,
+                level: applied.level,
+                exp: applied.exp,
+                skillExpGained: skillExpGain,
+                mpCost,
+                leveledUp: applied.leveledUp,
+                message: `${actionLabel}，得到 ${itemName} x${grantQty}`,
+                grants,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /gather-round]', err);
         res.status(500).json({ success: false, message: err.message });
     }
 });
@@ -4565,6 +4642,11 @@ io.on('connection', socket => {
             } else if (data.state.isBattling !== undefined) {
                 socket.data.isBattling = !!data.state.isBattling;
             }
+            if (data.state.isBattling) {
+                socket.data.battleBubbleEmoji = data.state.battleBubbleEmoji || '⚔️';
+            } else if (data.state.isBattling === false) {
+                socket.data.battleBubbleEmoji = null;
+            }
 
             maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level);
             io.emit('player_update', { player: socket.data });
@@ -4574,6 +4656,7 @@ io.on('connection', socket => {
 
     socket.on('battle_status', (data) => {
         socket.data.isBattling = !!(data && data.isBattling);
+        socket.data.battleBubbleEmoji = data?.isBattling ? (data.battleBubbleEmoji || '⚔️') : null;
         io.emit('player_update', { player: socket.data });
     });
 

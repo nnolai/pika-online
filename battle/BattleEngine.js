@@ -846,6 +846,12 @@ export function buildSkillComputedStats(meta, level) {
     if (meta.skillKind === 'dark_ritual') {
         return { mpCost: 10, darkRitualHint: '原地遇敵（map004）' };
     }
+    if (meta.skillKind === 'gather_wood') {
+        return { mpCost: 5, gatherHint: 'map004 伐木採集' };
+    }
+    if (meta.skillKind === 'gather_ore') {
+        return { mpCost: 5, gatherHint: 'map004 挖礦採集' };
+    }
     if (meta.skillKind === 'v2_combo') {
         return {
             mpCost,

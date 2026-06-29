@@ -367,6 +367,7 @@ window.setJoinMode = setJoinMode;
 
 export function setJoinMode(enabled) {
     window.isJoinMode = !!enabled;
+    if (enabled && window.setGatherTargetMode) window.setGatherTargetMode(false);
     if (enabled && window.setFriendMode) window.setFriendMode(false);
     if (enabled && window.setTradeMode) window.setTradeMode(false);
     if (enabled && window.setPvpMode) window.setPvpMode(false);

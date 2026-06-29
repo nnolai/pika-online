@@ -20,6 +20,7 @@ import {
     getWorldTravelVector,
 } from '../modules/party_trail.js';
 import { shouldShowPetForPlayer } from '../modules/party.js';
+import { setGatherTargetMode } from '../modules/gather.js';
 import { getPetRenderPosition } from '../modules/rendering.js';
 
 const map004PetRenderer = new PetRenderer();
@@ -186,9 +187,8 @@ function paintMap004ChatBubble(ctx, width, height, msg) {
     ctx.fillText(msg, width / 2, 36);
 }
 
-function paintMap004BattleBubble(ctx, width, height) {
+function paintMap004BattleBubble(ctx, width, height, label = '⚔️') {
     ctx.clearRect(0, 0, width, height);
-    const label = '⚔️';
     ctx.font = 'bold 26px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -383,6 +383,69 @@ const FLOOR5_GUARD_ENEMIES = [
     { battleData: { monsterKey: 'monster_020' }, slotNumber: 40 },
 ];
 
+const GATHER_WOOD_NPC = {
+    monsterKey: 'itemboss_301',
+    petId: 12,
+    spriteScale: 3,
+    label: '枯枝原木樹妖',
+    action: 'gather_wood_npc',
+    nameColor: '#39ff14',
+    lines: [
+        '吾乃千年樹妖……',
+        '曾令整座迷宮震顫。',
+        '如今被古老封印，',
+        '動彈不得。',
+        '冒險者啊……',
+        '千萬唔好用伐木！',
+    ],
+};
+
+const GATHER_ORE_NPC = {
+    monsterKey: 'itemboss_311',
+    petId: 13,
+    spriteScale: 3,
+    label: '銅礦石食人花',
+    action: 'gather_ore_npc',
+    nameColor: '#ff3333',
+    lines: [
+        '哼……我乃食人花王，',
+        '熔岩深處孕育而成。',
+        '雖被符文封印，',
+        '仍會吞噬靠近礦工。',
+        '聽我一句勸——',
+        '切勿用挖礦碰我！',
+    ],
+};
+
+const FLOOR_NPC_LINE_DELAY = 2800;
+
+function dailyGatherSeed(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+}
+
+function getDailyDateKey() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}${m}${d}`;
+}
+
+function pickDailyGatherPosition(grid, width, height, originX, originY, resourceKey) {
+    const dateKey = getDailyDateKey();
+    const reachable = floodReachableCells(grid, width, height, originX, originY);
+    const candidates = reachable.filter(([x, y]) => Math.abs(x - originX) + Math.abs(y - originY) >= 15);
+    if (!candidates.length) return { gridX: originX, gridY: originY };
+    const seed = dailyGatherSeed(`${dateKey}:${resourceKey}`);
+    const idx = seed % candidates.length;
+    return { gridX: candidates[idx][0], gridY: candidates[idx][1] };
+};
+
 export const map004Config = {
     mapId: "map004",
     width: 100,
@@ -413,6 +476,8 @@ export const map004Config = {
         action: 'floor5_guard_battle',
     },
     floor5BossCleared: false,
+    dailyGatherWood: null,
+    dailyGatherOre: null,
     origin_point: { gridX: 3, gridY: 3 },
     encounterTiers: {
         '1': { rate: 0.06, monsters: ['monster_051'], quantity: [1, 3], level: 1 },
@@ -526,6 +591,20 @@ export const map004Config = {
         this.ensureNodeSafety(this.treasureChest.gridX, this.treasureChest.gridY);
         if (level === 5) {
             this.ensureNodeSafety(this.floor5Guard.gridX, this.floor5Guard.gridY);
+        }
+        const ox = this.origin_point.gridX;
+        const oy = this.origin_point.gridY;
+        if (level === 1) {
+            this.dailyGatherWood = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'wood');
+            this.ensureNodeSafety(this.dailyGatherWood.gridX, this.dailyGatherWood.gridY);
+        } else {
+            this.dailyGatherWood = null;
+        }
+        if (level === 3) {
+            this.dailyGatherOre = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'ore');
+            this.ensureNodeSafety(this.dailyGatherOre.gridX, this.dailyGatherOre.gridY);
+        } else {
+            this.dailyGatherOre = null;
         }
         if (this.nextLevelPortal.active) {
             this.ensureNodeSafety(this.nextLevelPortal.gridX, this.nextLevelPortal.gridY);
@@ -1116,14 +1195,16 @@ export const map004Config = {
         remote.billboard.visible = !chatActive && !battleActive;
 
         if (battleActive) {
+            const battleEmoji = p.battleBubbleEmoji || '⚔️';
             remote.chatBillboard.scale.set(MAP004_BATTLE_BUBBLE_SCALE.x, MAP004_BATTLE_BUBBLE_SCALE.y, 1);
             remote.chatBillboard.position.copy(headPos);
             remote.chatBillboard.visible = true;
-            if (remote.lastBubbleMode !== 'battle') {
+            if (remote.lastBubbleMode !== 'battle' || remote.lastBattleEmoji !== battleEmoji) {
                 remote.lastBubbleMode = 'battle';
+                remote.lastBattleEmoji = battleEmoji;
                 remote.lastRenderedMsg = '';
                 const ctx = remote.chatCanvas.getContext('2d');
-                paintMap004BattleBubble(ctx, remote.chatCanvas.width, remote.chatCanvas.height);
+                paintMap004BattleBubble(ctx, remote.chatCanvas.width, remote.chatCanvas.height, battleEmoji);
                 remote.chatTexture.needsUpdate = true;
             }
             return;
@@ -1257,12 +1338,35 @@ export const map004Config = {
             lastPickTime = Date.now();
             pickBusy = true;
             try {
-            if (!window.isBattling && !window.isTradeMode && !window.isFriendMode && !window.isJoinMode) {
+            if (!window.isBattling && !window.isTradeMode && !window.isFriendMode && !window.isJoinMode && !window.isGatherTargetMode) {
                 const npcHit = this.pickFloorNpcFromPointer(clientX, clientY);
                 if (npcHit?.action === 'floor5_guard_battle') {
                     this.startFloor5GuardBattle();
                     return;
                 }
+                if (npcHit?.action === 'gather_wood_npc' || npcHit?.action === 'gather_ore_npc') {
+                    this.playFloorNpcDialogue(npcHit);
+                    return;
+                }
+            }
+            if (window.isGatherTargetMode && !window.isBattling) {
+                const npcHit = this.pickFloorNpcFromPointer(clientX, clientY);
+                if (!npcHit) {
+                    alert('請點擊附近的採集目標');
+                    return;
+                }
+                if (window.gatherSkillKey === 'life_logging' && npcHit.action === 'gather_wood_npc') {
+                    setGatherTargetMode(false);
+                    this.startGatherBattle('life_logging', npcHit);
+                    return;
+                }
+                if (window.gatherSkillKey === 'life_mining' && npcHit.action === 'gather_ore_npc') {
+                    setGatherTargetMode(false);
+                    this.startGatherBattle('life_mining', npcHit);
+                    return;
+                }
+                alert('請點擊正確的採集目標');
+                return;
             }
             if (window.isTradeMode && !window.isBattling && !window.isInTrade) {
                 const targetId = this.pickPartyTargetFromPointer(clientX, clientY);
@@ -1350,16 +1454,74 @@ export const map004Config = {
         const raycaster = new THREE.Raycaster();
         raycaster.setFromCamera(mouse, this.three.camera);
         const pickables = (this.three.floorNpcSprites || [])
-            .map(npc => npc.sprite)
-            .filter(Boolean);
+            .flatMap((npc) => [npc.sprite, npc.billboard, npc.bubble].filter(Boolean));
         const hits = raycaster.intersectObjects(pickables, true);
         if (!hits.length) return null;
-        const cfg = this.floor5Guard;
+        let hitObj = hits[0].object;
+        const npcEntry = (this.three.floorNpcSprites || []).find(
+            (n) => n.sprite === hitObj || n.billboard === hitObj || n.bubble === hitObj
+        );
+        if (!npcEntry?.cfg) return null;
         const px = this.three.px ?? window.player?.gridX ?? 0;
         const py = this.three.py ?? window.player?.gridY ?? 0;
-        const dist = Math.abs(px - cfg.gridX) + Math.abs(py - cfg.gridY);
+        const dist = Math.abs(px - npcEntry.cfg.gridX) + Math.abs(py - npcEntry.cfg.gridY);
         if (dist > 2) return null;
-        return hits[0].object?.userData?.npcData || null;
+        return npcEntry.cfg;
+    },
+
+    getGatherTierInfo: function(skillKey, npcCfg) {
+        const isWood = skillKey === 'life_logging';
+        return {
+            rate: 0,
+            level: isWood ? 1 : 3,
+            gatherBattle: true,
+            fleeOnly: true,
+            gatherSkillKey: skillKey,
+            gatherRewardItemId: isWood ? 301 : 311,
+            gatherMpCost: 5,
+            gatherSkillExp: 5,
+            enemies: [{
+                battleData: { monsterKey: npcCfg.monsterKey },
+                slotNumber: 38,
+            }],
+        };
+    },
+
+    startGatherBattle: function(skillKey, npcCfg) {
+        if (window.isBattling) return;
+        if (window.myCurrentParty) {
+            alert('採集只能單人進行');
+            return;
+        }
+        if ((window.player?.mp ?? 0) < 5) {
+            alert('MP 不足，需要 5');
+            return;
+        }
+        const tierInfo = this.getGatherTierInfo(skillKey, npcCfg);
+        this.three.isMovingState = false;
+        if (window.player) window.player.isMoving = false;
+        if (typeof window.startEncounterBattle === 'function') {
+            window.startEncounterBattle(tierInfo);
+        }
+    },
+
+    playFloorNpcDialogue: function(npcCfg) {
+        const entry = (this.three.floorNpcSprites || []).find((n) => n.cfg?.action === npcCfg.action);
+        if (!entry || !npcCfg.lines?.length) return;
+        if (entry._dialogueTimers) entry._dialogueTimers.forEach((t) => clearTimeout(t));
+        entry._dialogueTimers = [];
+        npcCfg.lines.forEach((line, i) => {
+            entry._dialogueTimers.push(setTimeout(() => {
+                entry.bubbleMsg = line;
+                entry.bubbleMsgTime = Date.now();
+                if (entry.bubbleCanvas && entry.bubbleTexture) {
+                    const ctx = entry.bubbleCanvas.getContext('2d');
+                    paintMap004ChatBubble(ctx, entry.bubbleCanvas.width, entry.bubbleCanvas.height, line);
+                    entry.bubbleTexture.needsUpdate = true;
+                }
+                if (entry.bubble) entry.bubble.visible = true;
+            }, i * FLOOR_NPC_LINE_DELAY));
+        });
     },
 
     getFloor5GuardTierInfo: function() {
@@ -1500,14 +1662,36 @@ export const map004Config = {
                 npc.billboard.material?.map?.dispose();
                 npc.billboard.material?.dispose();
             }
+            if (npc.bubble) {
+                this.three.scene?.remove(npc.bubble);
+                npc.bubble.material?.map?.dispose();
+                npc.bubble.material?.dispose();
+            }
+            if (npc._dialogueTimers) npc._dialogueTimers.forEach((t) => clearTimeout(t));
         }
         this.three.floorNpcSprites = [];
     },
 
     spawnFloorNpcs: function() {
         this.disposeFloorNpcs();
-        if (!this.three.scene || this.currentLevel !== 5 || this.floor5BossCleared) return;
-        const cfg = this.floor5Guard;
+        if (!this.three.scene) return;
+        const list = [];
+        if (this.currentLevel === 5 && !this.floor5BossCleared) {
+            list.push({ ...this.floor5Guard, gridX: this.floor5Guard.gridX, gridY: this.floor5Guard.gridY, nameColor: '#bf5fff' });
+        }
+        if (this.currentLevel === 1 && this.dailyGatherWood) {
+            list.push({ ...GATHER_WOOD_NPC, gridX: this.dailyGatherWood.gridX, gridY: this.dailyGatherWood.gridY });
+        }
+        if (this.currentLevel === 3 && this.dailyGatherOre) {
+            list.push({ ...GATHER_ORE_NPC, gridX: this.dailyGatherOre.gridX, gridY: this.dailyGatherOre.gridY });
+        }
+        for (const cfg of list) {
+            this.spawnSingleFloorNpc(cfg);
+        }
+    },
+
+    spawnSingleFloorNpc: function(cfg) {
+        if (!this.three.scene || !cfg) return;
         const bodyCanvas = document.createElement('canvas');
         bodyCanvas.width = 128;
         bodyCanvas.height = 128;
@@ -1533,7 +1717,7 @@ export const map004Config = {
         const nameCanvas = document.createElement('canvas');
         nameCanvas.width = 256;
         nameCanvas.height = 64;
-        paintMap004NameLabel(nameCanvas.getContext('2d'), 256, 64, cfg.label, '#bf5fff');
+        paintMap004NameLabel(nameCanvas.getContext('2d'), 256, 64, cfg.label, cfg.nameColor || '#bf5fff');
         const nameTexture = new THREE.CanvasTexture(nameCanvas);
         const billboard = new THREE.Sprite(createMap004LabelMaterial(nameTexture));
         billboard.scale.set(3.2, 0.8, 1);
@@ -1541,19 +1725,39 @@ export const map004Config = {
         billboard.renderOrder = 51;
         billboard.userData.npcData = { action: cfg.action };
 
+        const bubbleCanvas = document.createElement('canvas');
+        bubbleCanvas.width = 256;
+        bubbleCanvas.height = 64;
+        const bubbleTexture = new THREE.CanvasTexture(bubbleCanvas);
+        bubbleTexture.magFilter = THREE.NearestFilter;
+        bubbleTexture.minFilter = THREE.NearestFilter;
+        const bubble = new THREE.Sprite(createMap004LabelMaterial(bubbleTexture));
+        bubble.scale.set(3.6, 0.9, 1);
+        bubble.position.set(x, scale * 0.42 + 1.15, z);
+        bubble.renderOrder = 52;
+        bubble.visible = false;
+
         this.three.scene.add(sprite);
         this.three.scene.add(billboard);
+        this.three.scene.add(bubble);
         this.three.floorNpcSprites.push({
             cfg,
             sprite,
             billboard,
+            bubble,
             bodyCanvas,
             bodyTexture,
+            bubbleCanvas,
+            bubbleTexture,
+            bubbleMsg: '',
+            bubbleMsgTime: 0,
+            _dialogueTimers: [],
         });
     },
 
     updateFloorNpcSprites: function() {
         if (!this.three.floorNpcSprites?.length) return;
+        const now = Date.now();
         for (const npc of this.three.floorNpcSprites) {
             const ctx = npc.bodyCanvas.getContext('2d');
             ctx.clearRect(0, 0, 128, 128);
@@ -1563,6 +1767,20 @@ export const map004Config = {
             map004PetRenderer.draw(ctx, npc.cfg.petId, 'IDLE', drawScale, false);
             ctx.restore();
             npc.bodyTexture.needsUpdate = true;
+
+            const bubbleActive = !!(npc.bubbleMsg && npc.bubbleMsgTime && now - npc.bubbleMsgTime <= 4000);
+            if (npc.bubble) {
+                npc.bubble.visible = bubbleActive;
+                if (!bubbleActive && npc.bubbleMsg) {
+                    npc.bubbleMsg = '';
+                    npc.bubbleMsgTime = 0;
+                    if (npc.bubbleCanvas) {
+                        const bctx = npc.bubbleCanvas.getContext('2d');
+                        bctx.clearRect(0, 0, npc.bubbleCanvas.width, npc.bubbleCanvas.height);
+                        npc.bubbleTexture.needsUpdate = true;
+                    }
+                }
+            }
         }
     },
 

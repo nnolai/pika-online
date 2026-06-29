@@ -4,6 +4,7 @@ import { renderLoop, captureBattleBackground, isSnapshotMostlyBlank, onPlayerLis
 import { initPlayer, player, setMapTransitionCallback, updatePlayerMovement, interpolatePlayerPosition, initInput, checkEncounter, joyInput } from './player.js';
 import { initChat, addChatMessage, applyChatBubble } from './chat.js';
 import { initParty, updatePartyFollow } from './party.js';
+import { initGather, resolveBattleBubbleEmoji, setBattleBubbleEmoji, clearBattleBubbleEmoji } from './gather.js';
 import { initFriends } from './friends.js';
 import { initMode7Assets, map006Img } from './mode7.js';
 import { map003Config } from '../maps/map003.js';
@@ -94,6 +95,7 @@ export function forceCleanupBattleUi() {
     }
 
     window.isBattling = false;
+    clearBattleBubbleEmoji();
     sendBattleStatus(false);
     if (window.player) sendPlayerState({ ...window.player, isBattling: false });
     window.currentBattleController = null;
@@ -168,6 +170,7 @@ export async function startBattle(tierInfo) {
 
     hideMapCanvases();
 
+    setBattleBubbleEmoji(resolveBattleBubbleEmoji(fullTierInfo));
     window.isBattling = true;
     sendBattleStatus(true);
     sendPlayerState({ ...player, isBattling: true });
@@ -339,7 +342,7 @@ async function initGame() {
                 }
             } catch (error) { console.error('Failed to fetch player data:', error); }
         }
-        initInput(); initChat(); initParty(); initFriends(); loadAllSkinAssets(); await initMode7Assets();
+        initInput(); initChat(); initParty(); initGather(); initFriends(); loadAllSkinAssets(); await initMode7Assets();
         initHospital();
         window.startHospitalEntry = startHospitalEntry;
         window.exitHospital = exitHospital;
@@ -399,6 +402,7 @@ async function initGame() {
         onPvpBattleStart((payload) => {
             if (window.ActionSystem) window.ActionSystem._pvpStarting = false;
             window.isBattling = true;
+            if (typeof window.setBattleBubbleEmoji === 'function') window.setBattleBubbleEmoji('⚔️');
             sendBattleStatus(true);
             if (window.player) sendPlayerState({ ...window.player, isBattling: true });
             startBattle({ ...payload, pvpBattle: true, partyBattle: true });

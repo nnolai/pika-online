@@ -507,7 +507,26 @@ const MonsterDB = {
     skillSlot: 8,
     drops: [{ itemId: 256, rate: 1.0, qty: 1 }],
   },
-  
+  "itemboss_301": {
+    id: "012",
+    name: "枯枝原木樹妖",
+    race: "植物",
+    attributes: { earth: 9, wind: 1 },
+    bp: { v: 999, s: 999, t: 999, q: -999, m: 999 },
+    skillSlot: 6,
+    ai_commands: ['defense'],
+    drops: [{ itemId: 301, rate: 1.0, qty: 1 }],
+  },
+  "itemboss_311": {
+    id: "013",
+    name: "銅礦石食人花",
+    race: "植物",
+    attributes: { fire: 10 },
+    bp: { v: 999, s: 999, t: 999, q: -999, m: 999 },
+    skillSlot: 7,
+    ai_commands: ['defense'],
+    drops: [{ itemId: 311, rate: 1.0, qty: 1 }],
+  },
   "boss_001": {
     "id": "011",
     "name": "第五層地下城守衛",
