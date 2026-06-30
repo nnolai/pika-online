@@ -34,16 +34,42 @@
         }
 
         #coords {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 4px;
+            min-width: 0;
+            flex: 1;
+            font-size: 10px;
+            line-height: 1.2;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            max-width: 55vw;
-            font-size: 10px;
-            line-height: 1.2;
         }
 
-        @media (max-width: 400px) {
-            .coords-label { display: none; }
+        #map-location {
+            color: #ffea00;
+            font-weight: bold;
+            flex-shrink: 0;
+        }
+
+        .coords-label {
+            color: rgba(255, 255, 255, 0.85);
+            flex-shrink: 0;
+        }
+
+        .coords-sep {
+            color: rgba(255, 255, 255, 0.45);
+            flex-shrink: 0;
+        }
+
+        #pos {
+            color: #ffea00;
+            flex-shrink: 0;
+        }
+
+        #st {
+            flex-shrink: 0;
         }
 
         /* 玩家資訊區域 (計數器與彈出框的容器) */
@@ -169,7 +195,13 @@
     <!-- 全新設計的頂部狀態列 -->
     <div id="player-list-backdrop"></div>
     <div id="status-bar">
-        <div id="coords"><span class="coords-label">座標: </span><span id="pos" style="color:#ffea00">...</span> | <span id="st">初始化中…</span></div>
+        <div id="coords">
+            <span id="map-location">摩拉村</span>
+            <span class="coords-label">座標</span>
+            <span id="pos">...</span>
+            <span class="coords-sep">|</span>
+            <span id="st">初始化中…</span>
+        </div>
         <div id="player-info">
             <div id="player-counter">線上(0)</div>
             <div id="player-list-popup">

@@ -2,6 +2,15 @@
 // pika-online/pet/MonsterDB.js
 // 唯一怪物資料來源（Node CommonJS；browser 經 MonsterDB.mjs 載入）
 
+const GOBLIN_COMBAT_TRAIT = {
+  actionWeights: [
+    { type: 'skill', skillKey: 'ml_v2_combo', level: 1, weight: 0.20 },
+    { type: 'attack', weight: 0.30 },
+    { type: 'defense', weight: 0.30 },
+    { type: 'skip', weight: 0.20 },
+  ],
+};
+
 const MonsterDB = {
   "monster_001": {
     id: "001",
@@ -10,6 +19,7 @@ const MonsterDB = {
     attributes: { earth: 7, water: 3 },
     bp: { v: 25, s: 30, t: 20, q: 20, m: 15 },
     skillSlot: 7,
+    combatTrait: GOBLIN_COMBAT_TRAIT,
     drops: [{ itemId: 201, rate: 1.0, qty: 1 }],
   },
   "monster_002": {
@@ -19,6 +29,14 @@ const MonsterDB = {
     attributes: { water: 8, fire: 2 },
     bp: { v: 25, s: 10, t: 20, q: 15, m: 45 },
     skillSlot: 8,
+    combatTrait: {
+      actionWeights: [
+        { type: 'attack', weight: 0.50 },
+        { type: 'defense', weight: 0.30 },
+        { type: 'skip', weight: 0.10 },
+        { type: 'skill', skillKey: 'ml_v2_magic_water', level: 1, weight: 0.10 },
+      ],
+    },
     drops: [{ itemId: 202, rate: 1.0, qty: 1 }],
   },
   "monster_003": {
@@ -28,6 +46,7 @@ const MonsterDB = {
     attributes: { fire: 8, wind: 2 },
     bp: { v: 22, s: 35, t: 18, q: 22, m: 13 },
     skillSlot: 7,
+    combatTrait: GOBLIN_COMBAT_TRAIT,
     drops: [{ itemId: 203, rate: 1.0, qty: 1 }],
   },
   "monster_004": {
@@ -154,6 +173,14 @@ const MonsterDB = {
     attributes: { fire: 7, wind: 3 },
     bp: { v: 22, s: 25, t: 15, q: 18, m: 40 },
     skillSlot: 8,
+    combatTrait: {
+      actionWeights: [
+        { type: 'attack', weight: 0.50 },
+        { type: 'defense', weight: 0.30 },
+        { type: 'skip', weight: 0.10 },
+        { type: 'skill', skillKey: 'ml_v2_magic_fire', level: 1, weight: 0.10 },
+      ],
+    },
     drops: [{ itemId: 217, rate: 1.0, qty: 1 }],
   },
   "monster_018": {
@@ -181,6 +208,14 @@ const MonsterDB = {
     attributes: { wind: 10 },
     bp: { v: 15, s: 20, t: 10, q: 45, m: 30 },
     skillSlot: 10,
+    combatTrait: {
+      actionWeights: [
+        { type: 'attack', weight: 0.50 },
+        { type: 'defense', weight: 0.30 },
+        { type: 'skip', weight: 0.10 },
+        { type: 'skill', skillKey: 'ml_v2_magic_wind', level: 1, weight: 0.10 },
+      ],
+    },
     drops: [{ itemId: 220, rate: 1.0, qty: 1 }],
   },
   "monster_021": {
@@ -460,6 +495,14 @@ const MonsterDB = {
     attributes: { earth: 8, water: 2 },
     bp: { v: 25, s: 15, t: 20, q: 15, m: 40 },
     skillSlot: 8,
+    combatTrait: {
+      actionWeights: [
+        { type: 'attack', weight: 0.50 },
+        { type: 'defense', weight: 0.30 },
+        { type: 'skip', weight: 0.10 },
+        { type: 'skill', skillKey: 'ml_v2_magic_earth', level: 1, weight: 0.10 },
+      ],
+    },
     drops: [{ itemId: 251, rate: 1.0, qty: 1 }],
   },
   "monster_052": {
@@ -544,6 +587,16 @@ const MonsterDB = {
     },
     "skillSlot": 7,
     drops: [{ itemId: 8, rate: 1.0, qty: 1 }],
+  },
+  "boss_002": {
+    id: "012",
+    name: "第十層地下城守衛",
+    race: "人型",
+    attributes: { fire: 8, wind: 2 },
+    bp: { v: 160, s: 38, t: 32, q: 24, m: 18 },
+    skillSlot: 7,
+    combatTrait: GOBLIN_COMBAT_TRAIT,
+    drops: [{ itemId: 9, rate: 1.0, qty: 1 }],
   }
 };
 

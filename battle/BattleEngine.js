@@ -52,6 +52,20 @@ export function pickEncounterMonster(tierInfo, rng = Math.random) {
     return list[Math.floor(rng() * list.length)];
 }
 
+/** 依 MonsterDB combatTrait.actionWeights 加權抽取敵人行動 */
+export function pickMonsterCombatAction(monsterKey, monsterDb, rng = Math.random) {
+    const weights = monsterDb?.[monsterKey]?.combatTrait?.actionWeights;
+    if (!Array.isArray(weights) || !weights.length) return null;
+    const total = weights.reduce((sum, entry) => sum + (entry.weight ?? 0), 0);
+    if (total <= 0) return null;
+    let roll = rng() * total;
+    for (const entry of weights) {
+        roll -= entry.weight ?? 0;
+        if (roll <= 0) return { ...entry };
+    }
+    return { ...weights[weights.length - 1] };
+}
+
 export function mulberry32(seed) {
     let t = seed >>> 0;
     return () => {

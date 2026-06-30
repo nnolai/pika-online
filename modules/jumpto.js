@@ -39,7 +39,7 @@ export function parseJumptoCommand(text) {
     }
 
     if (mapId === 'map004') {
-        floor = Math.max(1, Math.min(9, floor || 1));
+        floor = Math.max(1, Math.min(11, floor || 1));
     } else {
         floor = 1;
     }
@@ -47,25 +47,36 @@ export function parseJumptoCommand(text) {
     return { mapId, floor, x, y };
 }
 
+export async function performJumpto({ mapId, floor = 1, x = 5, y = 5 }) {
+    const maxCoord = mapId === 'map004' ? 98 : 58;
+    const gx = Math.max(1, Math.min(maxCoord, x));
+    const gy = Math.max(1, Math.min(maxCoord, y));
+    const clampedFloor = mapId === 'map004' ? Math.max(1, Math.min(11, floor || 1)) : 1;
+
+    const opts = mapId === 'map004' ? { map004Level: clampedFloor } : {};
+    const transition = window.executeMapTransition;
+    if (!transition) throw new Error('地圖引擎未就緒');
+    await transition(mapId, gx, gy, opts);
+
+    if (mapId === 'map004' && window.currentMapConfig?.ensureNodeSafety) {
+        window.currentMapConfig.ensureNodeSafety(gx, gy);
+    }
+
+    if (typeof window.updateLocationHud === 'function') {
+        window.updateLocationHud();
+    }
+
+    return { mapId, floor: clampedFloor, x: gx, y: gy };
+}
+
 export async function tryJumptoFromChat(text) {
     const parsed = parseJumptoCommand(text);
     if (!parsed) return { handled: false };
 
-    const { executeMapTransition } = await import('./game.js');
     const { addSystemChatMessage } = await import('./chat.js');
+    const result = await performJumpto(parsed);
 
-    const maxCoord = parsed.mapId === 'map004' ? 98 : 58;
-    const gx = Math.max(1, Math.min(maxCoord, parsed.x));
-    const gy = Math.max(1, Math.min(maxCoord, parsed.y));
-
-    const opts = parsed.mapId === 'map004' ? { map004Level: parsed.floor } : {};
-    await executeMapTransition(parsed.mapId, gx, gy, opts);
-
-    if (parsed.mapId === 'map004' && window.currentMapConfig?.ensureNodeSafety) {
-        window.currentMapConfig.ensureNodeSafety(gx, gy);
-    }
-
-    const floorLabel = parsed.mapId === 'map004' ? ` 第 ${parsed.floor} 層` : '';
-    addSystemChatMessage(`已傳送至 ${parsed.mapId}${floorLabel}（${gx}, ${gy}）`);
+    const floorLabel = result.mapId === 'map004' ? ` 第 ${result.floor} 層` : '';
+    addSystemChatMessage(`已傳送至 ${result.mapId}${floorLabel}（${result.x}, ${result.y}）`);
     return { handled: true };
 }

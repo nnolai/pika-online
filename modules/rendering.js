@@ -13,6 +13,7 @@ import {
 } from './network.js';
 import { processedSprites, map006Img, initMode7Assets } from './mode7.js';
 import { heroConfig as cfg } from '../model/player_move.js';
+import { updateLocationHud } from './hud.js';
 import { PetRenderer } from '../pet/pet_renderer.js';
 import { shouldShowPetForPlayer, isPartyTrainActive } from './party.js';
 import {
@@ -1004,8 +1005,7 @@ function drawNpcEntity(targetCtx, npcData, dW, dH) {
 export function renderLoop(timestamp, renderOptions = {}) {
     const isMap004 = (window.currentMapConfig && window.currentMapConfig.mapId === 'map004');
     if (isMap004) {
-        const posElement = document.getElementById('pos');
-        if (posElement) posElement.innerText = `${player.gridX}, ${player.gridY}`;
+        if (!renderOptions.targetCtx) updateLocationHud();
         return; 
     }
 
@@ -1014,10 +1014,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
 
     if (!drawCtx) return;
 
-    const posElement = document.getElementById('pos');
-    if (posElement && !renderOptions.targetCtx) {
-        posElement.innerText = `${player.gridX}, ${player.gridY}`;
-    }
+    if (!renderOptions.targetCtx) updateLocationHud();
 
     drawCtx.imageSmoothingEnabled = false;
     drawCtx.clearRect(0, 0, W, H);

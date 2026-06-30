@@ -1312,7 +1312,7 @@ function initBookSystem() {
             if (!panel) return;
 
             const statsText = this.formatItemStats(item, dbData);
-            const canUse = this.USABLE_TYPES.includes(dbData.type);
+            const canUse = this.USABLE_TYPES.includes(dbData.type) || !!dbData.jumpTo;
             const canEquip = this.EQUIPPABLE_TYPES.includes(dbData.type);
             const isEquipped = ctx.source === 'eq';
 
@@ -1357,10 +1357,13 @@ function initBookSystem() {
                 return;
             }
 
+            if (window.isBattling || window.isInTrade) return alert('目前無法使用');
+
             const username = this.getUsername();
             const charId = this.getCharId();
             if (!username || !charId) return;
 
+            let result;
             try {
                 const res = await fetch(this.API_BASE + '/use-item', {
                     method: 'POST',
@@ -1372,17 +1375,39 @@ function initBookSystem() {
                         quantity: 1
                     })
                 });
-                const result = await res.json();
-                if (result.success) {
-                    alert('使用了 ' + ctx.dbData.name + '，HP ' + result.hp + '/' + result.maxHp);
-                    this.renderInventoryPage();
-                } else {
-                    alert(result.message || '使用失敗');
-                }
+                result = await res.json();
             } catch (e) {
                 console.error('使用物品失敗', e);
-                alert('連線失敗，無法使用物品');
+                return alert('連線失敗，無法使用物品');
             }
+
+            if (!result.success) {
+                return alert(result.message || '使用失敗');
+            }
+
+            if (result.jumpTo) {
+                try {
+                    if (typeof window.performJumpto !== 'function') {
+                        throw new Error('地圖引擎未就緒');
+                    }
+                    const dest = await window.performJumpto(result.jumpTo);
+                    this.closeItemDetail();
+                    const overlay = document.getElementById('book-overlay');
+                    if (overlay) {
+                        overlay.classList.remove('active');
+                        overlay.style.display = 'none';
+                    }
+                    const floorLabel = dest.mapId === 'map004' ? '地下迷宮第 ' + dest.floor + ' 層' : dest.mapId;
+                    alert('已傳送至 ' + floorLabel + '（' + dest.x + ', ' + dest.y + '）');
+                } catch (e) {
+                    console.error('傳送失敗', e);
+                    alert('傳送失敗，請稍後再試');
+                }
+                return;
+            }
+
+            alert('使用了 ' + ctx.dbData.name + '，HP ' + result.hp + '/' + result.maxHp);
+            this.renderInventoryPage();
         },
 
         usePetCommandItemFromDetail: async function() {

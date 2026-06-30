@@ -17,6 +17,28 @@ export const MonsterDB = {
       "m": 15
     },
     "skillSlot": 7,
+    "combatTrait": {
+      "actionWeights": [
+        {
+          "type": "skill",
+          "skillKey": "ml_v2_combo",
+          "level": 1,
+          "weight": 0.2
+        },
+        {
+          "type": "attack",
+          "weight": 0.3
+        },
+        {
+          "type": "defense",
+          "weight": 0.3
+        },
+        {
+          "type": "skip",
+          "weight": 0.2
+        }
+      ]
+    },
     "drops": [
       {
         "itemId": 201,
@@ -41,6 +63,28 @@ export const MonsterDB = {
       "m": 45
     },
     "skillSlot": 8,
+    "combatTrait": {
+      "actionWeights": [
+        {
+          "type": "attack",
+          "weight": 0.5
+        },
+        {
+          "type": "defense",
+          "weight": 0.3
+        },
+        {
+          "type": "skip",
+          "weight": 0.1
+        },
+        {
+          "type": "skill",
+          "skillKey": "ml_v2_magic_water",
+          "level": 1,
+          "weight": 0.1
+        }
+      ]
+    },
     "drops": [
       {
         "itemId": 202,
@@ -65,6 +109,28 @@ export const MonsterDB = {
       "m": 13
     },
     "skillSlot": 7,
+    "combatTrait": {
+      "actionWeights": [
+        {
+          "type": "skill",
+          "skillKey": "ml_v2_combo",
+          "level": 1,
+          "weight": 0.2
+        },
+        {
+          "type": "attack",
+          "weight": 0.3
+        },
+        {
+          "type": "defense",
+          "weight": 0.3
+        },
+        {
+          "type": "skip",
+          "weight": 0.2
+        }
+      ]
+    },
     "drops": [
       {
         "itemId": 203,
@@ -399,6 +465,28 @@ export const MonsterDB = {
       "m": 40
     },
     "skillSlot": 8,
+    "combatTrait": {
+      "actionWeights": [
+        {
+          "type": "attack",
+          "weight": 0.5
+        },
+        {
+          "type": "defense",
+          "weight": 0.3
+        },
+        {
+          "type": "skip",
+          "weight": 0.1
+        },
+        {
+          "type": "skill",
+          "skillKey": "ml_v2_magic_fire",
+          "level": 1,
+          "weight": 0.1
+        }
+      ]
+    },
     "drops": [
       {
         "itemId": 217,
@@ -470,6 +558,28 @@ export const MonsterDB = {
       "m": 30
     },
     "skillSlot": 10,
+    "combatTrait": {
+      "actionWeights": [
+        {
+          "type": "attack",
+          "weight": 0.5
+        },
+        {
+          "type": "defense",
+          "weight": 0.3
+        },
+        {
+          "type": "skip",
+          "weight": 0.1
+        },
+        {
+          "type": "skill",
+          "skillKey": "ml_v2_magic_wind",
+          "level": 1,
+          "weight": 0.1
+        }
+      ]
+    },
     "drops": [
       {
         "itemId": 220,
@@ -1209,6 +1319,28 @@ export const MonsterDB = {
       "m": 40
     },
     "skillSlot": 8,
+    "combatTrait": {
+      "actionWeights": [
+        {
+          "type": "attack",
+          "weight": 0.5
+        },
+        {
+          "type": "defense",
+          "weight": 0.3
+        },
+        {
+          "type": "skip",
+          "weight": 0.1
+        },
+        {
+          "type": "skill",
+          "skillKey": "ml_v2_magic_earth",
+          "level": 1,
+          "weight": 0.1
+        }
+      ]
+    },
     "drops": [
       {
         "itemId": 251,
@@ -1409,6 +1541,52 @@ export const MonsterDB = {
     "drops": [
       {
         "itemId": 8,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "boss_002": {
+    "id": "012",
+    "name": "第十層地下城守衛",
+    "race": "人型",
+    "attributes": {
+      "fire": 8,
+      "wind": 2
+    },
+    "bp": {
+      "v": 160,
+      "s": 38,
+      "t": 32,
+      "q": 24,
+      "m": 18
+    },
+    "skillSlot": 7,
+    "combatTrait": {
+      "actionWeights": [
+        {
+          "type": "skill",
+          "skillKey": "ml_v2_combo",
+          "level": 1,
+          "weight": 0.2
+        },
+        {
+          "type": "attack",
+          "weight": 0.3
+        },
+        {
+          "type": "defense",
+          "weight": 0.3
+        },
+        {
+          "type": "skip",
+          "weight": 0.2
+        }
+      ]
+    },
+    "drops": [
+      {
+        "itemId": 9,
         "rate": 1,
         "qty": 1
       }

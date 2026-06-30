@@ -15,7 +15,7 @@ const InventoryManager = {
         if (baseData.stackable) {
             let existingSlot = playerInventory.find(slot => slot && slot.id === dbID && slot.count < baseData.maxStack);
             if (existingSlot) {
-                existingSlot.count += amount;
+                existingSlot.count = Math.min(baseData.maxStack, existingSlot.count + amount);
                 return true;
             }
         }

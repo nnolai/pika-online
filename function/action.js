@@ -635,6 +635,8 @@ function initActionSystem() {
             if (!this.tradeData || this.tradeData.locked) return;
             const item = this.tradeData.bag[slotIndex];
             if (!item) return;
+            const info = window.getItemInfo?.(item.id);
+            if (info?.tradable === false) return alert('此物品不可交易');
             const idx = this.tradeData.offer.items.findIndex(i => Number(i.instanceId) === Number(item.instanceId));
             if (idx >= 0) {
                 this.tradeData.offer.items.splice(idx, 1);

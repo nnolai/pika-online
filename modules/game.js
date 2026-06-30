@@ -26,6 +26,8 @@ import { initGuardQuest } from './guard_quest.js';
 import { getAdvTitleLabel } from './adventure_rank.js';
 import { returnToGameplay, playReloginFadeIn } from './relogin.js';
 import { ensureClientBuildUpToDate } from './client_version.js';
+import { performJumpto } from './jumpto.js';
+import { updateLocationHud } from './hud.js';
 
 window.isBattling = false;
 window.isInTrade = false;
@@ -237,6 +239,7 @@ window.restoreMapBGM = restoreMapBGM;
 export async function executeMapTransition(targetMapId, targetX, targetY, options = {}) {
     const newMapConfig = mapConfigs[targetMapId];
     if (!newMapConfig) return;
+    const fromOtherMap = player.currentMapId !== targetMapId;
     playBGM(targetMapId);
     const gCanvas = document.getElementById('gCanvas');
 
@@ -245,18 +248,11 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
             gCanvas.style.display = 'none';
             gCanvas.style.pointerEvents = 'none';
         }
-        const targetLevel = options.map004Level ?? 1;
-        const fromOtherMap = player.currentMapId !== 'map004';
-        const needsLayer = fromOtherMap || newMapConfig.currentLevel !== targetLevel;
-        if (needsLayer && typeof newMapConfig.generateLayer === 'function') {
-            newMapConfig.generateLayer(targetLevel);
-        }
-        const needsInit = fromOtherMap || !newMapConfig.three?.renderer;
-        if (needsInit) {
-            setTimeout(() => { if (newMapConfig && typeof newMapConfig.initThreeJS === 'function') newMapConfig.initThreeJS(); }, 150);
-        }
     } else {
-        if (mapConfigs['map004'].three?.renderer) { mapConfigs['map004'].three.renderer.domElement.remove(); mapConfigs['map004'].three.renderer = null; }
+        if (mapConfigs['map004'].three?.renderer) {
+            mapConfigs['map004'].three.renderer.domElement.remove();
+            mapConfigs['map004'].three.renderer = null;
+        }
         if (gCanvas) {
             gCanvas.style.display = 'block';
             gCanvas.style.pointerEvents = 'auto';
@@ -264,13 +260,31 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
     }
 
     window.currentMapConfig = newMapConfig;
-    player.gridX = targetX; player.gridY = targetY; player.targetGridX = targetX; player.targetGridY = targetY;
+    player.gridX = targetX;
+    player.gridY = targetY;
+    player.targetGridX = targetX;
+    player.targetGridY = targetY;
     const newGridSize = newMapConfig.mapId === 'map004' ? 32 : GRID_SIZE;
-    player.pixelX = targetX * newGridSize + (newGridSize / 2); player.pixelY = targetY * newGridSize + (newGridSize / 2);
-    player.x = player.pixelX; player.y = player.pixelY; player.isMoving = false; player.currentMapId = targetMapId;
-    if (targetMapId === 'map004' && typeof newMapConfig.syncLocalPlayerFromGrid === 'function') {
-        const partySync = options.partyMapSync;
+    player.pixelX = targetX * newGridSize + (newGridSize / 2);
+    player.pixelY = targetY * newGridSize + (newGridSize / 2);
+    player.x = player.pixelX;
+    player.y = player.pixelY;
+    player.isMoving = false;
+    player.currentMapId = targetMapId;
+
+    if (targetMapId === 'map004') {
+        const targetLevel = options.map004Level ?? 1;
+        const needsLayer = fromOtherMap || newMapConfig.currentLevel !== targetLevel;
+        if (needsLayer && typeof newMapConfig.generateLayer === 'function') {
+            newMapConfig.generateLayer(targetLevel);
+        }
+        const needsInit = fromOtherMap || !newMapConfig.three?.renderer;
+        if (needsInit && typeof newMapConfig.initThreeJS === 'function') {
+            newMapConfig.initThreeJS();
+        }
+
         let seededHistory = null;
+        const partySync = options.partyMapSync;
         if (partySync) {
             const { seedMemberTrailHistory } = await import('./party_trail.js');
             seededHistory = seedMemberTrailHistory(targetX, targetY, {
@@ -282,17 +296,30 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
             }, partySync);
             player.positionHistory = seededHistory;
         } else if (fromOtherMap && typeof newMapConfig.seedLeaderEntryTrail === 'function') {
-            // 跨地圖傳送唔係步行向量；用預設入場方向（身後向南延伸 trail）
             newMapConfig.seedLeaderEntryTrail(targetX, targetY, 0, 1);
             seededHistory = player.positionHistory;
         }
-        newMapConfig.syncLocalPlayerFromGrid(targetX, targetY, seededHistory);
+        if (typeof newMapConfig.syncLocalPlayerFromGrid === 'function') {
+            newMapConfig.syncLocalPlayerFromGrid(targetX, targetY, seededHistory);
+        }
+        if (typeof newMapConfig.updateVisibleChunks === 'function') {
+            newMapConfig.updateVisibleChunks(targetX, targetY);
+        }
+        const map004Renderer = newMapConfig.three?.renderer;
+        if (map004Renderer?.domElement) {
+            map004Renderer.domElement.style.display = 'block';
+        }
+    } else if (targetMapId === 'map003') {
+        if (!map006Img.src) await initMode7Assets();
     }
-    if (targetMapId === 'map003') { if (!map006Img.src) await initMode7Assets(); }
+
     sendPlayerState(player);
+    updateLocationHud();
 }
 
 window.executeMapTransition = executeMapTransition;
+window.performJumpto = performJumpto;
+window.updateLocationHud = updateLocationHud;
 window.checkEncounter = checkEncounter;
 
 let gameInitialized = false;

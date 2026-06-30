@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_29_6_2026_21';
+const CLIENT_BUILD = 'ver_29_6_2026_27';
 
 const express = require('express');
 const https = require('https'); 
@@ -523,6 +523,7 @@ const ITEM_STACK_META = {
     5: { maxStack: 1, name: '新手斧 LV1', iconID: 61, price: 100, stackable: false },
     6: { maxStack: 1, name: '新手短槍 LV1', iconID: 63, price: 100, stackable: false },
     7: { maxStack: 1, name: '新手弓 LV1', iconID: 149, price: 100, stackable: false },
+    8: { maxStack: 1, name: '地下城5層通行証', iconID: 430, price: 100, stackable: false },
     201: { maxStack: 100, name: '國度哥布林印証', iconID: 325, price: 10, stackable: true },
     202: { maxStack: 100, name: '妖嬈曼陀羅印証', iconID: 298, price: 10, stackable: true },
     501: { maxStack: 50, name: '紅色藥水', iconID: 18, price: 10, stackable: true },
@@ -545,6 +546,32 @@ function loadItemDatabase() {
         cachedItemDatabase = {};
     }
     return cachedItemDatabase;
+}
+
+function getItemDef(itemId) {
+    const db = loadItemDatabase();
+    return db[String(itemId)] || db[itemId] || null;
+}
+
+function getItemStackMeta(itemId) {
+    const id = parseInt(itemId, 10);
+    const hard = ITEM_STACK_META[id];
+    const def = getItemDef(id);
+    if (def) {
+        return {
+            stackable: def.stackable !== false,
+            maxStack: def.maxStack ?? hard?.maxStack ?? 99,
+            name: def.name ?? hard?.name,
+            price: def.price ?? hard?.price,
+            iconID: def.iconID ?? hard?.iconID,
+        };
+    }
+    return hard || { stackable: true, maxStack: 99 };
+}
+
+function isItemTradable(itemId) {
+    const def = getItemDef(itemId);
+    return def?.tradable !== false;
 }
 
 function getItemDisplayName(itemId) {
@@ -743,17 +770,18 @@ async function findEmptyBagSlot(all, username) {
 
 async function grantShopItem(username, itemId, qty, tx) {
     const { all, run } = tx;
-    const meta = ITEM_STACK_META[itemId] || { maxStack: 99, stackable: true };
+    const meta = getItemStackMeta(itemId);
+    const maxStack = meta.maxStack || 99;
     let remaining = Math.max(1, qty || 1);
     let grantedQty = 0;
 
     if (meta.stackable !== false) {
         const invRows = await all('SELECT * FROM Player_Inventory WHERE username = ? ORDER BY slot_id ASC', [username]);
         const existing = invRows.find(r =>
-            Number(r.item_id) === Number(itemId) && Number(r.quantity) < (meta.maxStack || 99)
+            Number(r.item_id) === Number(itemId) && Number(r.quantity) < maxStack
         );
         if (existing && remaining > 0) {
-            const add = Math.min(remaining, (meta.maxStack || 99) - Number(existing.quantity));
+            const add = Math.min(remaining, maxStack - Number(existing.quantity));
             await run('UPDATE Player_Inventory SET quantity = COALESCE(quantity, 0) + ? WHERE instance_id = ?', [add, existing.instance_id]);
             remaining -= add;
             grantedQty += add;
@@ -761,7 +789,7 @@ async function grantShopItem(username, itemId, qty, tx) {
         while (remaining > 0) {
             const slot = await findEmptyBagSlot(all, username);
             if (slot == null) throw new Error('背包已滿');
-            const stackQty = Math.min(remaining, meta.maxStack || 99);
+            const stackQty = Math.min(remaining, maxStack);
             await run(
                 'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity) VALUES (?, ?, ?, ?)',
                 [username, itemId, slot, stackQty]
@@ -812,14 +840,15 @@ async function grantStackableItems(username, grants, tx) {
 
     for (const { itemId, qty } of grants) {
         if (!itemId || qty <= 0) continue;
-        const meta = ITEM_STACK_META[itemId] || { maxStack: 99 };
+        const meta = getItemStackMeta(itemId);
+        const maxStack = meta.maxStack || 99;
         let remaining = qty;
 
         const existing = invRows.find(r =>
-            Number(r.item_id) === Number(itemId) && Number(r.quantity) < meta.maxStack
+            Number(r.item_id) === Number(itemId) && Number(r.quantity) < maxStack
         );
         if (existing && remaining > 0) {
-            const add = Math.min(remaining, meta.maxStack - Number(existing.quantity));
+            const add = Math.min(remaining, maxStack - Number(existing.quantity));
             await run(
                 'UPDATE Player_Inventory SET quantity = COALESCE(quantity, 0) + ? WHERE instance_id = ?',
                 [add, existing.instance_id]
@@ -838,7 +867,7 @@ async function grantStackableItems(username, grants, tx) {
                 console.warn('[grantStackableItems] inventory full:', username);
                 break;
             }
-            const stackQty = Math.min(remaining, meta.maxStack);
+            const stackQty = Math.min(remaining, maxStack);
             const ins = await run(
                 'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity) VALUES (?, ?, ?, ?)',
                 [username, itemId, slot, stackQty]
@@ -848,8 +877,42 @@ async function grantStackableItems(username, grants, tx) {
             remaining -= stackQty;
             grantedMap[itemId] = (grantedMap[itemId] || 0) + stackQty;
         }
+        if (remaining > 0) {
+            grantedMap.__shortfall = grantedMap.__shortfall || {};
+            grantedMap.__shortfall[itemId] = (grantedMap.__shortfall[itemId] || 0) + remaining;
+        }
     }
-    return formatLootGranted(grantedMap);
+    const shortfall = grantedMap.__shortfall || null;
+    delete grantedMap.__shortfall;
+    const items = formatLootGranted(grantedMap);
+    items.shortfall = shortfall;
+    return items;
+}
+
+async function clampOverstackedInventory(username, tx) {
+    const all = tx?.all || dbAll;
+    const run = tx?.run || dbRun;
+    const invRows = await all(
+        'SELECT * FROM Player_Inventory WHERE username = ? AND slot_id >= 0 AND slot_id <= 19 ORDER BY slot_id ASC',
+        [username]
+    );
+    let fixed = false;
+    for (const row of invRows) {
+        const itemId = Number(row.item_id);
+        const meta = getItemStackMeta(itemId);
+        if (meta.stackable === false) continue;
+        const maxStack = meta.maxStack || 99;
+        const qty = Number(row.quantity) || 1;
+        if (qty <= maxStack) continue;
+        fixed = true;
+        const overflow = qty - maxStack;
+        console.warn(`[clampOverstackedInventory] ${username} item ${itemId} qty ${qty} > max ${maxStack}, splitting ${overflow}`);
+        await run('UPDATE Player_Inventory SET quantity = ? WHERE instance_id = ?', [maxStack, row.instance_id]);
+        if (overflow > 0) {
+            await grantStackableItems(username, [{ itemId, qty: overflow }], { all, run });
+        }
+    }
+    return fixed;
 }
 
 function buildSoloLootGrantList(kills, monsterDb, be) {
@@ -1688,7 +1751,7 @@ app.post('/shop-sell', async (req, res) => {
             if (unitPrice == null) return { success: false, message: '此物品無法出售' };
             const have = Number(row.quantity) || 1;
             if (qty > have) return { success: false, message: '數量不足' };
-            const meta = ITEM_STACK_META[itemId] || {};
+            const meta = getItemStackMeta(itemId);
             if (meta.stackable === false && qty !== 1) {
                 return { success: false, message: '此物品只能整件出售' };
             }
@@ -2079,19 +2142,26 @@ app.post('/gather-round', async (req, res) => {
             const grants = await grantStackableItems(username, [{ itemId: id, qty: grantQty }], { all, run });
             const itemName = getItemDisplayName(id);
             const actionLabel = skillKey === 'life_logging' ? '伐木成功' : '挖礦成功';
+            const actualQty = grants
+                .filter((g) => g && typeof g.itemId === 'number' && g.itemId === id)
+                .reduce((sum, g) => sum + (g.qty || 0), 0);
+            let message = `${actionLabel}，得到 ${itemName} x${actualQty}`;
+            if (actualQty < grantQty) {
+                message += '（背包已滿，無法獲得更多物品）';
+            }
             return {
                 success: true,
                 hp, mp,
                 itemId: id,
                 itemName,
-                qty: grantQty,
+                qty: actualQty,
                 skillKey,
                 level: applied.level,
                 exp: applied.exp,
                 skillExpGained: skillExpGain,
                 mpCost,
                 leveledUp: applied.leveledUp,
-                message: `${actionLabel}，得到 ${itemName} x${grantQty}`,
+                message,
                 grants,
             };
         });
@@ -2107,7 +2177,15 @@ app.post('/gather-round', async (req, res) => {
 app.post('/set-battle-position', async (req, res) => { const { charId, position } = req.body; if (!charId || !position || ![1, 2, 3, 4].includes(position)) { return res.status(400).json({ success: false, message: '無效的參數' }); } try { const result = await dbRun('UPDATE users SET battle_pos = ? WHERE id = ?', [position, charId]); if (result.changes === 0) { return res.status(404).json({ success: false, message: '找不到該角色' }); } res.json({ success: true, message: '戰鬥位置已更新' }); } catch (err) { console.error("[API /set-battle-position] Error:", err); res.status(500).json({ success: false, message: '資料庫錯誤' }); } });
 
 // 🎒 Inventory API Endpoints
-app.get('/get-inventory', async (req, res) => { const { username } = req.query; if (!username) return res.status(400).json({ success: false, message: "未提供用戶名" }); try { const items = await dbAll("SELECT * FROM Player_Inventory WHERE username = ? ORDER BY slot_id ASC", [username]); res.json(items); } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
+app.get('/get-inventory', async (req, res) => {
+    const { username } = req.query;
+    if (!username) return res.status(400).json({ success: false, message: "未提供用戶名" });
+    try {
+        await clampOverstackedInventory(username);
+        const items = await dbAll("SELECT * FROM Player_Inventory WHERE username = ? ORDER BY slot_id ASC", [username]);
+        res.json(items);
+    } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+});
 
 app.post('/equip-item', async (req, res) => {
     const { username, instance_id, target_slot, swap_instance_id } = req.body;
@@ -2186,11 +2264,42 @@ app.post('/use-item', async (req, res) => {
             if (slot < 0 || slot > 19) return { success: false, message: '只能使用背包內的物品' };
 
             const itemId = Number(row.item_id);
+            const itemDef = getItemDef(itemId);
             const effect = ITEM_USE_EFFECTS[itemId];
-            if (!effect) return { success: false, message: '此物品無法使用' };
+            const jumpTo = itemDef?.jumpTo;
+            if (!effect && !jumpTo) return { success: false, message: '此物品無法使用' };
 
             const have = Number(row.quantity) || 1;
             if (qty > have) return { success: false, message: '數量不足' };
+
+            if (jumpTo) {
+                const consumeOnUse = itemDef.consumeOnUse !== false;
+                let remainingQty = have;
+                if (consumeOnUse) {
+                    remainingQty = have - qty;
+                    if (remainingQty <= 0) {
+                        await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
+                    } else {
+                        await run(
+                            'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
+                            [qty, instId, username]
+                        );
+                    }
+                }
+                return {
+                    success: true,
+                    jumpTo: {
+                        mapId: jumpTo.mapId,
+                        floor: jumpTo.floor ?? 1,
+                        x: jumpTo.x ?? 5,
+                        y: jumpTo.y ?? 5,
+                    },
+                    consumed: consumeOnUse,
+                    remainingQty: Math.max(0, remainingQty),
+                    itemId,
+                    quantity: qty,
+                };
+            }
 
             const userRows = await all('SELECT hp, mp, max_hp, max_mp FROM users WHERE id = ? AND username = ?', [cid, username]);
             if (userRows.length === 0) return { success: false, message: '找不到角色' };
@@ -2328,7 +2437,7 @@ app.post('/discard-item', async (req, res) => {
             const have = Number(row.quantity) || 1;
             if (qty > have) return { success: false, message: '數量不足' };
 
-            const meta = ITEM_STACK_META[itemId] || {};
+            const meta = getItemStackMeta(itemId);
             if (meta.stackable === false && qty !== 1) {
                 return { success: false, message: '此物品只能整件棄掉' };
             }
@@ -3451,6 +3560,41 @@ async function simulateRound(battleId) {
     session.unitState.filter(u => u.side === 'red' && u.alive).forEach(enemy => {
         const blueAlive = session.unitState.filter(u => u.side === 'blue' && u.alive);
         if (blueAlive.length === 0) return;
+        const traitAction = be.pickMonsterCombatAction(enemy.monsterKey, MonsterDB, rng);
+        if (traitAction) {
+            const base = {
+                attackerId: enemy.unitId,
+                attackerName: enemy.name,
+                agi: enemy.agi,
+            };
+            if (traitAction.type === 'defense') {
+                actions.push({ ...base, type: 'defense' });
+                return;
+            }
+            if (traitAction.type === 'skip') return;
+            const target = (traitAction.type === 'attack' || traitAction.type === 'skill')
+                ? be.pickAttackTarget(enemy, blueAlive, session.unitState, rng)
+                : null;
+            if (traitAction.type === 'attack') {
+                actions.push({
+                    ...base,
+                    type: 'attack',
+                    targetId: target ? target.unitId : null,
+                });
+                return;
+            }
+            if (traitAction.type === 'skill' && traitAction.skillKey) {
+                actions.push({
+                    ...base,
+                    type: 'skill',
+                    skillKey: traitAction.skillKey,
+                    level: traitAction.level || 1,
+                    targetId: target ? target.unitId : null,
+                    mpPrepaid: true,
+                });
+                return;
+            }
+        }
         if (rng() < 0.8) {
             const target = be.pickAttackTarget(enemy, blueAlive, session.unitState, rng);
             actions.push({
@@ -4210,13 +4354,14 @@ async function canReceiveItems(all, username, incomingItems) {
     for (const offerItem of incomingItems) {
         const itemId = Number(offerItem.itemId);
         const qty = Math.max(1, Number(offerItem.quantity) || 1);
-        const meta = ITEM_STACK_META[itemId] || { stackable: true, maxStack: 99 };
+        const meta = getItemStackMeta(itemId);
+        const maxStack = meta.maxStack || 99;
         let remaining = qty;
 
         if (meta.stackable !== false) {
             for (const st of stacks) {
-                if (st.itemId === itemId && st.qty < (meta.maxStack || 99)) {
-                    const add = Math.min(remaining, (meta.maxStack || 99) - st.qty);
+                if (st.itemId === itemId && st.qty < maxStack) {
+                    const add = Math.min(remaining, maxStack - st.qty);
                     st.qty += add;
                     remaining -= add;
                     if (remaining <= 0) break;
@@ -4224,7 +4369,7 @@ async function canReceiveItems(all, username, incomingItems) {
             }
             while (remaining > 0) {
                 if (emptyCount <= 0) return false;
-                const stackQty = Math.min(remaining, meta.maxStack || 99);
+                const stackQty = Math.min(remaining, maxStack);
                 stacks.push({ itemId, qty: stackQty });
                 emptyCount--;
                 remaining -= stackQty;
@@ -4265,6 +4410,7 @@ async function validateTradeSideOffer(all, side) {
         if (qty > have) return '物品數量不足';
         item.itemId = Number(row.item_id);
         item.quantity = qty;
+        if (!isItemTradable(item.itemId)) return '此物品不可交易';
     }
 
     for (const pet of side.pets || []) {
@@ -4295,7 +4441,7 @@ async function transferTradeItem(all, run, fromUsername, toUsername, instanceId,
     const have = Number(row.quantity) || 1;
     const qty = Math.min(Math.max(1, quantity), have);
     const itemId = Number(row.item_id);
-    const meta = ITEM_STACK_META[itemId] || { stackable: true, maxStack: 99 };
+    const meta = getItemStackMeta(itemId);
 
     if (meta.stackable !== false && qty < have) {
         await run('UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ?', [qty, instanceId]);

@@ -27,6 +27,7 @@ import {
     rollV2PowerSlashHit,
     rollMonsterDrops,
     pickEncounterMonster,
+    pickMonsterCombatAction,
     parsePetSkillCommand,
     isPetTechniqueSkillKey,
     isPetMagicSkillKey,
@@ -2106,9 +2107,35 @@ export class GameController {
                     this.commandQueue.push({ attackerId: unit.id, type: 'skip' });
                 }
             } else if (unit.side === 'red') {
-                const rand = Math.random();
                 const aliveHeroes = this.units.filter(u => u.side === 'blue' && u.alive);
                 if (aliveHeroes.length === 0) return;
+                const traitAction = pickMonsterCombatAction(unit.monsterKey, MonsterDB);
+                if (traitAction) {
+                    if (traitAction.type === 'skip') return;
+                    if (traitAction.type === 'defense') {
+                        this.commandQueue.push({ attackerId: unit.id, type: 'defense' });
+                        return;
+                    }
+                    const validTargets = aliveHeroes.filter(hero => !this.isTargetBlocked(hero, unit));
+                    const finalTargets = validTargets.length > 0 ? validTargets : aliveHeroes;
+                    const targetHero = finalTargets[Math.floor(Math.random() * finalTargets.length)];
+                    if (traitAction.type === 'attack') {
+                        this.commandQueue.push({ attackerId: unit.id, type: 'attack', targetId: targetHero.id });
+                        return;
+                    }
+                    if (traitAction.type === 'skill' && traitAction.skillKey) {
+                        this.commandQueue.push({
+                            attackerId: unit.id,
+                            type: 'skill',
+                            skillKey: traitAction.skillKey,
+                            level: traitAction.level || 1,
+                            targetId: targetHero.id,
+                            mpPrepaid: true,
+                        });
+                        return;
+                    }
+                }
+                const rand = Math.random();
                 if (rand < 0.5) {
                     const validTargets = aliveHeroes.filter(hero => !this.isTargetBlocked(hero, unit));
                     const finalTargets = validTargets.length > 0 ? validTargets : aliveHeroes;
@@ -3227,6 +3254,12 @@ export class GameController {
             && typeof window.currentMapConfig.onFloor5GuardVictory === 'function') {
             window.currentMapConfig.onFloor5GuardVictory();
         }
+        if (win && this.tierInfo?.floor10GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && window.currentMapConfig.currentLevel === 10
+            && typeof window.currentMapConfig.onFloor10GuardVictory === 'function') {
+            window.currentMapConfig.onFloor10GuardVictory();
+        }
     }
 
     shutdownBattleCanvas() {
@@ -3314,4 +3347,5 @@ export class GameController {
             requestAnimationFrame(this.loop);
         }
     }
+}
 }
