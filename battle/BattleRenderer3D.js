@@ -496,6 +496,20 @@ const BATTLE_ATTACK_CAMERA_POOLS = [
     { name: '高空全景', shots: BATTLE_ATTACK_CAMERA_SEQUENCE_HIGH_WIDE },
     { name: '包圍推進', shots: BATTLE_ATTACK_CAMERA_SEQUENCE_ORBIT_PUSH },
 ];
+const ENTRY_ORBIT_TEMPLATES = [
+    { name: '開場環繞-逆時針', kind: 'entry_orbit', clockwise: false, durationSec: 20, segments: 24 },
+    { name: '開場環繞-順時針', kind: 'entry_orbit', clockwise: true, durationSec: 20, segments: 24 },
+];
+const BATTLE_CINEMATIC_POOLS = [
+    ...BATTLE_ATTACK_CAMERA_POOLS.map(pool => ({ ...pool, kind: 'attack' })),
+    ...ENTRY_ORBIT_TEMPLATES,
+];
+const POST_BATTLE_FOLLOWUP_POOLS = [...ENTRY_ORBIT_TEMPLATES];
+const CAMERA_PULLBACK_DISTANCE = 2.2;
+const CAMERA_PULLBACK_HEIGHT = 0.7;
+const CAMERA_SMOOTH_TRANSITION_SEC = 0.2;
+const ENTRY_ORBIT_FIXED_RADIUS = 22;
+const ENTRY_ORBIT_FIXED_HEIGHT = 12;
 
 // 5 大不同風格開場電影分鏡數據庫（拍檔已將所有小數點完美修正，剔除極端殘留值）[cite: 4]
 const BATTLE_ENTRANCE_POOLS = [
@@ -699,20 +713,163 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         this.setupTouchStopListener();
     }
 
+    _pullBackShot(shot, distance = CAMERA_PULLBACK_DISTANCE, height = CAMERA_PULLBACK_HEIGHT) {
+        const dx = shot.cam.x - shot.look.x;
+        const dz = shot.cam.z - shot.look.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const scale = (len + distance) / len;
+        return {
+            cam: {
+                x: shot.look.x + dx * scale,
+                y: Math.max(2.4, shot.cam.y + height),
+                z: shot.look.z + dz * scale,
+            },
+            look: { ...shot.look },
+            duration: shot.duration,
+        };
+    }
+
+    _buildPulledBackSequence(sequence, distance = CAMERA_PULLBACK_DISTANCE, height = CAMERA_PULLBACK_HEIGHT) {
+        return JSON.parse(JSON.stringify(sequence || [])).map(shot => this._pullBackShot(shot, distance, height));
+    }
+
+    _prependTransitionShot(sequence, duration = CAMERA_SMOOTH_TRANSITION_SEC) {
+        if (!sequence || sequence.length === 0) return sequence;
+        const currentShot = {
+            cam: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
+            look: { x: this.controls.target.x, y: this.controls.target.y, z: this.controls.target.z },
+            duration,
+        };
+        return [currentShot, ...sequence];
+    }
+
+    _smoothStep(t) {
+        return t * t * (3 - 2 * t);
+    }
+
+    _resolveHeroLeftEndAngle(units = null, center = { x: 0, z: 0 }) {
+        const alive = (units || []).filter(u => u?.alive);
+        const hero = alive.find(u => u.id === 'player-main')
+            || alive.find(u => u.side === 'blue' && u.isHero)
+            || alive.find(u => u.side === 'blue')
+            || null;
+        if (!hero) return -Math.PI / 2;
+        const heroPos = hero.pos3D || this.getSlot3D(hero.slotNumber);
+        if (!heroPos) return -Math.PI / 2;
+        const heroAngle = Math.atan2(heroPos.z - center.z, heroPos.x - center.x);
+        return heroAngle - Math.PI / 2;
+    }
+
+    _buildEntryOrbitSequence(units = null, totalDurationSec = 20, segments = 24, clockwise = false) {
+        const overview = this.computeBattleOverviewShot(units || []);
+        const center = overview.look;
+        // 全域固定半徑/高度，確保各情境抽到同模板時距離一致
+        const radius = ENTRY_ORBIT_FIXED_RADIUS;
+        const y = ENTRY_ORBIT_FIXED_HEIGHT;
+        const fullTurn = Math.PI * 2;
+        const stepCount = Math.max(16, segments);
+        const endAngle = this._resolveHeroLeftEndAngle(units, center);
+        const dir = clockwise ? -1 : 1;
+        const startAngle = endAngle - dir * fullTurn; // 強制完整一圈並落在主角左側構圖
+        const shotDuration = totalDurationSec / stepCount;
+        const shots = [];
+        for (let i = 0; i <= stepCount; i++) {
+            const t = i / stepCount;
+            const easedT = this._smoothStep(t);
+            const angle = startAngle + dir * fullTurn * easedT;
+            shots.push({
+                cam: {
+                    x: center.x + Math.cos(angle) * radius,
+                    y,
+                    z: center.z + Math.sin(angle) * radius,
+                },
+                // 鎖定戰場中心，確保沿圓周完整環繞
+                look: { x: center.x, y: center.y, z: center.z },
+                duration: shotDuration,
+            });
+        }
+        return shots;
+    }
+
+    _buildDecisionArcSequence(units = null, totalDurationSec = 2.2, segments = 5) {
+        const overview = this.computeBattleOverviewShot(units || []);
+        const center = overview.look;
+        const currentRadius = Math.hypot(this.camera.position.x - center.x, this.camera.position.z - center.z);
+        const baseRadius = Math.hypot(overview.cam.x - center.x, overview.cam.z - center.z);
+        const radius = Math.max(11.5, currentRadius || baseRadius) + CAMERA_PULLBACK_DISTANCE;
+        const y = Math.max(6.5, Math.min(12, overview.cam.y + CAMERA_PULLBACK_HEIGHT));
+        const startAngle = Math.atan2(this.camera.position.z - center.z, this.camera.position.x - center.x);
+        const arc = Math.PI * 0.95;
+        const shotDuration = totalDurationSec / segments;
+        const shots = [];
+        for (let i = 0; i <= segments; i++) {
+            const angle = startAngle + (arc * i) / segments;
+            shots.push({
+                cam: {
+                    x: center.x + Math.cos(angle) * radius,
+                    y,
+                    z: center.z + Math.sin(angle) * radius,
+                },
+                look: { x: center.x, y: center.y, z: center.z },
+                duration: shotDuration,
+            });
+        }
+        return shots;
+    }
+
+    _pickCameraPool(poolList = []) {
+        if (!Array.isArray(poolList) || poolList.length === 0) return null;
+        return poolList[Math.floor(Math.random() * poolList.length)];
+    }
+
+    _buildFollowupPool() {
+        return [...POST_BATTLE_FOLLOWUP_POOLS];
+    }
+
+    _buildEntryRandomPool() {
+        return [...ENTRY_ORBIT_TEMPLATES];
+    }
+
+    _buildBattleCinematicPool() {
+        return [...BATTLE_CINEMATIC_POOLS];
+    }
+
+    _buildSequenceFromPoolPick(pick, units = null, fallback = []) {
+        if (!pick) return fallback;
+        if (pick.kind === 'entry_orbit') {
+            return this._buildEntryOrbitSequence(
+                units,
+                pick.durationSec ?? 20,
+                pick.segments ?? 24,
+                !!pick.clockwise,
+            );
+        }
+        if (pick.kind === 'entrance_sequence' && Array.isArray(pick.shots)) {
+            return this._buildEntranceCameraSequence(units, pick.shots);
+        }
+        if (pick.kind === 'decision_arc') {
+            return this._buildDecisionArcSequence(units, 2.2, 5);
+        }
+        if (pick.kind === 'attack' && pick.shots) {
+            return this._buildAttackCameraSequence(units, pick.shots);
+        }
+        return fallback;
+    }
+
     // 每回合重新播放開場電影分鏡[cite: 4]
-    playDefaultEntrance() {
-        const randomIndex = Math.floor(Math.random() * BATTLE_ENTRANCE_POOLS.length);
-        const selectedShots = JSON.parse(JSON.stringify(BATTLE_ENTRANCE_POOLS[randomIndex]));
-        
-        console.log(`🎬 [3D渲染器] 本回合隨機抽中第 [${randomIndex + 1}] 號風格運鏡，開播！`);
-        
-        this.hasUserManipulatedCamera = false; // 新回合重置微調標記[cite: 4]
-        
-        this.camera.position.set(selectedShots[0].cam.x, selectedShots[0].cam.y, selectedShots[0].cam.z);
-        this.controls.target.set(selectedShots[0].look.x, selectedShots[0].look.y, selectedShots[0].look.z);
-        
-        this.internalClock.getDelta(); 
-        this.playCameraSequence(selectedShots);
+    playDefaultEntrance(units = null) {
+        const entryPick = this._pickCameraPool(this._buildEntryRandomPool());
+        const orbitShots = this._buildSequenceFromPoolPick(
+            entryPick,
+            units,
+            this._buildEntryOrbitSequence(units, 20, 24, false),
+        );
+        console.log(`🎬 [3D渲染器] 入場環繞分鏡抽樣：pool=entry kind=${entryPick?.kind || 'fallback'} name=${entryPick?.name || '開場環繞-逆時針'}`);
+        this.hasUserManipulatedCamera = false;
+        this.internalClock.getDelta();
+        this.playCameraSequence(this._prependTransitionShot(orbitShots), () => {
+            this.playDecisionWaitCamera(units, null, CAMERA_SMOOTH_TRANSITION_SEC);
+        });
     }
 
     resetCameraManipulationFlag() {
@@ -1068,16 +1225,52 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         }));
     }
 
+    _buildEntranceCameraSequence(units, templateShots = []) {
+        const overview = this.computeBattleOverviewShot(units || []);
+        const ox = overview.look.x;
+        const oy = overview.look.y;
+        const oz = overview.look.z;
+        return JSON.parse(JSON.stringify(templateShots || [])).map(shot => ({
+            cam: {
+                x: shot.cam.x + ox,
+                y: shot.cam.y,
+                z: shot.cam.z + oz,
+            },
+            look: {
+                x: shot.look.x + ox,
+                y: shot.look.y + oy,
+                z: shot.look.z + oz,
+            },
+            duration: shot.duration,
+        }));
+    }
+
+    playDecisionWaitCamera(units = null, onComplete = null, transitionSec = CAMERA_SMOOTH_TRANSITION_SEC) {
+        const followupPick = this._pickCameraPool(this._buildFollowupPool());
+        const arcSequence = this._buildSequenceFromPoolPick(
+            followupPick,
+            units,
+            this._buildDecisionArcSequence(units, 2.2, 5),
+        );
+        console.log(`🎬 [3D渲染器] 後續分鏡抽樣：pool=followup kind=${followupPick?.kind || 'fallback'} name=${followupPick?.name || '等待弧線'}`);
+        this.internalClock.getDelta();
+        this.playCameraSequence(this._prependTransitionShot(arcSequence, transitionSec), onComplete);
+    }
+
     playRealAttackCamera(units = null, onComplete = null, _strikeContext = null) {
-        const pick = BATTLE_ATTACK_CAMERA_POOLS[Math.floor(Math.random() * BATTLE_ATTACK_CAMERA_POOLS.length)];
-        const attackSequence = this._buildAttackCameraSequence(units, pick.shots);
+        const pick = this._pickCameraPool(this._buildBattleCinematicPool());
+        const attackSequence = this._buildSequenceFromPoolPick(
+            pick,
+            units,
+            this._buildAttackCameraSequence(units, BATTLE_ATTACK_CAMERA_SEQUENCE_BASE),
+        );
         const currentShot = {
             cam: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
             look: { x: this.controls.target.x, y: this.controls.target.y, z: this.controls.target.z },
             duration: 0.1,
         };
         const cinematicSequence = [currentShot, ...attackSequence];
-        console.log(`⚔️ [3D渲染器] 攻擊分鏡：${pick.name}`);
+        console.log(`⚔️ [3D渲染器] 戰鬥分鏡抽樣：pool=battle kind=${pick?.kind || 'fallback'} name=${pick?.name || '玩家原版'}`);
         this.internalClock.getDelta();
         this.playCameraSequence(cinematicSequence, onComplete);
     }

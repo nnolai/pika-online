@@ -571,7 +571,7 @@ export class GameController {
         }
 
         if (this.renderer && typeof this.renderer.playDefaultEntrance === 'function') {
-            this.renderer.playDefaultEntrance();
+            this.renderer.playDefaultEntrance(this.units);
         }
 
         if (this.gameState.timerId) clearInterval(this.gameState.timerId);
@@ -1032,7 +1032,8 @@ export class GameController {
     }
 
     startDecisionPhase() {
-        const isNewTurn = this.gameState.phase !== 'decision';
+        const prevPhase = this.gameState.phase;
+        const isNewTurn = prevPhase !== 'decision';
         this.gameState.phase = 'decision';
         if (isNewTurn) {
             this.commandQueue = [];
@@ -1051,6 +1052,13 @@ export class GameController {
         this.renderer.setControlsLocked(false);
         if (typeof this.renderer.resetCameraManipulationFlag === 'function') {
             this.renderer.resetCameraManipulationFlag();
+        }
+        // execution/post_execution 回到 decision 時，確保播放後續分鏡池
+        if (isNewTurn
+            && (prevPhase === 'post_execution' || prevPhase === 'execution')
+            && typeof this.renderer.playDecisionWaitCamera === 'function'
+            && !this.renderer?.cameraTimeline?.isPlaying) {
+            this.renderer.playDecisionWaitCamera(this.units, null, 0.2);
         }
         this.units.forEach(u => { u.isDefending = false; u.isFleeing = false; });
         tickCounterStanceRound(this.units);
