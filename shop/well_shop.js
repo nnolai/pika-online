@@ -3,6 +3,14 @@
 import { player } from '../modules/player.js';
 import { handleQtyPointerDown, hideShopQtyInput } from './shop_qty.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
+import {
+    drawShopDetailPanel,
+    getShopFooterHint,
+    buildShopItemDetailLines,
+    handleShopDetailWheel,
+    SHOP_DETAIL_FONTS,
+    getShopDetailTextWidth,
+} from './shop_ui_shared.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -47,6 +55,10 @@ let username = null;
 let hoverBuy = false;
 let hoverBtn = null;
 let pendingBuy = null;
+let detailOpen = false;
+let detailScroll = 0;
+let detailLayout = null;
+let detailHoverBtn = null;
 let toastMsg = '';
 let toastTimer = 0;
 let particles = [];
@@ -203,6 +215,10 @@ function drawHeader() {
     ctx.textAlign = 'left';
 }
 
+function drawParchmentRect(x, y, w, h, r, alpha = 0.94) {
+    drawPanel(x, y, w, h, r, alpha);
+}
+
 function drawBuyView() {
     const p = BUY_PANEL;
     drawPanel(p.x, p.y, p.w, p.h, p.r);
@@ -237,13 +253,50 @@ function drawBuyView() {
     const midY = row.y + row.h / 2;
     ctx.fillStyle = THEME.ink;
     ctx.font = FONT.menu;
-    ctx.fillText(info?.name || `物品${entry.itemId}`, textX, midY - 14);
-    ctx.fillStyle = THEME.inkMuted;
-    ctx.font = FONT.body;
-    ctx.fillText(info?.description || '', textX, midY + 2, row.w - iconBox - 80);
+    ctx.fillText(info?.name || `物品${entry.itemId}`, textX, midY);
     ctx.fillStyle = THEME.gold;
     ctx.font = FONT.gold;
-    ctx.fillText(`${entry.price}G / 樽`, textX, midY + 22);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${entry.price}G / 樽  ›`, row.x + row.w - 12, midY + 5);
+    ctx.textAlign = 'left';
+}
+
+function openWellDetail() {
+    detailOpen = true;
+    detailScroll = 0;
+    detailLayout = null;
+}
+
+function closeWellDetail() {
+    detailOpen = false;
+    detailScroll = 0;
+    detailLayout = null;
+    detailHoverBtn = null;
+}
+
+function drawWellDetail() {
+    if (!detailOpen) return;
+    const entry = buyCatalog[0];
+    const info = window.getItemInfo?.(entry.itemId);
+    if (!info) return;
+    const textW = getShopDetailTextWidth(true);
+    const lines = buildShopItemDetailLines(ctx, info, '', textW, SHOP_DETAIL_FONTS.body);
+    detailLayout = drawShopDetailPanel(ctx, W, H, {
+        title: info.name || '井水',
+        lines,
+        metaLines: [],
+        priceLabel: '售價',
+        priceAmount: entry.price,
+        priceSuffix: 'G/樽',
+        primaryLabel: '購買',
+        scrollOffset: detailScroll,
+        hoverBack: detailHoverBtn === 'dback',
+        hoverPrimary: detailHoverBtn === 'dprimary',
+        iconDraw: (ix, iy, sz) => {
+            drawInvSlot(ix, iy, sz);
+            drawItemIconInBox(entry.itemId, ix, iy, sz, sz);
+        },
+    }, drawParchmentRect, FONT);
 }
 
 function drawBackButton() {
@@ -380,11 +433,18 @@ function renderFrame() {
     drawHeader();
     drawBuyView();
     drawBackButton();
+    const footerHint = getShopFooterHint({
+        pendingDetail: detailOpen,
+        detailScrollMax: detailLayout?.layout?.scrollMax ?? 0,
+        currentView: 'buy',
+        hasList: !detailOpen,
+    });
     ctx.fillStyle = THEME.inkMuted;
     ctx.font = FONT.hint;
     ctx.textAlign = 'center';
-    ctx.fillText('按 ↓ 或點返回關閉', W / 2, H - 8);
+    ctx.fillText(footerHint, W / 2, H - 8);
     ctx.textAlign = 'left';
+    if (detailOpen) drawWellDetail();
     if (pendingBuy) drawBuyConfirmDialog();
     drawToast();
     if (toastTimer > 0) toastTimer--;
@@ -487,8 +547,15 @@ function canvasPoint(clientX, clientY) {
 
 function updateHover(px, py) {
     hoverBtn = null;
-    hoverBuy = inRect(px, py, BUY_ROW);
+    detailHoverBtn = null;
+    hoverBuy = !detailOpen && inRect(px, py, BUY_ROW);
     if (inRect(px, py, BACK_BTN)) hoverBtn = 'back';
+
+    if (detailOpen && detailLayout) {
+        const { backBtn, primaryBtn } = detailLayout;
+        if (inRect(px, py, backBtn)) detailHoverBtn = 'dback';
+        else if (inRect(px, py, primaryBtn)) detailHoverBtn = 'dprimary';
+    }
 
     if (pendingBuy) {
         const btns = getBuyDialogButtons();
@@ -534,12 +601,26 @@ function onPointerDown(clientX, clientY) {
         return;
     }
 
+    if (detailOpen && detailLayout) {
+        const { backBtn, primaryBtn } = detailLayout;
+        if (inRect(px, py, backBtn)) {
+            closeWellDetail();
+            return;
+        }
+        if (inRect(px, py, primaryBtn)) {
+            closeWellDetail();
+            openBuyConfirm();
+            return;
+        }
+        return;
+    }
+
     if (inRect(px, py, BACK_BTN)) {
         exitWellShop();
         return;
     }
     if (inRect(px, py, BUY_ROW)) {
-        openBuyConfirm();
+        openWellDetail();
     }
 }
 
@@ -558,6 +639,7 @@ function hideOverlay() {
         animFrame = null;
     }
     pendingBuy = null;
+    closeWellDetail();
     hoverBuy = false;
     hoverBtn = null;
     particles = [];
@@ -578,6 +660,11 @@ export function initWellShop() {
         try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
     });
     canvas.style.touchAction = 'none';
+    canvas.addEventListener('wheel', (e) => {
+        if (!visible || !detailOpen) return;
+        detailScroll = handleShopDetailWheel(e.deltaY, detailLayout, detailScroll);
+        e.preventDefault();
+    }, { passive: false });
     window.isInWellShop = false;
 }
 
@@ -585,6 +672,7 @@ export async function openWellShop() {
     if (window.isInWellShop) return;
     if (isAnyShopBlocking(['isInWellShop'])) return;
     pendingBuy = null;
+    closeWellDetail();
     await loadShopGold();
     showOverlay();
     window.isInWellShop = true;

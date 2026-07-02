@@ -1,11 +1,18 @@
 // shop/weapon_shop.js — 摩拉村武器店（320×320 羊皮紙浮動面板）
 
+export const SHOP_UI_REVISION = 2;
+
 import { animateMode7Zoom, getMode7ZoomFactor } from '../modules/rendering.js';
 import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
 import { drawShopScene, fillShopFallback } from './shop_bg.js';
 import { handleQtyPointerDown, hideShopQtyInput } from './shop_qty.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
+import {
+    drawShopMainMenuRow,
+    getShopFooterHint,
+} from './shop_ui_shared.js';
+import { createShopDetailController } from './shop_detail_helpers.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -69,8 +76,8 @@ const buyCatalog = [
     { itemId: 7, price: 100 },
 ];
 
-const BUY_ROW_H = 52;
-const BUY_ICON_BOX = 40;
+const BUY_ROW_H = 44;
+const BUY_ICON_BOX = 36;
 
 let canvas = null;
 let ctx = null;
@@ -106,6 +113,7 @@ let hoverSkillIndex = -1;
 let skillScrollOffset = 0;
 let buyScrollOffset = 0;
 let pendingLearn = null;
+let detailCtrl = null;
 let skillTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false };
 let buyTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false, tapIndex: -1 };
 let drag = { active: false, fromSlot: -1, ghostX: 0, ghostY: 0 };
@@ -367,7 +375,37 @@ function drawBackButton() {
 }
 
 function drawFooterHint() {
-    drawShadowText('↓ 向下移動離開', W / 2, H - 10, FONT.hint, '#f5e6c4', 'center');
+    const hint = getShopFooterHint({
+        pendingDetail: detailCtrl?.isOpen,
+        detailScrollMax: detailCtrl?.getScrollMax() ?? 0,
+        currentView,
+        hasList: currentView === VIEW.BUY || currentView === VIEW.SKILL,
+    });
+    drawShadowText(hint, W / 2, H - 10, FONT.hint, '#f5e6c4', 'center');
+}
+
+function makeDetailCtrl() {
+    return createShopDetailController({
+        get ctx() { return ctx; },
+        W,
+        H,
+        buyCatalog,
+        get skillCatalog() { return skillCatalog; },
+        get shopInventory() { return shopInventory; },
+        getItemInfo: (id) => window.getItemInfo?.(id),
+        formatShopStatsPreview,
+        get skillCanLearnMore() { return skillCanLearnMore; },
+        drawParchmentRect,
+        FONT,
+        drawInvSlot,
+        drawItemIconInBox,
+        getSellUnitPrice,
+        showToast,
+        playDeclineSound,
+        openBuyConfirm,
+        openLearnConfirm,
+        openSellConfirm,
+    });
 }
 
 function drawMainView() {
@@ -388,23 +426,13 @@ function drawMainView() {
         const itemY = startY + index * MAIN_ROW_H;
         const rowX = p.x + 10;
         const rowW = p.w - 20;
-        const disabled = !!opt.disabled;
-        const isHover = hoverIndex === index && !disabled;
-
-        if (isHover) {
-            ctx.fillStyle = PARCH.hover;
-            ctx.fillRect(rowX, itemY - 4, rowW, MAIN_ROW_H - 4);
-        }
-
-        ctx.fillStyle = disabled ? PARCH.disabled : PARCH.ink;
-        ctx.font = FONT.menu;
-        const label = opt.disabled ? `${opt.icon} ${opt.label}（未開放）` : `${opt.icon} ${opt.label}`;
-        ctx.fillText(label, rowX + 4, itemY + 14);
-        if (!disabled) {
-            ctx.fillStyle = PARCH.gold;
-            ctx.font = '13px Arial';
-            ctx.fillText('▶', rowX + rowW - 14, itemY + 14);
-        }
+        drawShopMainMenuRow(ctx, {
+            x: rowX,
+            y: itemY - 4,
+            w: rowW,
+            h: MAIN_ROW_H - 4,
+            hover: hoverIndex === index,
+        }, opt, FONT, !!opt.disabled);
     });
 }
 
@@ -493,7 +521,7 @@ function drawSkillView() {
         ctx.fillStyle = entry.learned ? PARCH.disabled : PARCH.inkMuted;
         ctx.font = FONT.skillMeta;
         const metaLine = entry.detailLabel || `MP ${entry.mpLabel ?? entry.baseMp}`;
-        ctx.fillText(`${metaLine}  ·  ${status}`, row.x + 6, row.y + 32);
+        ctx.fillText(`${metaLine}  ·  ${status}  ›`, row.x + 6, row.y + 32);
     });
     ctx.restore();
 
@@ -701,30 +729,16 @@ function drawBuyRow(entry, index, listY, listH) {
     drawItemIconInBox(entry.itemId, iconX, iconY, BUY_ICON_BOX, BUY_ICON_BOX);
 
     const textX = iconX + BUY_ICON_BOX + 8;
-    const statsPreview = formatShopStatsPreview(info);
-    const hasSub = !!(info?.description || statsPreview);
-    let lineY = row.y + (hasSub ? 12 : 18);
+    let lineY = row.y + 18;
 
     ctx.fillStyle = PARCH.ink;
     ctx.font = FONT.menu;
-    ctx.fillText(truncateShopText(info?.name || `物品${entry.itemId}`, 20), textX, lineY);
-    lineY += 14;
-    if (info?.description) {
-        ctx.fillStyle = PARCH.inkMuted;
-        ctx.font = FONT.hint;
-        ctx.fillText(truncateShopText(info.description, 24), textX, lineY);
-        lineY += 13;
-    }
-    if (statsPreview) {
-        ctx.fillStyle = PARCH.inkSoft;
-        ctx.font = FONT.hint;
-        ctx.fillText(truncateShopText(statsPreview, 26), textX, lineY);
-    }
+    ctx.fillText(truncateShopText(info?.name || `物品${entry.itemId}`, 22), textX, lineY);
 
     ctx.fillStyle = PARCH.gold;
     ctx.font = FONT.gold;
     ctx.textAlign = 'right';
-    ctx.fillText(`${entry.price}G`, row.x + row.w - 8, row.y + row.h / 2 + 5);
+    ctx.fillText(`${entry.price}G  ›`, row.x + row.w - 8, row.y + row.h / 2 + 5);
     ctx.textAlign = 'left';
 }
 
@@ -741,6 +755,26 @@ function truncateShopText(text, maxLen) {
     }
     const s = String(text || '');
     return s.length <= maxLen ? s : s.slice(0, maxLen - 1) + '…';
+}
+
+function closeShopDetail() {
+    detailCtrl?.close();
+}
+
+function openBuyDetail(catalogIndex) {
+    detailCtrl?.openBuy(catalogIndex);
+}
+
+function openSkillDetail(catalogIndex) {
+    detailCtrl?.openSkill(catalogIndex);
+}
+
+function openSellDetail(slotIndex) {
+    detailCtrl?.openSell(slotIndex);
+}
+
+function drawPendingDetail() {
+    detailCtrl?.draw(hoverBtn);
 }
 
 function drawBuyView() {
@@ -935,17 +969,8 @@ function drawBuyConfirmDialog() {
     ctx.font = FONT.menu;
     ctx.fillText(info?.name || `物品${entry.itemId}`, tx, d.y + 44);
     ctx.fillStyle = PARCH.inkMuted;
-    ctx.font = FONT.hint;
-    if (info?.description) {
-        ctx.fillText(truncateShopText(info.description, 26), tx, d.y + 58);
-    }
-    const statsPreview = formatShopStatsPreview(info);
-    if (statsPreview) {
-        ctx.fillText(truncateShopText(statsPreview, 28), tx, d.y + 72);
-    }
-    ctx.fillStyle = PARCH.inkMuted;
     ctx.font = FONT.body;
-    ctx.fillText(`單價 ${entry.price}G`, tx, d.y + 88);
+    ctx.fillText(`單價 ${entry.price}G`, tx, d.y + 62);
 
     const drawQtyBtn = (r, label, key) => {
         const hov = hoverBtn === key;
@@ -1058,6 +1083,7 @@ function renderFrame() {
     drawFooterHint();
     if (pendingBuy) drawBuyConfirmDialog();
     if (pendingLearn) drawLearnConfirmDialog();
+    if (detailCtrl?.isOpen) drawPendingDetail();
     drawToast();
 
     if (toastTimer > 0) toastTimer--;
@@ -1194,6 +1220,14 @@ function updateHover(px, py) {
         else if (inRect(px, py, btns.confirm)) hoverBtn = 'bconfirm';
         else if (inRect(px, py, btns.cancel)) hoverBtn = 'bcancel';
         return;
+    }
+
+    if (detailCtrl?.isOpen) {
+        const hoverRef = { current: hoverBtn };
+        if (detailCtrl.updateHover(px, py, hoverRef)) {
+            hoverBtn = hoverRef.current;
+            return;
+        }
     }
 
     if (pendingLearn) {
@@ -1390,6 +1424,10 @@ function onPointerDown(clientX, clientY) {
         return;
     }
 
+    if (detailCtrl?.isOpen) {
+        if (detailCtrl.handleClick(px, py)) return;
+    }
+
     if (pendingLearn) {
         const btns = getLearnDialogButtons();
         if (inRect(px, py, btns.confirm)) {
@@ -1433,13 +1471,13 @@ function onPointerDown(clientX, clientY) {
 
     if (currentView === VIEW.BUY) {
         const idx = hitTestBuy(px, py);
-        if (idx >= 0) openBuyConfirm(idx);
+        if (idx >= 0) openBuyDetail(idx);
         return;
     }
 
     if (currentView === VIEW.SKILL) {
         const idx = hitTestSkill(px, py);
-        if (idx >= 0) openLearnConfirm(idx);
+        if (idx >= 0) openSkillDetail(idx);
         return;
     }
 
@@ -1472,15 +1510,20 @@ function onPointerDown(clientX, clientY) {
 }
 
 function onPointerUp(clientX, clientY) {
-    if (!drag.active) return;
     const { px, py } = canvasPoint(clientX, clientY);
-    computeSellLayout();
-    if (inSellZone(px, py) && drag.fromSlot >= 0) {
-        openSellConfirm(drag.fromSlot);
+    if (drag.active) {
+        const moved = Math.hypot(px - drag.ghostX, py - drag.ghostY) > 8;
+        computeSellLayout();
+        if (!moved && drag.fromSlot >= 0 && shopInventory[drag.fromSlot]) {
+            openSellDetail(drag.fromSlot);
+        } else if (inSellZone(px, py) && drag.fromSlot >= 0) {
+            openSellDetail(drag.fromSlot);
+        }
+        drag.active = false;
+        drag.fromSlot = -1;
+        sellZoneHot = false;
+        return;
     }
-    drag.active = false;
-    drag.fromSlot = -1;
-    sellZoneHot = false;
 }
 
 function showOverlay() {
@@ -1505,6 +1548,7 @@ function hideOverlay() {
     pendingSell = null;
     pendingBuy = null;
     pendingLearn = null;
+    closeShopDetail();
     skillScrollOffset = 0;
     buyScrollOffset = 0;
     drag.active = false;
@@ -1515,6 +1559,7 @@ export function initWeaponShop() {
     canvas = document.getElementById('weaponShopCanvas');
     if (!canvas) return;
     ctx = canvas.getContext('2d');
+    detailCtrl = makeDetailCtrl();
     bgImage = new Image();
     bgImage.src = 'shop/weapon_shop.webp';
     bgImage.onload = () => { bgLoaded = true; };
@@ -1526,12 +1571,18 @@ export function initWeaponShop() {
         const viewBeforeDown = currentView;
         const hadPendingLearn = !!pendingLearn;
         const hadPendingBuy = !!pendingBuy;
+        if (detailCtrl?.isOpen) {
+            detailCtrl.startTouchScroll(e.pointerId, e.clientY);
+            onPointerMove(e.clientX, e.clientY);
+            onPointerDown(e.clientX, e.clientY);
+            return;
+        }
         if (currentView === VIEW.SKILL && !pendingLearn) {
             skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false, consumeTap: false };
             onPointerMove(e.clientX, e.clientY);
             return;
         }
-        if (currentView === VIEW.BUY && !pendingBuy) {
+        if (currentView === VIEW.BUY && !pendingBuy && !detailCtrl?.isOpen) {
             const { px, py } = canvasPoint(e.clientX, e.clientY);
             onPointerMove(px, py);
             buyTouchScroll = {
@@ -1570,6 +1621,11 @@ export function initWeaponShop() {
         }
     });
     canvas.addEventListener('pointermove', (e) => {
+        if (detailCtrl?.touchScrollActive && e.pointerId === detailCtrl.detailTouchPointerId) {
+            detailCtrl.moveTouchScroll(e.pointerId, e.clientY);
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
         if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
             const dy = skillTouchScroll.startY - e.clientY;
             if (Math.abs(dy) > 6) skillTouchScroll.moved = true;
@@ -1589,6 +1645,9 @@ export function initWeaponShop() {
         onPointerMove(e.clientX, e.clientY);
     });
     canvas.addEventListener('pointerup', (e) => {
+        if (detailCtrl?.touchScrollActive) {
+            detailCtrl.endTouchScroll(e.pointerId);
+        }
         if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
             const consume = skillTouchScroll.consumeTap;
             const moved = skillTouchScroll.moved;
@@ -1605,9 +1664,9 @@ export function initWeaponShop() {
             const moved = buyTouchScroll.moved;
             const tapIndex = buyTouchScroll.tapIndex;
             buyTouchScroll.active = false;
-            if (!consume && !moved && !pendingBuy) {
+            if (!consume && !moved && !pendingBuy && !detailCtrl?.isOpen) {
                 if (tapIndex >= 0) {
-                    openBuyConfirm(tapIndex);
+                    openBuyDetail(tapIndex);
                 } else {
                     onPointerMove(e.clientX, e.clientY);
                     onPointerDown(e.clientX, e.clientY);
@@ -1629,6 +1688,11 @@ export function initWeaponShop() {
     canvas.style.touchAction = 'none';
     canvas.addEventListener('wheel', (e) => {
         if (!visible) return;
+        if (detailCtrl?.isOpen) {
+            detailCtrl.handleWheel(e.deltaY);
+            e.preventDefault();
+            return;
+        }
         if (currentView === VIEW.SKILL && !pendingLearn) {
             const { maxScroll } = skillListMetrics();
             if (maxScroll <= 0) return;
@@ -1636,7 +1700,7 @@ export function initWeaponShop() {
             e.preventDefault();
             return;
         }
-        if (currentView === VIEW.BUY && !pendingBuy) {
+        if (currentView === VIEW.BUY && !pendingBuy && !detailCtrl?.isOpen) {
             const { maxScroll } = buyListMetrics();
             if (maxScroll <= 0) return;
             buyScrollOffset = Math.max(0, Math.min(maxScroll, buyScrollOffset + e.deltaY * 0.6));

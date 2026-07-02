@@ -6,6 +6,11 @@ import { sendPlayerState } from '../modules/network.js';
 import { drawShopScene, fillShopFallback } from './shop_bg.js';
 import { handleQtyPointerDown, hideShopQtyInput } from './shop_qty.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
+import {
+    drawShopMainMenuRow,
+    getShopFooterHint,
+} from './shop_ui_shared.js';
+import { createShopDetailController } from './shop_detail_helpers.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -64,8 +69,8 @@ const mainOptions = [
 
 const buyCatalog = [{ itemId: 2, price: 50 }];
 
-const BUY_ROW_H = 52;
-const BUY_ICON_BOX = 40;
+const BUY_ROW_H = 44;
+const BUY_ICON_BOX = 36;
 
 let canvas = null;
 let ctx = null;
@@ -102,6 +107,7 @@ let skillScrollOffset = 0;
 let buyScrollOffset = 0;
 let pendingLearn = null;
 let pendingForget = null;
+let detailCtrl = null;
 let forgetCatalog = [];
 let skillTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false };
 let buyTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false };
@@ -371,7 +377,39 @@ function drawBackButton() {
 }
 
 function drawFooterHint() {
-    drawShadowText('↓ 向下移動離開', W / 2, H - 10, FONT.hint, '#f5e6c4', 'center');
+    const hint = getShopFooterHint({
+        pendingDetail: detailCtrl?.isOpen,
+        detailScrollMax: detailCtrl?.getScrollMax() ?? 0,
+        currentView,
+        hasList: currentView === VIEW.BUY || currentView === VIEW.SKILL || currentView === VIEW.FORGET,
+    });
+    drawShadowText(hint, W / 2, H - 10, FONT.hint, '#f5e6c4', 'center');
+}
+
+function makeDetailCtrl() {
+    return createShopDetailController({
+        get ctx() { return ctx; },
+        W,
+        H,
+        buyCatalog,
+        get skillCatalog() { return skillCatalog; },
+        get forgetCatalog() { return forgetCatalog; },
+        get shopInventory() { return shopInventory; },
+        getItemInfo: (id) => window.getItemInfo?.(id),
+        formatShopStatsPreview,
+        get skillCanLearnMore() { return skillCanLearnMore; },
+        drawParchmentRect,
+        FONT,
+        drawInvSlot,
+        drawItemIconInBox,
+        getSellUnitPrice,
+        showToast,
+        playDeclineSound,
+        openBuyConfirm,
+        openLearnConfirm,
+        openSellConfirm,
+        openForgetConfirm,
+    });
 }
 
 function drawMainView() {
@@ -392,23 +430,13 @@ function drawMainView() {
         const itemY = startY + index * MAIN_ROW_H;
         const rowX = p.x + 10;
         const rowW = p.w - 20;
-        const disabled = !!opt.disabled;
-        const isHover = hoverIndex === index && !disabled;
-
-        if (isHover) {
-            ctx.fillStyle = PARCH.hover;
-            ctx.fillRect(rowX, itemY - 4, rowW, MAIN_ROW_H - 4);
-        }
-
-        ctx.fillStyle = disabled ? PARCH.disabled : PARCH.ink;
-        ctx.font = FONT.menu;
-        const label = opt.disabled ? `${opt.icon} ${opt.label}（未開放）` : `${opt.icon} ${opt.label}`;
-        ctx.fillText(label, rowX + 4, itemY + 14);
-        if (!disabled) {
-            ctx.fillStyle = PARCH.gold;
-            ctx.font = '13px Arial';
-            ctx.fillText('▶', rowX + rowW - 14, itemY + 14);
-        }
+        drawShopMainMenuRow(ctx, {
+            x: rowX,
+            y: itemY - 4,
+            w: rowW,
+            h: MAIN_ROW_H - 4,
+            hover: hoverIndex === index,
+        }, opt, FONT, !!opt.disabled);
     });
 }
 
@@ -501,20 +529,20 @@ function drawSkillView() {
         }
         ctx.strokeStyle = 'rgba(92, 58, 33, 0.2)';
         ctx.strokeRect(row.x, row.y, row.w, row.h);
-        const tag = entry.category === 'life' ? '生活' : '戰鬥';
         ctx.fillStyle = isForget ? PARCH.ink : (entry.learned ? PARCH.disabled : PARCH.ink);
         ctx.font = FONT.skillRow;
+        const tag = entry.category === 'life' ? '生活' : '戰鬥';
         ctx.fillText(`${tag} · ${entry.name}`, row.x + 6, row.y + 18);
         ctx.fillStyle = isForget ? PARCH.inkMuted : (entry.learned ? PARCH.disabled : PARCH.inkMuted);
         ctx.font = FONT.skillMeta;
         if (isForget) {
             const lvText = entry.level != null ? `Lv.${entry.level}` : '';
             const metaLine = entry.detailLabel || `MP ${entry.baseMp}`;
-            ctx.fillText(`${metaLine}  ·  ${lvText}`, row.x + 6, row.y + 32);
+            ctx.fillText(`${metaLine}  ·  ${lvText}  ›`, row.x + 6, row.y + 32);
         } else {
             const status = entry.learned ? '已學' : `${entry.price}G`;
             const metaLine = entry.detailLabel || `MP ${entry.mpLabel ?? entry.baseMp}`;
-            ctx.fillText(`${metaLine}  ·  ${status}`, row.x + 6, row.y + 32);
+            ctx.fillText(`${metaLine}  ·  ${status}  ›`, row.x + 6, row.y + 32);
         }
     });
     ctx.restore();
@@ -850,12 +878,51 @@ function drawBuyRow(entry, index, listY, listH) {
     const textX = iconX + BUY_ICON_BOX + 8;
     ctx.fillStyle = PARCH.ink;
     ctx.font = FONT.menu;
-    ctx.fillText(info?.name || `物品${entry.itemId}`, textX, row.y + row.h / 2 - 2);
+    ctx.fillText(truncateShopText(info?.name || `物品${entry.itemId}`, 22), textX, row.y + 18);
     ctx.fillStyle = PARCH.gold;
     ctx.font = FONT.gold;
     ctx.textAlign = 'right';
-    ctx.fillText(`${entry.price}G`, row.x + row.w - 8, row.y + row.h / 2 + 5);
+    ctx.fillText(`${entry.price}G  ›`, row.x + row.w - 8, row.y + row.h / 2 + 5);
     ctx.textAlign = 'left';
+}
+
+function formatShopStatsPreview(dbData) {
+    if (window.WeaponInstanceStats?.formatStatsRangePreview) {
+        return window.WeaponInstanceStats.formatStatsRangePreview(dbData);
+    }
+    return '';
+}
+
+function truncateShopText(text, maxLen) {
+    if (window.WeaponInstanceStats?.truncateText) {
+        return window.WeaponInstanceStats.truncateText(text, maxLen);
+    }
+    const s = String(text || '');
+    return s.length <= maxLen ? s : s.slice(0, maxLen - 1) + '…';
+}
+
+function closeShopDetail() {
+    detailCtrl?.close();
+}
+
+function openBuyDetail(catalogIndex) {
+    detailCtrl?.openBuy(catalogIndex);
+}
+
+function openSkillDetail(catalogIndex) {
+    if (currentView === VIEW.FORGET) {
+        detailCtrl?.openForget(catalogIndex);
+    } else {
+        detailCtrl?.openSkill(catalogIndex);
+    }
+}
+
+function openSellDetail(slotIndex) {
+    detailCtrl?.openSell(slotIndex);
+}
+
+function drawPendingDetail() {
+    detailCtrl?.draw(hoverBtn);
 }
 
 function drawBuyView() {
@@ -1174,6 +1241,7 @@ function renderFrame() {
     if (pendingBuy) drawBuyConfirmDialog();
     if (pendingLearn) drawLearnConfirmDialog();
     if (pendingForget) drawForgetConfirmDialog();
+    if (detailCtrl?.isOpen) drawPendingDetail();
     drawToast();
 
     if (toastTimer > 0) toastTimer--;
@@ -1312,6 +1380,14 @@ function updateHover(px, py) {
         return;
     }
 
+    if (detailCtrl?.isOpen) {
+        const hoverRef = { current: hoverBtn };
+        if (detailCtrl.updateHover(px, py, hoverRef)) {
+            hoverBtn = hoverRef.current;
+            return;
+        }
+    }
+
     if (pendingLearn) {
         const btns = getLearnDialogButtons();
         if (inRect(px, py, btns.confirm)) hoverBtn = 'lconfirm';
@@ -1445,11 +1521,13 @@ function handleMainClick(index) {
         currentView = VIEW.BUY;
         pendingBuy = null;
         buyScrollOffset = 0;
+        closeShopDetail();
         hoverIndex = -1;
     } else if (opt.action === 'sell') {
         currentView = VIEW.SELL;
         hoverIndex = -1;
         pendingSell = null;
+        closeShopDetail();
         loadShopGold();
         loadShopInventory();
     } else if (opt.action === 'skill') {
@@ -1458,6 +1536,7 @@ function handleMainClick(index) {
         skillScrollOffset = 0;
         pendingLearn = null;
         pendingForget = null;
+        closeShopDetail();
         loadShopGold();
         loadSkillCatalog();
     } else if (opt.action === 'forget') {
@@ -1466,6 +1545,7 @@ function handleMainClick(index) {
         skillScrollOffset = 0;
         pendingLearn = null;
         pendingForget = null;
+        closeShopDetail();
         loadForgetCatalog();
     }
 }
@@ -1518,6 +1598,10 @@ function onPointerDown(clientX, clientY) {
             return;
         }
         return;
+    }
+
+    if (detailCtrl?.isOpen) {
+        if (detailCtrl.handleClick(px, py)) return;
     }
 
     if (pendingLearn) {
@@ -1578,6 +1662,7 @@ function onPointerDown(clientX, clientY) {
         pendingBuy = null;
         pendingLearn = null;
         pendingForget = null;
+        closeShopDetail();
         hoverBtn = null;
         return;
     }
@@ -1590,19 +1675,13 @@ function onPointerDown(clientX, clientY) {
 
     if (currentView === VIEW.BUY) {
         const idx = hitTestBuy(px, py);
-        if (idx >= 0) openBuyConfirm(idx);
+        if (idx >= 0) openBuyDetail(idx);
         return;
     }
 
-    if (currentView === VIEW.SKILL) {
+    if (currentView === VIEW.SKILL || currentView === VIEW.FORGET) {
         const idx = hitTestSkill(px, py);
-        if (idx >= 0) openLearnConfirm(idx);
-        return;
-    }
-
-    if (currentView === VIEW.FORGET) {
-        const idx = hitTestSkill(px, py);
-        if (idx >= 0) openForgetConfirm(idx);
+        if (idx >= 0) openSkillDetail(idx);
         return;
     }
 
@@ -1637,9 +1716,12 @@ function onPointerDown(clientX, clientY) {
 function onPointerUp(clientX, clientY) {
     if (!drag.active) return;
     const { px, py } = canvasPoint(clientX, clientY);
+    const moved = Math.hypot(px - drag.ghostX, py - drag.ghostY) > 8;
     computeSellLayout();
-    if (inSellZone(px, py) && drag.fromSlot >= 0) {
-        openSellConfirm(drag.fromSlot);
+    if (!moved && drag.fromSlot >= 0 && shopInventory[drag.fromSlot]) {
+        openSellDetail(drag.fromSlot);
+    } else if (inSellZone(px, py) && drag.fromSlot >= 0) {
+        openSellDetail(drag.fromSlot);
     }
     drag.active = false;
     drag.fromSlot = -1;
@@ -1669,6 +1751,7 @@ function hideOverlay() {
     pendingBuy = null;
     pendingLearn = null;
     pendingForget = null;
+    closeShopDetail();
     skillScrollOffset = 0;
     buyScrollOffset = 0;
     drag.active = false;
@@ -1679,13 +1762,14 @@ export function initMagicShop() {
     canvas = document.getElementById('magicShopCanvas');
     if (!canvas) return;
     ctx = canvas.getContext('2d');
+    detailCtrl = makeDetailCtrl();
     bgImage = new Image();
     bgImage.src = 'shop/magic_shop.webp';
     bgImage.onload = () => { bgLoaded = true; };
     computeSellLayout();
 
     const canSkillScroll = () => (currentView === VIEW.SKILL || currentView === VIEW.FORGET)
-        && !pendingLearn && !pendingForget;
+        && !pendingLearn && !pendingForget && !detailCtrl?.isOpen;
 
     canvas.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1693,7 +1777,13 @@ export function initMagicShop() {
         const viewBeforeDown = currentView;
         const hadPendingLearn = !!pendingLearn;
         const hadPendingForget = !!pendingForget;
-        if (currentView === VIEW.BUY && !pendingBuy) {
+        if (detailCtrl?.isOpen) {
+            detailCtrl.startTouchScroll(e.pointerId, e.clientY);
+            onPointerMove(e.clientX, e.clientY);
+            onPointerDown(e.clientX, e.clientY);
+            return;
+        }
+        if (currentView === VIEW.BUY && !pendingBuy && !detailCtrl?.isOpen) {
             buyTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: buyScrollOffset, moved: false };
             onPointerMove(e.clientX, e.clientY);
             return;
@@ -1719,6 +1809,11 @@ export function initMagicShop() {
         }
     });
     canvas.addEventListener('pointermove', (e) => {
+        if (detailCtrl?.touchScrollActive && e.pointerId === detailCtrl.detailTouchPointerId) {
+            detailCtrl.moveTouchScroll(e.pointerId, e.clientY);
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
         if (buyTouchScroll.active && e.pointerId === buyTouchScroll.pointerId) {
             const dy = buyTouchScroll.startY - e.clientY;
             if (Math.abs(dy) > 6) buyTouchScroll.moved = true;
@@ -1738,8 +1833,11 @@ export function initMagicShop() {
         onPointerMove(e.clientX, e.clientY);
     });
     canvas.addEventListener('pointerup', (e) => {
+        if (detailCtrl?.touchScrollActive) {
+            detailCtrl.endTouchScroll(e.pointerId);
+        }
         if (buyTouchScroll.active && e.pointerId === buyTouchScroll.pointerId) {
-            if (!buyTouchScroll.moved && !pendingBuy) {
+            if (!buyTouchScroll.moved && !pendingBuy && !detailCtrl?.isOpen) {
                 onPointerMove(e.clientX, e.clientY);
                 onPointerDown(e.clientX, e.clientY);
             }
@@ -1771,7 +1869,12 @@ export function initMagicShop() {
     canvas.style.touchAction = 'none';
     canvas.addEventListener('wheel', (e) => {
         if (!visible) return;
-        if (currentView === VIEW.BUY && !pendingBuy) {
+        if (detailCtrl?.isOpen) {
+            detailCtrl.handleWheel(e.deltaY);
+            e.preventDefault();
+            return;
+        }
+        if (currentView === VIEW.BUY && !pendingBuy && !detailCtrl?.isOpen) {
             const { maxScroll } = buyListMetrics();
             if (maxScroll <= 0) return;
             buyScrollOffset = Math.max(0, Math.min(maxScroll, buyScrollOffset + e.deltaY * 0.6));
@@ -1802,6 +1905,7 @@ export function startMagicShopEntry(gridX, gridY) {
     pendingBuy = null;
     pendingLearn = null;
     pendingForget = null;
+    closeShopDetail();
 
     animateMode7Zoom(savedZoom, ENTRY_ZOOM, 2000, async () => {
         await loadShopData();

@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_29_6_2026_27';
+const CLIENT_BUILD = 'ver_2_7_2026_2';
 
 const express = require('express');
 const https = require('https'); 
@@ -14,6 +14,11 @@ const vm = require('vm');
 const mysql = require('mysql2'); 
 
 const { pathToFileURL } = require('url');
+const {
+    matchesPetCommandPatch,
+    petCommandPatchFromLabel,
+    isValidPetCommandPatch,
+} = require('./item/pet_command_patch.cjs');
 const { MonsterDB } = require('./pet/MonsterDB.js');
 const {
     WEAPON_ITEM_META,
@@ -99,7 +104,9 @@ async function resolveCharPersistentStats(charId, bp, storedHp, storedMp, txDb =
     const be = await loadBattleEngine();
     const masteryHpBonus = await fetchMasteryHpBonus(charId, txDb);
     const masteryMpBonus = await fetchMasteryMpBonus(charId, txDb);
-    return be.resolvePersistentStats(bp, storedHp, storedMp, { hp: masteryHpBonus, mp: masteryMpBonus });
+    const skills = charId ? await formatCharSkills(charId, txDb) : [];
+    const effectiveBp = be.applyBpRefinementToBP(bp, skills);
+    return be.resolvePersistentStats(effectiveBp, storedHp, storedMp, { hp: masteryHpBonus, mp: masteryMpBonus });
 }
 
 async function enrichPartyUnitsMasteryAtk(partyUnits) {
@@ -161,6 +168,10 @@ async function formatSkillRow(row, be, skillDb) {
         const cd = be.MP_RECOVERY_COOLDOWN_MS || 600000;
         if (elapsed < cd) cooldownRemainingMs = cd - elapsed;
     }
+    let description = meta?.description || row.description || SKILL_SEED_DESCRIPTIONS[row.skill_key] || '';
+    if (meta?.skillKind === 'v2_counter_stance' && typeof be.formatCounterStanceDescription === 'function') {
+        description = be.formatCounterStanceDescription(level);
+    }
     return {
         playerSkillId: row.player_skill_id,
         skillId: row.skill_id,
@@ -173,7 +184,7 @@ async function formatSkillRow(row, be, skillDb) {
         maxLevel,
         hotbarSlot: row.hotbar_slot,
         effectId: row.effect_id || meta?.effectId || null,
-        description: row.description,
+        description,
         expProgress: be.calcSkillExpProgress(level, exp, maxLevel),
         computedStats,
         cooldownRemainingMs,
@@ -186,6 +197,10 @@ async function formatSkillRow(row, be, skillDb) {
             weaponClass: meta.weaponClass,
             mpPerLevel: meta.mpPerLevel,
             hpPerLevel: meta.hpPerLevel,
+            basePct: meta.basePct,
+            pctPerLevel: meta.pctPerLevel,
+            bpStat: meta.bpStat,
+            bpPerLevel: meta.bpPerLevel,
         } : null,
     };
 }
@@ -333,6 +348,8 @@ function skillShopDetailLabel(meta) {
     if (!meta) return '';
     if (meta.skillKind === 'v2_power_slash') return 'MP 10 · 威力 140% · 命中-10%';
     if (meta.skillKind === 'v2_combo') return 'MP 10 · 威力 70%×2';
+    if (meta.skillKind === 'v2_counter_stance') return 'MP 10 · 反擊+40%起 · 持續=技能Lv';
+    if (meta.skillKind === 'v2_mercy_strike') return 'MP 10起（每升Lv -1） · 致命留1HP';
     if (meta.skillKind === 'v2_magic') {
         const base = meta.baseMp ?? 10;
         const step = meta.mpPerLevel ?? 10;
@@ -353,6 +370,22 @@ function skillShopDetailLabel(meta) {
     }
     if (meta.skillKind === 'hp_mastery') {
         return `被動 · HP上限 +${meta.hpPerLevel || 0}/LV · 每場戰鬥練功`;
+    }
+    if (meta.skillKind === 'hit_refinement') {
+        return `被動 · 命中 +${meta.basePct ?? 10}%起 · 每場戰鬥練功`;
+    }
+    if (meta.skillKind === 'evade_refinement') {
+        return `被動 · 閃避 +${meta.basePct ?? 10}%起 · 每場戰鬥練功`;
+    }
+    if (meta.skillKind === 'crit_refinement') {
+        return `被動 · 暴擊 +${meta.basePct ?? 10}%起 · 每場戰鬥練功`;
+    }
+    if (meta.skillKind === 'ctr_refinement') {
+        return `被動 · 反擊 +${meta.basePct ?? 10}%起 · 每場戰鬥練功`;
+    }
+    if (meta.skillKind === 'bp_refinement') {
+        const statLabel = { vit: '體力', str: '力量', tgh: '強度', agi: '速度', mag: '魔法' }[meta.bpStat] || meta.bpStat;
+        return `被動 · ${statLabel} +${meta.bpPerLevel ?? 5}/LV · 每場戰鬥練功`;
     }
     if (meta.skillKind === 'mp_recovery') return '每10分鐘 · 回復10%上限MP（每升Lv +4%）';
     if (meta.skillKind === 'weapon_mastery') {
@@ -625,16 +658,24 @@ const ADVENTURE_RANK_LABELS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS'];
 const ADVENTURE_RANK_THRESHOLDS = [0, 800, 4000, 20000, 100000, 500000, 2500000, 12500000];
 
 const ADVENTURE_F_QUESTS = [
-    { questKey: 'adv_f_daily_251', type: 'daily', itemId: 251, qty: 10, reward: 200, monsterId: 51, itemName: '妖草曼陀羅印記' },
-    { questKey: 'adv_f_daily_202', type: 'daily', itemId: 202, qty: 10, reward: 200, monsterId: 2, itemName: '妖嬈曼陀羅印記' },
-    { questKey: 'adv_f_daily_217', type: 'daily', itemId: 217, qty: 10, reward: 200, monsterId: 17, itemName: '陽光向日葵印記' },
-    { questKey: 'adv_f_daily_220', type: 'daily', itemId: 220, qty: 10, reward: 200, monsterId: 20, itemName: '浮空蒲公英印記' },
-    { questKey: 'adv_f_reg_251', type: 'regular', itemId: 251, qty: 10, reward: 150, monsterId: 51, itemName: '妖草曼陀羅印記' },
-    { questKey: 'adv_f_reg_202', type: 'regular', itemId: 202, qty: 10, reward: 150, monsterId: 2, itemName: '妖嬈曼陀羅印記' },
-    { questKey: 'adv_f_reg_217', type: 'regular', itemId: 217, qty: 10, reward: 150, monsterId: 17, itemName: '陽光向日葵印記' },
-    { questKey: 'adv_f_reg_220', type: 'regular', itemId: 220, qty: 10, reward: 150, monsterId: 20, itemName: '浮空蒲公英印記' },
+    { questKey: 'adv_f_daily_251', type: 'daily', itemId: 251, qty: 10, reward: 200, monsterId: 51, itemName: '妖草曼陀羅印記', requiredRank: 1 },
+    { questKey: 'adv_f_daily_202', type: 'daily', itemId: 202, qty: 10, reward: 200, monsterId: 2, itemName: '妖嬈曼陀羅印記', requiredRank: 1 },
+    { questKey: 'adv_f_daily_217', type: 'daily', itemId: 217, qty: 10, reward: 200, monsterId: 17, itemName: '陽光向日葵印記', requiredRank: 1 },
+    { questKey: 'adv_f_daily_220', type: 'daily', itemId: 220, qty: 10, reward: 200, monsterId: 20, itemName: '浮空蒲公英印記', requiredRank: 1 },
+    { questKey: 'adv_f_reg_251', type: 'regular', itemId: 251, qty: 10, reward: 150, monsterId: 51, itemName: '妖草曼陀羅印記', requiredRank: 1 },
+    { questKey: 'adv_f_reg_202', type: 'regular', itemId: 202, qty: 10, reward: 150, monsterId: 2, itemName: '妖嬈曼陀羅印記', requiredRank: 1 },
+    { questKey: 'adv_f_reg_217', type: 'regular', itemId: 217, qty: 10, reward: 150, monsterId: 17, itemName: '陽光向日葵印記', requiredRank: 1 },
+    { questKey: 'adv_f_reg_220', type: 'regular', itemId: 220, qty: 10, reward: 150, monsterId: 20, itemName: '浮空蒲公英印記', requiredRank: 1 },
 ];
-const ADVENTURE_QUEST_KEYS = new Set(ADVENTURE_F_QUESTS.map((q) => q.questKey));
+const ADVENTURE_E_QUESTS = [
+    { questKey: 'adv_e_daily_201', type: 'daily', itemId: 201, qty: 10, reward: 300, monsterId: 1, itemName: '國度哥布林印記', requiredRank: 2 },
+    { questKey: 'adv_e_daily_203', type: 'daily', itemId: 203, qty: 10, reward: 300, monsterId: 3, itemName: '紅帽哥布林印記', requiredRank: 2 },
+    { questKey: 'adv_e_reg_201', type: 'regular', itemId: 201, qty: 10, reward: 200, monsterId: 1, itemName: '國度哥布林印記', requiredRank: 2 },
+    { questKey: 'adv_e_reg_203', type: 'regular', itemId: 203, qty: 10, reward: 200, monsterId: 3, itemName: '紅帽哥布林印記', requiredRank: 2 },
+];
+const ADVENTURE_QUEST_TIERS = [ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
+const ADVENTURE_ALL_QUESTS = ADVENTURE_QUEST_TIERS.flat();
+const ADVENTURE_QUEST_KEYS = new Set(ADVENTURE_ALL_QUESTS.map((q) => q.questKey));
 
 function computeAdvRank(reputation, isAdventurer) {
     if (!isAdventurer) return { rank: 0, label: '', rankLabel: '' };
@@ -659,7 +700,45 @@ function getAdvTitleLabelFromUser(user) {
 }
 
 function findAdventureQuest(questKey) {
-    return ADVENTURE_F_QUESTS.find((q) => q.questKey === questKey) || null;
+    return ADVENTURE_ALL_QUESTS.find((q) => q.questKey === questKey) || null;
+}
+
+function sortTierGroup(group, advRank) {
+    const e = group.filter((q) => (q.requiredRank || 1) >= 2);
+    const f = group.filter((q) => (q.requiredRank || 1) < 2);
+    return advRank >= 2 ? [...e, ...f] : [...f, ...e];
+}
+
+function hashSeed(str) {
+    let h = 0;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+        h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    }
+    return Math.abs(h) || 1;
+}
+
+function seededShuffle(array, seed) {
+    const arr = [...array];
+    let state = hashSeed(seed);
+    for (let i = arr.length - 1; i > 0; i--) {
+        state = (state * 16807) % 2147483647;
+        const j = state % (i + 1);
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}
+
+function sortAdventureQuestsForDisplay(quests, advRank, shuffleSeed = '') {
+    const daily = quests.filter((q) => q.type === 'daily');
+    const regular = quests.filter((q) => q.type === 'regular');
+    const shuffledRegular = shuffleSeed
+        ? seededShuffle(regular, `${shuffleSeed}_regular`)
+        : regular;
+    return [
+        ...sortTierGroup(daily, advRank),
+        ...shuffledRegular,
+    ];
 }
 
 async function countBagItemQty(all, username, itemId) {
@@ -1025,6 +1104,8 @@ const SKILL_SEED_DESCRIPTIONS = {
     life_mining: 'map004 挖礦採集（每次 -5 MP，+5 技能EXP）',
     ml_v2_combo: 'V2 連擊：每段 70% 傷害，隨機多段',
     ml_v2_power_slash: 'V2 強力斬：高傷低命中',
+    ml_v2_counter_stance: 'V2 反擊：反擊率+40%起，持續回合=技能Lv',
+    ml_v2_mercy_strike: 'V2 手下留情：儲氣後普攻，致命一擊留 1 HP',
     ml_v2_magic_earth: 'V2 地屬性固定傷害',
     ml_v2_magic_water: 'V2 水屬性固定傷害',
     ml_v2_magic_fire: 'V2 火屬性固定傷害',
@@ -1102,7 +1183,7 @@ async function upsertSkillDefinition(skillKey, run = dbRun) {
     const skillDb = await loadSkillDB();
     const meta = skillDb.getSkillMeta(skillKey);
     if (!meta) return false;
-    const desc = SKILL_SEED_DESCRIPTIONS[skillKey] || meta.name;
+    const desc = meta.description || SKILL_SEED_DESCRIPTIONS[skillKey] || meta.name;
     await run(
         `INSERT INTO Skill_Definitions
             (skill_key, name, category, sub_category, max_level, base_mp_cost, effect_id, description)
@@ -1157,18 +1238,59 @@ async function givePetToPlayer(ownerId, monsterId, creatorName, petName = null) 
 app.use(cors());
 app.use(express.json());
 
-const staticRoot = path.resolve(__dirname, '..', 'pika-online');
+const staticRoot = __dirname;
+
+function syncClientVersionArtifacts() {
+    try {
+        const manifestPath = path.join(staticRoot, 'client-version.json');
+        fs.writeFileSync(manifestPath, JSON.stringify({ build: CLIENT_BUILD }, null, 2) + '\n', 'utf8');
+    } catch (err) {
+        console.warn('[client-version.json]', err.message);
+    }
+    try {
+        const htmlPath = path.join(staticRoot, 'game_play.html');
+        let html = fs.readFileSync(htmlPath, 'utf8');
+        html = html.replace(
+            /(<meta name="pika-client-build" content=")[^"]*(")/,
+            `$1${CLIENT_BUILD}$2`
+        );
+        html = html.replaceAll('__CLIENT_BUILD__', CLIENT_BUILD);
+        fs.writeFileSync(htmlPath, html, 'utf8');
+    } catch (err) {
+        console.warn('[game_play.html sync]', err.message);
+    }
+    console.log(`[CLIENT_BUILD] synced → ${CLIENT_BUILD}`);
+}
+syncClientVersionArtifacts();
 
 app.get('/api/client-version', (_req, res) => {
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({ build: CLIENT_BUILD });
 });
 
+app.get('/favicon.ico', (_req, res) => {
+    res.status(204).end();
+});
+
+app.get('/game_play.html', (_req, res) => {
+    try {
+        const filePath = path.join(staticRoot, 'game_play.html');
+        const html = fs.readFileSync(filePath, 'utf8').replaceAll('__CLIENT_BUILD__', CLIENT_BUILD);
+        res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+        res.type('html');
+        res.send(html);
+    } catch (err) {
+        console.error('[game_play.html]', err);
+        res.status(500).send('game_play.html unavailable');
+    }
+});
+
 app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     const ext = path.extname(req.path).toLowerCase();
-    if (ext === '.html' || ext === '.js' || ext === '.css') {
-        res.set('Cache-Control', 'no-cache, must-revalidate');
+    if (ext === '.html' || ext === '.js' || ext === '.css' || ext === '.json') {
+        res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+        res.set('Pragma', 'no-cache');
     } else if (['.webp', '.png', '.jpg', '.jpeg', '.gif', '.mp3', '.ogg', '.wav', '.ico'].includes(ext)) {
         res.set('Cache-Control', 'public, max-age=86400');
     }
@@ -1327,14 +1449,11 @@ app.post('/hospital-heal', async (req, res) => {
             if (userRows.length === 0) return { success: false, message: '找不到角色' };
             const u = userRows[0];
             const bp = parseJsonField(u.bp_data, {});
-            const stats = calculateCombatStats(bp);
-            const masteryHpBonus = await fetchMasteryHpBonus(charId, { all });
-            const maxHp = stats.maxHp + masteryHpBonus;
-            const baseMaxMp = stats.maxMp;
-            const masteryMpBonus = await fetchMasteryMpBonus(charId, { all });
-            const maxMp = baseMaxMp + masteryMpBonus;
-            let hp = Math.max(0, Math.min(maxHp, Number(u.hp ?? maxHp)));
-            let mp = Math.max(0, Math.min(maxMp, Number(u.mp ?? maxMp)));
+            const persistent = await resolveCharPersistentStats(charId, bp, u.hp, u.mp, { all });
+            const maxHp = persistent.maxHp;
+            const maxMp = persistent.maxMp;
+            let hp = persistent.hp;
+            let mp = persistent.mp;
             let gold = u.gold ?? 0;
             let cost = 0;
 
@@ -1563,20 +1682,25 @@ app.get('/adventure-quest-status', async (req, res) => {
         );
         const completedSet = new Set(dailyRows.map((r) => r.quest_key));
         const quests = [];
-        for (const def of ADVENTURE_F_QUESTS) {
+        for (const def of ADVENTURE_ALL_QUESTS) {
             const ownedQty = await countBagItemQty(
                 (sql, params) => dbAll(sql, params),
                 username,
                 def.itemId
             );
             const completed = def.type === 'daily' ? completedSet.has(def.questKey) : false;
+            const requiredRank = def.requiredRank || 1;
+            const locked = rankInfo.rank < requiredRank;
             quests.push({
                 ...def,
+                requiredRank,
                 completed,
+                locked,
                 ownedQty,
-                canTurnIn: !completed && ownedQty >= def.qty,
+                canTurnIn: !locked && !completed && ownedQty >= def.qty,
             });
         }
+        const sortedQuests = sortAdventureQuestsForDisplay(quests, rankInfo.rank, `${charId}_${periodKey}`);
         res.json({
             success: true,
             isAdventurer,
@@ -1585,7 +1709,9 @@ app.get('/adventure-quest-status', async (req, res) => {
             rankLabel: rankInfo.rankLabel,
             showAdvTitle: user.show_adv_title !== 0,
             periodKey,
-            quests,
+            quests: sortedQuests,
+            questCount: sortedQuests.length,
+            questSchema: 2,
             gold: user.gold ?? 0,
         });
     } catch (err) {
@@ -1649,6 +1775,12 @@ app.post('/adventure-quest-turnin', async (req, res) => {
             const user = userRows[0];
             if (user.is_adventurer !== 1) {
                 return { success: false, message: '請先註冊成為冒險者' };
+            }
+            const requiredRank = questDef.requiredRank || 1;
+            const playerRank = computeAdvRank(user.reputation || 0, true).rank;
+            if (playerRank < requiredRank) {
+                const needLabel = ADVENTURE_RANK_LABELS[requiredRank - 1] || 'E';
+                return { success: false, message: `需要 ${needLabel}級冒險家才能提交此任務` };
             }
             if (questDef.type === 'daily') {
                 const doneRows = await all(
@@ -1822,14 +1954,16 @@ app.get('/shop-skills/:charId', async (req, res) => {
         const catalog = shopKeys.map(key => {
             const meta = skillDb.getSkillMeta(key) || {};
             const isTechnique = meta.skillKind === 'v2_combo' || meta.skillKind === 'v2_power_slash';
+            const isMercy = meta.skillKind === 'v2_mercy_strike';
             const isScaledMp = isTechnique || meta.skillKind === 'v2_magic';
             return {
                 skillKey: key,
                 name: meta.name || key,
                 category: meta.category || 'battle',
                 baseMp: meta.baseMp ?? 0,
-                mpLabel: isScaledMp ? techniqueMpLabel(meta) : String(meta.baseMp ?? 0),
+                mpLabel: isMercy ? '10（每升Lv -1）' : (isScaledMp ? techniqueMpLabel(meta) : String(meta.baseMp ?? 0)),
                 detailLabel: skillShopDetailLabel(meta),
+                description: meta.description || SKILL_SEED_DESCRIPTIONS[key] || '',
                 price: skillDb.getSkillLearnPrice(key),
                 learned: learned.has(key),
             };
@@ -2368,7 +2502,7 @@ app.post('/use-pet-command-item', async (req, res) => {
             const db = loadItemDatabase();
             const itemDef = db[String(itemId)] || db[itemId];
             const patch = itemDef?.petCommandPatch;
-            if (!itemDef || itemDef.type !== 'pet_command' || !patch?.from) {
+            if (!itemDef || itemDef.type !== 'pet_command' || !isValidPetCommandPatch(patch)) {
                 return { success: false, message: '此物品無法用於寵物指令' };
             }
 
@@ -2380,8 +2514,9 @@ app.post('/use-pet-command-item', async (req, res) => {
             while (cmds.length < 20) cmds.push('standby');
 
             const current = cmds[slot];
-            if (current !== patch.from) {
-                return { success: false, message: `第 ${slot + 1} 格並非可轉換的「${patch.from}」指令` };
+            if (!matchesPetCommandPatch(current, patch)) {
+                const label = petCommandPatchFromLabel(patch);
+                return { success: false, message: `第 ${slot + 1} 格並非可轉換的「${label}」指令` };
             }
 
             const nextCmd = patch.to === 'skill' && patch.skillKey
@@ -3043,7 +3178,8 @@ async function buildPvpPartyUnits(roster, side) {
 function buildTeamPvpInitialUnits(blueMetas, redMetas, be) {
     const {
         BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId, SLOT_RED_START,
-        sumMasteryAtkFromSkills, sumMpMasteryFromSkills, sumHpMasteryFromSkills,
+        sumMasteryAtkFromSkills, sumMpMasteryFromSkills, sumHpMasteryFromSkills, normalizeElementAttributes,
+        applyRefinementBonusesToUnit,
     } = be;
     const engine = new BattleEngine();
     const units = [];
@@ -3076,8 +3212,11 @@ function buildTeamPvpInitialUnits(blueMetas, redMetas, be) {
             isPet: false,
             ownerSocketId: meta.socketId,
             skin: meta.skin || 0,
+            attributes: normalizeElementAttributes(meta.ele),
+            ele: meta.ele || {},
         });
         applyWeaponBonusesToUnit(units[units.length - 1], meta.weaponBonus);
+        applyRefinementBonusesToUnit(units[units.length - 1], meta.skills);
         if (meta.pet && meta.pet.monster_id != null && petHpDeployable(meta.pet.hp)) {
             const pet = meta.pet;
             const petStats = engine.calcStats(calcPetBP(pet));
@@ -3174,6 +3313,7 @@ function buildPartyBattleUnit(socket, unitId) {
         username: socket.data.username || null,
         name: socket.data.name || socket.data.char_name || '隊員',
         bp: socket.data.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 },
+        ele: socket.data.ele || {},
         hp: socket.data.hp ?? 100,
         mp: socket.data.mp ?? 50,
         max_hp: socket.data.max_hp ?? socket.data.maxHp ?? null,
@@ -3199,7 +3339,7 @@ async function buildPartyBattleUnitAsync(socket, unitId) {
     const charId = base.char_id;
     if (!charId) return base;
     try {
-        const rows = await dbAll('SELECT hp, mp, max_hp, max_mp FROM users WHERE id = ?', [charId]);
+        const rows = await dbAll('SELECT hp, mp, max_hp, max_mp, ele_data FROM users WHERE id = ?', [charId]);
         if (rows.length > 0) {
             const u = rows[0];
             const maxHp = Math.max(0, Number(u.max_hp) || 0);
@@ -3210,6 +3350,7 @@ async function buildPartyBattleUnitAsync(socket, unitId) {
             base.max_mp = maxMp || base.max_mp;
             base.hp = Math.max(0, maxHp > 0 ? Math.min(maxHp, hpRaw) : hpRaw);
             base.mp = Math.max(0, maxMp > 0 ? Math.min(maxMp, mpRaw) : mpRaw);
+            base.ele = parseJsonField(u.ele_data, base.ele || {});
         }
         base.skills = await formatCharSkills(charId);
     } catch (e) {
@@ -3335,8 +3476,17 @@ async function startPartyEncounterBattle(leaderSocket, party, tierInfo) {
     return battleId;
 }
 
+function resolveSessionHeroEle(session, unit) {
+    if (unit?.attributes) return unit.attributes;
+    if (!unit?.isHero) return null;
+    const member = session.partyUnits?.find(p =>
+        p.unitId === unit.unitId || p.socketId === unit.ownerSocketId
+    );
+    return member?.ele || null;
+}
+
 function buildInitialUnits(partyUnits, enemies, be) {
-    const { BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId, sumMasteryAtkFromSkills, sumMpMasteryFromSkills, sumHpMasteryFromSkills } = be;
+    const { BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId, sumMasteryAtkFromSkills, sumMpMasteryFromSkills, sumHpMasteryFromSkills, normalizeElementAttributes, applyRefinementBonusesToUnit } = be;
     const engine = new BattleEngine();
     const units = [];
     const leaderEntry = partyUnits.find(u => u.unitId === 'player-main') || partyUnits[0];
@@ -3371,8 +3521,11 @@ function buildInitialUnits(partyUnits, enemies, be) {
             isPet: false,
             ownerSocketId: member.socketId,
             skin: member.skin || 0,
+            attributes: normalizeElementAttributes(member.ele),
+            ele: member.ele || {},
         };
         applyWeaponBonusesToUnit(unit, member.weaponBonus);
+        applyRefinementBonusesToUnit(unit, member.skills);
         units.push(unit);
         if (member.pet && member.pet.monster_id != null && petHpDeployable(member.pet.hp)) {
             const pet = member.pet;
@@ -3623,6 +3776,21 @@ async function simulateRound(battleId) {
             const u = getSessionUnit(session, act.attackerId);
             if (u) u.isDefending = true;
         }
+        if (act.type === 'skill' && act.skillKey) {
+            const skillMeta = skillDb.getSkillMeta(act.skillKey);
+            if (skillMeta?.skillKind === 'v2_counter_stance') {
+                const u = getSessionUnit(session, act.attackerId);
+                if (u) {
+                    const partyMeta = partyUnits.find(p => p.unitId === act.attackerId);
+                    const isPetAttacker = u.isPet || String(act.attackerId || '').startsWith('pet-');
+                    const isEnemyAttacker = u.side === 'red';
+                    const useCmdSkillLevel = isPetAttacker || isEnemyAttacker;
+                    const skillEntry = useCmdSkillLevel ? null : getSkillMetaFromCache(act.skillKey, partyMeta?.skills);
+                    const level = useCmdSkillLevel ? (act.level || 1) : (skillEntry?.level || act.level || 1);
+                    be.applyCounterStanceBuff(u, level);
+                }
+            }
+        }
     });
 
     const timeline = [];
@@ -3680,10 +3848,12 @@ async function simulateRound(battleId) {
         if (act.type === 'skill' && act.skillKey) {
             const partyMeta = partyUnits.find(u => u.unitId === act.attackerId);
             const isPetAttacker = attacker.isPet || String(act.attackerId || '').startsWith('pet-');
-            const skillEntry = isPetAttacker ? null : getSkillMetaFromCache(act.skillKey, partyMeta?.skills);
+            const isEnemyAttacker = attacker.side === 'red';
+            const useCmdSkillLevel = isPetAttacker || isEnemyAttacker;
+            const skillEntry = useCmdSkillLevel ? null : getSkillMetaFromCache(act.skillKey, partyMeta?.skills);
             const skillMeta = skillDb.getSkillMeta(act.skillKey);
             if (!skillMeta) continue;
-            const level = isPetAttacker ? (act.level || 1) : (skillEntry?.level || act.level || 1);
+            const level = useCmdSkillLevel ? (act.level || 1) : (skillEntry?.level || act.level || 1);
             const mpCost = act.mpCost ?? be.computeSkillMpCost(skillMeta.baseMp, level, skillMeta);
             const curMp = attacker.mp ?? attacker.maxMp ?? 0;
             if (!act.mpPrepaid) {
@@ -3721,16 +3891,44 @@ async function simulateRound(battleId) {
                 continue;
             }
 
+            if (skillMeta.skillKind === 'v2_counter_stance') {
+                be.applyCounterStanceBuff(attacker, level);
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'skill',
+                    skillKey: act.skillKey,
+                    effectId: skillMeta.effectId || act.effectId,
+                    targetId: attacker.unitId,
+                    agi: act.agi,
+                    level,
+                    buffOnly: true,
+                    damage: 0,
+                    missed: false,
+                    isMagic: false,
+                    targetHpAfter: attacker.hp,
+                    targetAlive: attacker.alive,
+                });
+                continue;
+            }
+
             if (skillMeta.skillKind === 'v2_combo') {
                 const hitCount = be.computeV2ComboHitCount(level);
-                let comboTarget = act.targetId ? getSessionUnit(session, act.targetId) : null;
-                if (!comboTarget?.alive) comboTarget = pickRandomEnemy(attacker, session, rng);
-                if (comboTarget) {
-                    comboTarget = resolveAttackTarget(attacker, comboTarget.unitId, session, be);
-                }
                 for (let i = 0; i < hitCount; i++) {
-                    const target = comboTarget;
-                    if (!target) break;
+                    let target = null;
+                    if (i === 0 && act.targetId) {
+                        const specified = getSessionUnit(session, act.targetId);
+                        if (specified?.alive) {
+                            target = resolveAttackTarget(attacker, specified.unitId, session, be);
+                        }
+                    }
+                    if (!target?.alive) {
+                        const random = pickRandomEnemy(attacker, session, rng);
+                        if (random) {
+                            target = resolveAttackTarget(attacker, random.unitId, session, be);
+                        }
+                    }
+                    if (!target?.alive) break;
                     const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
                         rollHit: () => be.rollPhysicalHit(attacker, target, rng),
                         computeHitDamage: () => be.computeV2ComboHitDamageWithCrit(attacker, target, level, rng),
@@ -3787,9 +3985,35 @@ async function simulateRound(battleId) {
                 continue;
             }
 
+            if (skillMeta.skillKind === 'v2_mercy_strike') {
+                const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
+                    computeHitDamage: () => be.computeMercyMeleeDamageWithCrit(attacker, target, rng),
+                });
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'skill',
+                    skillKey: act.skillKey,
+                    effectId: skillMeta.effectId || act.effectId,
+                    targetId: target.unitId,
+                    agi: act.agi,
+                    damage: hit.damage,
+                    missed: hit.missed,
+                    isCrit: hit.isCrit,
+                    counterChain: hit.counterChain,
+                    isMagic: false,
+                    level,
+                    mercyStrike: true,
+                    targetHpAfter: hit.targetHpAfter,
+                    targetAlive: hit.targetAlive,
+                });
+                continue;
+            }
+
             if (skillMeta.skillKind === 'v2_magic') {
                 const wasAlive = target.alive;
-                const targetAttrs = be.getUnitElementAttributes(target, MonsterDB);
+                const heroEle = resolveSessionHeroEle(session, target);
+                const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, heroEle);
                 const attackElement = skillMeta.element || null;
                 const dmg = be.computeV2MagicDamage(level, attackElement, targetAttrs);
                 const advantage = be.hasElementAdvantage(attackElement, targetAttrs);
@@ -3901,6 +4125,7 @@ async function simulateRound(battleId) {
     }
 
     session.unitState.forEach(u => { u.isDefending = false; });
+    be.tickCounterStanceRound(session.unitState);
 
     const blueAlive = session.unitState.some(u => u.side === 'blue' && u.alive);
     const redAlive = session.unitState.some(u => u.side === 'red' && u.alive);
@@ -4761,7 +4986,7 @@ io.on('connection', socket => {
 
     const allPlayersState = {};
     io.sockets.sockets.forEach(s => { if (s.id !== clientId && s.data) allPlayersState[s.id] = s.data; });
-    socket.emit('welcome', { clientId: clientId, allPlayers: allPlayersState });
+    socket.emit('welcome', { clientId: clientId, allPlayers: allPlayersState, clientBuild: CLIENT_BUILD });
 
     registerTradeHandlers(socket);
 

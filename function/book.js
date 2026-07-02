@@ -1,5 +1,9 @@
 // function/book.js - 成長與隊伍系統整合 (拍檔 古典魔力奢華風 語音/音效無錯完美版) ❤️
 
+function _tx(s) {
+    return (typeof window !== 'undefined' && window.PIKA_LANG === 'en' && typeof window.tx === 'function') ? window.tx(s) : s;
+}
+
 function initBookSystem() {
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", initBookSystem);
@@ -91,6 +95,7 @@ function initBookSystem() {
         }
         .skill-scroll-area.life-scroll { max-height: 120px; }
         .skill-card {
+            cursor: pointer;
             background: rgba(255,255,255,0.28);
             border: 1px solid rgba(138, 111, 72, 0.35);
             border-radius: 6px;
@@ -98,6 +103,20 @@ function initBookSystem() {
             margin-bottom: 6px;
             font-size: 14px;
         }
+        .skill-card.skill-card-draggable .skill-drag-handle { cursor: grab; }
+        .skill-detail-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 12000;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .skill-detail-panel {
+            width: 280px; max-height: 70vh; overflow-y: auto;
+            background: linear-gradient(to bottom, #f5e6c4, #e8d4a8);
+            border: 2px solid #5c3a21; border-radius: 8px; padding: 14px 16px;
+            color: #2b1a0a; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+        }
+        .skill-detail-panel h3 { margin: 0 0 8px; font-size: 16px; color: #5c3a21; }
+        .skill-detail-panel p { margin: 0 0 10px; font-size: 13px; line-height: 1.55; }
+        .skill-detail-close { margin-top: 8px; text-align: center; cursor: pointer; color: #8a6f48; font-weight: bold; }
         .skill-card-head { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
         .skill-card-left { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
         .skill-drag-handle {
@@ -637,6 +656,75 @@ function initBookSystem() {
             return sum;
         },
 
+        getBpRefinementBonuses: function() {
+            const out = { vit: 0, str: 0, tgh: 0, agi: 0, mag: 0 };
+            (window.playerSkills || []).forEach(function(sk) {
+                if (sk.meta && sk.meta.skillKind === 'bp_refinement' && sk.meta.bpStat) {
+                    const perLv = sk.meta.bpPerLevel || 5;
+                    out[sk.meta.bpStat] = (out[sk.meta.bpStat] || 0) + perLv * (sk.level || 1);
+                } else if (sk.computedStats && sk.computedStats.bpStat && sk.computedStats.bpBonus) {
+                    out[sk.computedStats.bpStat] = (out[sk.computedStats.bpStat] || 0) + sk.computedStats.bpBonus;
+                }
+            });
+            return out;
+        },
+
+        getRefinementHitBonus: function() {
+            let sum = 0;
+            (window.playerSkills || []).forEach(function(sk) {
+                if (sk.meta && sk.meta.skillKind === 'hit_refinement') {
+                    const base = sk.meta.basePct ?? 10;
+                    const step = sk.meta.pctPerLevel ?? 5;
+                    sum += base + ((sk.level || 1) - 1) * step;
+                } else if (sk.computedStats && sk.computedStats.hitPct) {
+                    sum += sk.computedStats.hitPct;
+                }
+            });
+            return sum;
+        },
+
+        getRefinementEvadeBonus: function() {
+            let sum = 0;
+            (window.playerSkills || []).forEach(function(sk) {
+                if (sk.meta && sk.meta.skillKind === 'evade_refinement') {
+                    const base = sk.meta.basePct ?? 10;
+                    const step = sk.meta.pctPerLevel ?? 5;
+                    sum += base + ((sk.level || 1) - 1) * step;
+                } else if (sk.computedStats && sk.computedStats.evadePct) {
+                    sum += sk.computedStats.evadePct;
+                }
+            });
+            return sum;
+        },
+
+        getRefinementCritBonus: function() {
+            let sum = 0;
+            (window.playerSkills || []).forEach(function(sk) {
+                if (sk.meta && sk.meta.skillKind === 'crit_refinement') {
+                    const base = sk.meta.basePct ?? 10;
+                    const step = sk.meta.pctPerLevel ?? 5;
+                    sum += base + ((sk.level || 1) - 1) * step;
+                } else if (sk.computedStats && sk.computedStats.critPct) {
+                    sum += sk.computedStats.critPct;
+                }
+            });
+            return sum;
+        },
+
+        getRefinementCtrBonus: function() {
+            let sum = 0;
+            (window.playerSkills || []).forEach(function(sk) {
+                if (sk.meta && sk.meta.skillKind === 'ctr_refinement') {
+                    const base = sk.meta.basePct ?? 10;
+                    const step = sk.meta.pctPerLevel ?? 5;
+                    sum += base + ((sk.level || 1) - 1) * step;
+                } else if (sk.computedStats && sk.computedStats.ctrPct) {
+                    sum += sk.computedStats.ctrPct;
+                }
+            });
+            return sum;
+        },
+
         getEquippedWeaponBonuses: function() {
             const w = window.WeaponInstanceStats;
             const eq = window.playerEquipment && window.playerEquipment.weapon;
@@ -652,7 +740,12 @@ function initBookSystem() {
         },
 
         calculateCombatStats: function(bp) {
-            const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
+            const bpRef = this.getBpRefinementBonuses();
+            const v = (bp.vit || 0) + (bpRef.vit || 0);
+            const s = (bp.str || 0) + (bpRef.str || 0);
+            const t = (bp.tgh || 0) + (bpRef.tgh || 0);
+            const a = (bp.agi || 0) + (bpRef.agi || 0);
+            const m = (bp.mag || 0) + (bpRef.mag || 0);
             const f = Math.floor;
             const weapon = this.getEquippedWeaponBonuses();
             const baseMaxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
@@ -665,10 +758,12 @@ function initBookSystem() {
             const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75) + weapon.agi;
             const minDmg = Math.max(1, f(atk * 0.1));
             const refAgi = 40;
-            const hitVsRef = Math.min(95, this.calcPhysicalHitRate(agi, refAgi) + weapon.hit);
-            const beHitVsRef = this.calcPhysicalHitRate(refAgi, agi);
-            const critRate = this.computeBookCritRate({ critBonus: weapon.crit });
-            const counterRate = this.computeBookCounterRate({ ctrBonus: weapon.ctr });
+            const hitRefBonus = this.getRefinementHitBonus();
+            const evadeRefBonus = this.getRefinementEvadeBonus();
+            const hitVsRef = Math.min(95, this.calcPhysicalHitRate(agi, refAgi) + weapon.hit + hitRefBonus);
+            const beHitVsRef = Math.max(5, Math.min(95, this.calcPhysicalHitRate(refAgi, agi) - evadeRefBonus));
+            const critRate = this.computeBookCritRate({ critBonus: weapon.crit + this.getRefinementCritBonus() });
+            const counterRate = this.computeBookCounterRate({ ctrBonus: weapon.ctr + this.getRefinementCtrBonus() });
             return {
                 maxHp,
                 maxMp,
@@ -800,14 +895,14 @@ function initBookSystem() {
         renderMainMenu: function() {
             this.petAnimationManager.stop();
             document.getElementById('parchment-menu').innerHTML = 
-                '<div class="menu-title">📜 冒險手冊</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'人物狀態\')">👤 人物狀態</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'裝備物品\')">🎒 裝備物品</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'技能列表\')">📖 技能列表</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'我的寵物\')">🐾 我的寵物</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'我的好友\')">👥 我的好友</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'登出回城\')">🏠 登出回城</div>' +
-                '<div style="text-align:center; margin-top:8px; cursor:pointer; font-size:11px; font-weight:bold; color:#8a6f48;" onclick="BookSystem.close()">[ 關閉手冊 ]</div>';
+                '<div class="menu-title">📜 ' + _tx('冒險手冊') + '</div>' +
+                '<div class="menu-item" onclick="BookSystem.action(\'人物狀態\')">👤 ' + _tx('人物狀態') + '</div>' +
+                '<div class="menu-item" onclick="BookSystem.action(\'裝備物品\')">🎒 ' + _tx('裝備物品') + '</div>' +
+                '<div class="menu-item" onclick="BookSystem.action(\'技能列表\')">📖 ' + _tx('技能列表') + '</div>' +
+                '<div class="menu-item" onclick="BookSystem.action(\'我的寵物\')">🐾 ' + _tx('我的寵物') + '</div>' +
+                '<div class="menu-item" onclick="BookSystem.action(\'我的好友\')">👥 ' + _tx('我的好友') + '</div>' +
+                '<div class="menu-item" onclick="BookSystem.action(\'登出回城\')">🏠 ' + _tx('登出回城') + '</div>' +
+                '<div style="text-align:center; margin-top:8px; cursor:pointer; font-size:11px; font-weight:bold; color:#8a6f48;" onclick="BookSystem.close()">[ ' + _tx('關閉手冊') + ' ]</div>';
         },
 
         renderInventoryPage: async function() {
@@ -1466,16 +1561,20 @@ function initBookSystem() {
             const cmds = Array.isArray(pet.ai_commands) ? pet.ai_commands.slice(0, 20) : [];
             while (cmds.length < 20) cmds.push('standby');
             const from = ctx.patch.from;
-            const hasAny = cmds.some(c => c === from);
+            const matchPatch = window.PetCommandPatch?.matchesPetCommandPatch
+                || ((cmd, p) => cmd === p.from);
+            const fromLabel = window.PetCommandPatch?.petCommandPatchFromLabel?.(ctx.patch)
+                || from;
+            const hasAny = cmds.some(c => matchPatch(c, ctx.patch));
             if (!hasAny) {
-                alert(`「${pet.pet_name || pet.name}」沒有可轉換的「${from}」指令格`);
+                alert(`「${pet.pet_name || pet.name}」沒有可轉換的「${fromLabel}」指令格`);
                 return;
             }
             this.petAnimationManager.stop();
             const menu = document.getElementById('parchment-menu');
             const cards = cmds.map((cmd, idx) => {
                 const meta = this.getCommandCardMeta(cmd);
-                const canPick = cmd === from;
+                const canPick = matchPatch(cmd, ctx.patch);
                 const cls = 'command-card ' + meta.cls + (canPick ? ' selectable' : ' disabled');
                 const onclick = canPick ? ` onclick="BookSystem.confirmPetCommandItemSlot(${petId}, ${idx})"` : '';
                 return `<div class="${cls}"${onclick}>` +
@@ -1488,7 +1587,7 @@ function initBookSystem() {
             this._petCmdPickList = pets;
             menu.innerHTML =
                 '<div class="menu-title">🧠 選擇指令格</div>' +
-                `<div style="font-size:12px;font-weight:bold;color:#2b1a0a;text-align:center;">${pet.pet_name || pet.name} · 點選一格「${from}」</div>` +
+                `<div style="font-size:12px;font-weight:bold;color:#2b1a0a;text-align:center;">${pet.pet_name || pet.name} · 點選一格「${fromLabel}」</div>` +
                 '<div class="command-grid">' + cards + '</div>' +
                 '<div class="menu-item" style="margin-top:10px;" onclick="BookSystem.renderPetCommandItemPickPet(BookSystem._petCmdPickList)">⬅️ 返回選寵物</div>';
         },
@@ -2441,11 +2540,14 @@ function initBookSystem() {
                     if (cs.hitCount) extra = ' · ' + cs.hitCount + '段（每段70%）';
                     if (cs.fixedDamage) extra = ' · 固定傷 ' + cs.fixedDamage;
                     if (cs.hitPenalty) extra += ' · 命中-' + cs.hitPenalty + '%';
+                    if (cs.counterBonusPct != null) {
+                        extra = ' · 反擊+' + cs.counterBonusPct + '% · 反擊威力' + cs.counterPowerPct + '% · ' + cs.stanceDuration + '回合';
+                    }
                     if (cs.mpPerLevel) extra += ' · MP+' + cs.mpPerLevel + '/Lv';
                     if (cs.healHint) extra = ' · 回復 ' + cs.healHint;
                     else if (cs.healAmount) extra = ' · 回復 ' + cs.healAmount + ' HP';
                     const slotNum = sk.hotbarSlot != null ? sk.hotbarSlot : (index + 1);
-                    return '<div class="skill-card skill-card-draggable" data-skill-key="' + sk.skillKey + '">' +
+                    return '<div class="skill-card skill-card-draggable" data-skill-key="' + sk.skillKey + '" onclick="BookSystem.showSkillDetail(\'' + sk.skillKey.replace(/'/g, "\\'") + '\')">' +
                         '<div class="skill-card-head">' +
                             '<div class="skill-card-left">' +
                                 '<span class="skill-drag-handle" title="長按拖曳排序">☰</span>' +
@@ -2471,22 +2573,33 @@ function initBookSystem() {
                     if (cs.darkRitualHint) extra = ' · ' + cs.darkRitualHint;
                     if (cs.gatherHint) extra = ' · ' + cs.gatherHint;
                     if (cs.recoveryPct) extra = ' · 回復 ' + cs.recoveryPct + '%上限MP · 冷卻10分';
+                    if (cs.hitPct) extra = ' · 命中 +' + cs.hitPct + '%';
+                    if (cs.evadePct) extra = ' · 閃避 +' + cs.evadePct + '%';
+                    if (cs.critPct) extra = ' · 暴擊 +' + cs.critPct + '%';
+                    if (cs.ctrPct) extra = ' · 反擊 +' + cs.ctrPct + '%';
+                    if (cs.mercyHint) extra = ' · ' + cs.mercyHint;
+                    if (cs.bpBonus && cs.bpStat) {
+                        const statLabel = { vit: '體力', str: '力量', tgh: '強度', agi: '速度', mag: '魔法' }[cs.bpStat] || cs.bpStat;
+                        extra = ' · ' + statLabel + ' +' + cs.bpBonus;
+                    }
                     if (sk.cooldownRemainingMs > 0) {
                         const remainSec = Math.ceil(sk.cooldownRemainingMs / 1000);
                         const mins = Math.floor(remainSec / 60);
                         const secs = remainSec % 60;
                         extra += ' · 冷卻中 ' + mins + '分' + secs + '秒';
                     }
-                    const isPassiveMastery = sk.meta && (sk.meta.skillKind === 'weapon_mastery' || sk.meta.skillKind === 'mp_mastery' || sk.meta.skillKind === 'hp_mastery');
+                    const refinementKinds = ['weapon_mastery', 'mp_mastery', 'hp_mastery', 'hit_refinement', 'evade_refinement', 'crit_refinement', 'ctr_refinement', 'bp_refinement'];
+                    const isPassiveMastery = sk.meta && refinementKinds.indexOf(sk.meta.skillKind) >= 0;
                     const useBtn = isPassiveMastery ? '' :
-                        '<button class="add-btn" style="width:auto;padding:0 8px;height:22px;line-height:22px;font-size:12px;" onclick="BookSystem.useLifeSkill(\'' + sk.skillKey + '\')">使用</button>';
+                        '<button class="add-btn" style="width:auto;padding:0 8px;height:22px;line-height:22px;font-size:12px;" onclick="event.stopPropagation();BookSystem.useLifeSkill(\'' + sk.skillKey + '\', event)">使用</button>';
+                    const battleExpKinds = ['mp_mastery', 'hp_mastery', 'hit_refinement', 'evade_refinement', 'crit_refinement', 'ctr_refinement', 'bp_refinement'];
                     const masteryPractice = sk.meta && sk.meta.skillKind === 'weapon_mastery'
                         ? ' · 裝備同類武器戰鬥練功'
-                        : (sk.meta && (sk.meta.skillKind === 'mp_mastery' || sk.meta.skillKind === 'hp_mastery') ? ' · 每場戰鬥練功' : '');
+                        : (sk.meta && battleExpKinds.indexOf(sk.meta.skillKind) >= 0 ? ' · 每場戰鬥練功' : '');
                     const metaLine = isPassiveMastery
                         ? ('被動' + extra + masteryPractice + ' · EXP ' + (prog.current ?? 0) + '/' + (prog.span ?? 0))
                         : ('MP ' + mp + extra + ' · EXP ' + (prog.current ?? 0) + '/' + (prog.span ?? 0));
-                    return '<div class="skill-card">' +
+                    return '<div class="skill-card" onclick="BookSystem.showSkillDetail(\'' + sk.skillKey.replace(/'/g, "\\'") + '\')">' +
                         '<div class="skill-card-head">' +
                             '<div class="skill-card-left">' +
                                 '<span class="skill-name">' + sk.name + ' <span class="skill-lv">Lv.' + sk.level + '</span></span>' +
@@ -2518,9 +2631,40 @@ function initBookSystem() {
                 html += '<div class="menu-item" style="margin-top:10px;" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
                 menu.innerHTML = html;
                 if (battle.length) this.bindSkillDragReorder(charId);
+                this._skillsPageData = data.skills || [];
             } catch (err) {
                 menu.innerHTML = '<div class="menu-title">📖 技能列表</div><div style="padding:16px;color:#a00;">' + err.message + '</div><div class="menu-item" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
             }
+        },
+
+        showSkillDetail: function(skillKey) {
+            const sk = (this._skillsPageData || []).find(s => s.skillKey === skillKey);
+            if (!sk) return;
+            let desc = sk.description || sk.meta?.description || '（暫無說明）';
+            const cs = sk.computedStats || {};
+            if (cs.counterBonusPct != null) {
+                desc = `反擊率 +${cs.counterBonusPct}% · 反擊威力 ${cs.counterPowerPct}% · 持續 ${cs.stanceDuration} 回合\n\n${desc}`;
+            }
+            const existing = document.getElementById('skill-detail-overlay');
+            if (existing) existing.remove();
+            const overlay = document.createElement('div');
+            overlay.id = 'skill-detail-overlay';
+            overlay.className = 'skill-detail-overlay';
+            overlay.innerHTML =
+                '<div class="skill-detail-panel">' +
+                    '<h3>' + (sk.name || skillKey) + ' Lv.' + (sk.level || 1) + '</h3>' +
+                    '<p>' + desc.replace(/</g, '&lt;') + '</p>' +
+                    '<div class="skill-detail-close" onclick="BookSystem.closeSkillDetail()">[ 關閉 ]</div>' +
+                '</div>';
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay) this.closeSkillDetail();
+            });
+            document.body.appendChild(overlay);
+        },
+
+        closeSkillDetail: function() {
+            const el = document.getElementById('skill-detail-overlay');
+            if (el) el.remove();
         },
 
         bindSkillDragReorder: function(charId) {
@@ -2615,9 +2759,11 @@ function initBookSystem() {
 
                 handle.addEventListener('mousedown', (e) => {
                     e.preventDefault();
+                    e.stopPropagation();
                     startLongPress(e.clientY);
                 }, { signal: sig });
                 handle.addEventListener('touchstart', (e) => {
+                    e.stopPropagation();
                     startLongPress(e.touches[0].clientY);
                 }, { signal: sig, passive: true });
             });
@@ -2631,7 +2777,8 @@ function initBookSystem() {
             document.addEventListener('touchend', () => { onPointerEnd(); }, { signal: sig });
         },
 
-        useLifeSkill: async function(skillKey) {
+        useLifeSkill: async function(skillKey, ev) {
+            if (ev && ev.stopPropagation) ev.stopPropagation();
             const localData = JSON.parse(localStorage.getItem('game_user_data'));
             const charId = localData ? (localData.char_id || localData.id) : null;
             if (!charId) return alert('請先登入');

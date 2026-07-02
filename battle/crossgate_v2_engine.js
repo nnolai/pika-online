@@ -28,7 +28,7 @@ function glowColors(c1, c2, c3, c4 = 'rgba(0,0,0,0)') {
 }
 
 class True3DPrism {
-    constructor(tx, ty, orbitAngle, startRadius, lv) {
+    constructor(tx, ty, orbitAngle, startRadius, lv, colorTheme = 'default') {
         this.tx = tx;
         this.ty = ty;
         this.orbitAngle = orbitAngle;
@@ -42,6 +42,7 @@ class True3DPrism {
         this.pullSpeed = 3.2 + lv * 0.28;
         this.orbitSpeed = 0.025 + lv * 0.002;
         this.spinSpeed = 0.2 + Math.random() * 0.06;
+        this.colorTheme = colorTheme;
     }
 
     update() {
@@ -75,11 +76,19 @@ class True3DPrism {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         const gradient = ctx.createRadialGradient(projected[0].x, projected[0].y, 2, projected[0].x, projected[0].y, this.length);
-        gradient.addColorStop(0, `rgba(255,255,255,${alpha})`);
-        gradient.addColorStop(0.2, `rgba(0,215,255,${alpha * 0.95})`);
-        gradient.addColorStop(0.55, `rgba(0,255,120,${alpha * 0.8})`);
-        gradient.addColorStop(0.85, `rgba(255,200,0,${alpha * 0.55})`);
-        gradient.addColorStop(1, 'rgba(255,150,0,0)');
+        if (this.colorTheme === 'red') {
+            gradient.addColorStop(0, `rgba(255,255,255,${alpha})`);
+            gradient.addColorStop(0.2, `rgba(255,80,60,${alpha * 0.95})`);
+            gradient.addColorStop(0.55, `rgba(255,30,30,${alpha * 0.8})`);
+            gradient.addColorStop(0.85, `rgba(255,120,0,${alpha * 0.55})`);
+            gradient.addColorStop(1, 'rgba(255,60,0,0)');
+        } else {
+            gradient.addColorStop(0, `rgba(255,255,255,${alpha})`);
+            gradient.addColorStop(0.2, `rgba(0,215,255,${alpha * 0.95})`);
+            gradient.addColorStop(0.55, `rgba(0,255,120,${alpha * 0.8})`);
+            gradient.addColorStop(0.85, `rgba(255,200,0,${alpha * 0.55})`);
+            gradient.addColorStop(1, 'rgba(255,150,0,0)');
+        }
         ctx.fillStyle = gradient;
         [[0, 1, 2], [0, 2, 3], [0, 3, 1]].forEach(([a, b, c]) => {
             ctx.beginPath();
@@ -266,7 +275,12 @@ export class CrossgateOverlay {
     }
 
     isTechnique(id) {
-        return id === 'ml_v2_combo' || id === 'ml_v2_power_slash';
+        return id === 'ml_v2_combo' || id === 'ml_v2_power_slash' || id === 'ml_v2_counter_stance'
+            || id === 'ml_v2_mercy_strike';
+    }
+
+    isCounterStance(id) {
+        return id === 'ml_v2_counter_stance' || id === 'ml_v2_mercy_strike';
     }
 
     isMagic(id) {
@@ -280,17 +294,18 @@ export class CrossgateOverlay {
         this._firePulse = 0;
     }
 
-    spawnGather(dt, casterX, casterGroundY, lv, fx = 1) {
+    spawnGather(dt, casterX, casterGroundY, lv, fx = 1, effectId = null) {
         const tx = casterX;
         const ty = casterGroundY;
         const maxRadius = (32 + lv * 6) * fx;
         const interval = Math.max(1 / 90, (3 - Math.floor(lv / 4)) / 60);
+        const theme = this.isCounterStance(effectId) ? 'red' : 'default';
         this._gatherAcc += dt;
         while (this._gatherAcc >= interval) {
             this._gatherAcc -= interval;
             const count = lv >= 5 ? 3 : 2;
             for (let i = 0; i < count; i++) {
-                this.prisms.push(new True3DPrism(tx, ty, Math.random() * TAU, maxRadius + 12 * fx, lv));
+                this.prisms.push(new True3DPrism(tx, ty, Math.random() * TAU, maxRadius + 12 * fx, lv, theme));
             }
         }
     }
@@ -415,7 +430,7 @@ export class CrossgateOverlay {
         const chantY = state.casterGroundY ?? casterY;
 
         if (this.isTechnique(effectId) && t < CG_TECH_CHARGE) {
-            this.spawnGather(dt, casterX, chantY, lv, fx);
+            this.spawnGather(dt, casterX, chantY, lv, fx, effectId);
         }
 
         if (this.isMagic(effectId) && t < CG_MAGIC_CHARGE) {

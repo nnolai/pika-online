@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Molai Adventure - Hero Hall</title>
+    <style>
+        :root {
+            --parchment-alpha: rgba(230, 213, 184, 0.6);
+            --parchment-solid: #e6d5b8;
+            --leather-brown: #8b5a2b;
+            --deep-wood: #442200;
+            --rainbow-gradient: linear-gradient(45deg, #ff0055, #00ffcc, #9900ff, #ffcc00, #00ff55, #ff0055);
+        }
+        body {
+            background: #2c3e50 url('../map007.webp') no-repeat center center fixed;
+            background-size: cover;
+            display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0;
+            font-family: "Segoe UI", Tahoma, sans-serif;
+            overflow: hidden; position: relative;
+        }
+        #gameCanvas { position: absolute; inset: 0; width: 100vw; height: 100vh; z-index: 1; pointer-events: none; }
+        .login-card {
+            background: var(--parchment-alpha); padding: 40px 30px; border-radius: 15px; width: 350px;
+            text-align: center; box-shadow: 15px 15px 35px rgba(0,0,0,0.7); position: relative;
+            backdrop-filter: blur(6px); border: 5px solid var(--leather-brown); z-index: 2;
+            box-sizing: content-box;
+        }
+        h2 { color: var(--leather-brown); text-shadow: 1px 1px #fff; margin: 10px 0 30px; letter-spacing: 3px; font-size: 26px; }
+        .mola-sign {
+            position: absolute; top: 42px; left: 50%; transform: translateX(-50%);
+            width: 300px; height: 50px; background: var(--parchment-solid); border: 2px solid var(--leather-brown);
+            border-radius: 6px; z-index: 10; color: var(--leather-brown); font-size: 22px; font-weight: bold;
+            display: flex; justify-content: center; align-items: center; letter-spacing: 3px;
+        }
+        .input-group { margin-bottom: 15px; text-align: left; width: 90%; margin-left: auto; margin-right: auto; }
+        label { display: block; color: var(--leather-brown); font-weight: bold; margin-bottom: 5px; font-size: 14px; }
+        input[type="text"], input[type="password"] {
+            width: 100%; padding: 12px; border-radius: 5px; border: 2px inset var(--leather-brown);
+            font-size: 16px; color: var(--deep-wood); background: rgba(255,255,255,0.4); box-sizing: border-box; outline: none;
+        }
+        .remember-me { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 15px 0; color: var(--deep-wood); font-size: 14px; font-weight: bold; }
+        .btn-login {
+            width: 90%; background: var(--leather-brown); color: white; font-weight: bold; padding: 15px;
+            border: none; border-radius: 8px; cursor: pointer; font-size: 20px; margin-top: 10px;
+            box-shadow: 0 5px 0 #5d3c1d;
+        }
+        .btn-login:active { transform: translateY(3px); box-shadow: 0 2px 0 #5d3c1d; }
+        #error-msg { color: #d9534f; margin-top: 15px; font-weight: bold; min-height: 20px; font-size: 14px; }
+        .lang-link { margin-top: 16px; font-size: 13px; }
+        .lang-link a { color: var(--leather-brown); font-weight: bold; }
+    </style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<div class="login-card">
+    <div class="mola-sign">Molai Adventure</div>
+    <h2 style="margin-top:70px;">Otherworld Rebirth</h2>
+    <div class="input-group">
+        <label>Adventurer ID (Username)</label>
+        <input type="text" id="user" placeholder="Enter username...">
+    </div>
+    <div class="input-group">
+        <label>Password</label>
+        <input type="password" id="pass" placeholder="Enter password...">
+    </div>
+    <div class="remember-me">
+        <input type="checkbox" id="remember"> <label for="remember" style="display:inline;cursor:pointer;">Remember my account</label>
+    </div>
+    <button class="btn-login" onclick="doLogin()">Start Adventure</button>
+    <div id="error-msg"></div>
+    <div class="lang-link"><a href="register.html">Create account</a> · <a href="../login.html">中文登入</a></div>
+</div>
+<script src="../character/control.js"></script>
+<script src="content.js"></script>
+<script src="lang.js"></script>
+<script>
+    localStorage.setItem('pika_lang', 'en');
+    window.onload = () => {
+        const savedUser = localStorage.getItem('remembered_user_en');
+        if (savedUser) {
+            document.getElementById('user').value = savedUser;
+            document.getElementById('remember').checked = true;
+        }
+    };
+    async function doLogin() {
+        const user = document.getElementById('user').value;
+        const pass = document.getElementById('pass').value;
+        const isRemember = document.getElementById('remember').checked;
+        const errMsg = document.getElementById('error-msg');
+        if (!user || !pass) {
+            errMsg.innerText = 'Please enter username and password.';
+            return;
+        }
+        try {
+            if (typeof characterList !== 'undefined') {
+                characterList.forEach(char => { char.isMoving = true; char.speed = 6; });
+            }
+            const res = await fetch('https://molai.mycloudnas.com:3001/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ user, pass })
+            });
+            const data = await res.json();
+            if (data.success) {
+                if (isRemember) localStorage.setItem('remembered_user_en', user);
+                else localStorage.removeItem('remembered_user_en');
+                localStorage.setItem('game_user_data', JSON.stringify(data.userData));
+                setTimeout(() => { window.location.href = 'index_2.html'; }, 800);
+            } else {
+                errMsg.innerText = typeof LZH === 'function' ? LZH(data.message) : data.message;
+            }
+        } catch (e) {
+            errMsg.innerText = 'Server offline. Check Node.js (3001).';
+        }
+    }
+</script>
+</body>
+</html>

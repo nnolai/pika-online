@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Summoning Chamber - Hero Born</title>
+    <script src="content.js"></script>
+    <script src="lang.js"></script>
+    <style>
+        body {
+            background: #2c3e50; color: #442200;
+            display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0;
+            font-family: "Microsoft JhengHei", sans-serif;
+            user-select: none;
+        }
+        .create-card {
+            background: #e6d5b8; border: 4px solid #8b5a2b;
+            width: 680px; padding: 25px; border-radius: 12px;
+            box-shadow: 10px 10px 0px #000;
+        }
+        h2 { text-align: center; color: #8b5a2b; margin-top: 0; text-shadow: 1px 1px #fff; letter-spacing: 5px; }
+
+        /* 角色預覽區 */
+        .preview-section {
+            display: flex; gap: 20px; justify-content: center; align-items: center;
+            background: rgba(255, 255, 255, 0.4); border: 2px inset #8b5a2b;
+            border-radius: 8px; padding: 20px; margin-bottom: 20px;
+        }
+        
+        .icon-box {
+            width: 128px; height: 128px; background: #fff; border: 3px solid #8b5a2b;
+            box-sizing: border-box;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            background-repeat: no-repeat;
+            cursor: pointer;
+            transition: transform 0.1s, background-position 0.1s ease-out;
+        }
+        .icon-box:active { transform: scale(0.95); }
+        
+        .anim-box {
+            width: 160px; height: 160px; background: rgba(0,0,0,0.05); border: 3px solid #8b5a2b;
+            display: flex; justify-content: center; align-items: center; overflow: hidden;
+            position: relative;
+        }
+        /* 💡 配合 128x128 像素放大到適當尺寸展示 */
+        canvas { image-rendering: pixelated; transform: scale(1); }
+
+        .action-badge {
+            position: absolute; bottom: 5px; background: rgba(139, 90, 43, 0.85);
+            color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 10px;
+            font-weight: bold; letter-spacing: 1px;
+        }
+
+        .btn-nav { 
+            background: #8b5a2b; color: white; border: none; width: 40px; height: 40px; 
+            border-radius: 50%; cursor: pointer; font-size: 20px; font-weight: bold;
+        }
+
+        /* 數據分配區 */
+        .main-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .sub-panel { background: rgba(255, 255, 255, 0.5); padding: 12px; border-radius: 8px; border: 1px solid #8b5a2b; min-height: 250px; display: flex; flex-direction: column; }
+        .panel-title { font-weight: bold; margin-bottom: 10px; color: #8b5a2b; text-align: center; border-bottom: 1px solid #8b5a2b; padding-bottom: 5px; }
+
+        .row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; }
+        .btn-calc { width: 26px; height: 26px; background: #8b5a2b; color: white; border: none; cursor: pointer; border-radius: 3px; }
+        .btn-calc:disabled { background: #ccc; cursor: not-allowed; }
+
+        .energy-bar { display: flex; gap: 2px; background: rgba(0,0,0,0.1); padding: 2px; border-radius: 2px; flex-grow: 1; margin: 0 10px; height: 18px; }
+        .unit { width: 10%; height: 100%; background: #ddd; }
+        .bg-earth { background: #2ecc71; } .bg-water { background: #3498db; }
+        .bg-fire  { background: #e74c3c; } .bg-wind  { background: #f1c40f; }
+
+        /* 狀態顯示 */
+        .status-msg { margin-top: auto; font-size: 13px; text-align: center; font-weight: bold; padding: 5px; border-radius: 4px; }
+        .pending { color: #d35400; background: rgba(211, 84, 0, 0.1); }
+        .ready { color: #27ae60; background: rgba(39, 174, 96, 0.1); }
+
+        .warning-msg { padding-top: 5px; color: #d9534f; font-size: 11px; text-align: center; font-weight: bold; }
+        
+        .btn-submit { 
+            width: 100%; background: #95a5a6; color: white; border: none; padding: 15px; 
+            font-size: 22px; border-radius: 8px; cursor: not-allowed; margin-top: 20px; 
+            font-weight: bold; transition: 0.3s;
+        }
+        .btn-submit.active { background: #27ae60; cursor: pointer; box-shadow: 0 4px 0 #1e8449; }
+        .btn-submit:active { transform: translateY(2px); box-shadow: none; }
+    </style>
+</head>
+<body>
+
+<div class="create-card">
+    <h2>Hero Born</h2>
+
+    <div class="preview-section">
+        <button class="btn-nav" onclick="changeSkin(-1)">◀</button>
+        <div id="char-icon" class="icon-box" onclick="triggerNextAction()" title="點擊切換下一個動作展示"></div>
+        <div class="anim-box"><canvas id="previewCanvas" width="128" height="128"></canvas><div id="actionBadge" class="action-badge">動作: 呼吸(Idle)</div></div>
+        <button class="btn-nav" onclick="changeSkin(1)">▶</button>
+    </div>
+    
+    <input type="text" id="charName" placeholder="Enter adventurer name..." maxlength="8" style="width:100%; padding:12px; border:2px solid #8b5a2b; border-radius:5px; margin-bottom:15px; box-sizing: border-box; font-size: 16px;">
+
+    <div class="main-grid">
+        <div class="sub-panel">
+            <div class="panel-title">Ability Points (left: <span id="bp-pts">40</span>)</div>
+            <div id="bp-container"></div>
+            <div id="bp-status" class="status-msg pending">Allocation incomplete</div>
+        </div>
+
+        <div class="sub-panel">
+            <div class="panel-title">Elements (left: <span id="ele-pts">10</span>)</div>
+            <div id="ele-panel"></div>
+            <div id="ele-status" class="status-msg pending">Allocation incomplete</div>
+            <div class="warning-msg">Elements: Earth &gt; Water &gt; Fire &gt; Wind &gt; Earth</div>
+        </div>
+    </div>
+
+    <button id="submitBtn" class="btn-submit" onclick="submitChar()" disabled>Complete all allocations</button>
+</div>
+
+<script>
+    let username = "Guest";
+
+    window.onload = async () => {
+        localStorage.setItem('pika_lang', 'en');
+        const userDataString = localStorage.getItem('game_user_data');
+        if (!userDataString) { window.location.replace('login.html'); return; }
+        const userData = JSON.parse(userDataString);
+        username = userData.username || userData; 
+        if (!username) { window.location.replace('login.html'); return; }
+
+        try {
+            const res = await fetch('https://molai.mycloudnas.com:3001/check-character', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: username })
+            });
+            const data = await res.json();
+            if (data.hasCharacter) { window.location.replace('index_2.html'); }
+        } catch (e) { console.error("檢查角色失敗:", e); }
+    };
+
+    // --- 👑 1. 100% 同步 control.js 專屬資源路徑與切片矩陣 👑 ---
+    const modelNames = [
+        '../character/player_model01.webp', '../character/player_model02.webp', 
+        '../character/player_model03.webp', '../character/player_model04.webp', 
+        '../character/player_model05.webp', '../character/player_model06.webp',
+        '../character/player_model07.webp', '../character/player_model08.webp',
+        '../character/player_model09.webp', '../character/player_model10.webp'
+    ];
+    const idleNames = [
+        '../character/player_idle01.webp', '../character/player_idle02.webp', 
+        '../character/player_idle03.webp', '../character/player_idle04.webp', 
+        '../character/player_idle05.webp', '../character/player_idle06.webp', 
+        '../character/player_idle07.webp', '../character/player_idle08.webp', 
+        '../character/player_idle09.webp', '../character/player_idle10.webp'
+    ];
+
+    let curIdx = 0; // 目前選中的角色 Model Index (0-9)
+
+    // 💡 6 個精確對應 control.js 的展示動作序列
+    // row 對應大圖中八方向的 Y 軸位置，isMoving 決定加載移動圖還是呼吸圖
+    const actionSequences = [
+        { name: "呼吸 (Idle)",      row: 0, flip: false, isMoving: false },
+        { name: "前進 (DOWN)",      row: 2, flip: false, isMoving: true  },
+        { name: "後退 (UP)",        row: 0, flip: false, isMoving: true  },
+        { name: "右前 (DOWN_RIGHT)", row: 1, flip: false, isMoving: true  },
+        { name: "左前 (DOWN_LEFT)",  row: 1, flip: true,  isMoving: true  },
+        { name: "右巡 (RIGHT)",      row: 4, flip: false, isMoving: true  }
+    ];
+    let currentActionIdx = 0;
+    let actionTimer = null;
+
+    const canvas = document.getElementById('previewCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // 用來加載圖片的兩個 Image 對象
+    let currentIdleImg = new Image();
+    let currentMoveImg = new Image();
+
+    let currentFrame = 0;
+    let lastTime = 0;
+
+    // 💡 預載入與路徑修正：更換外觀時同步更新正確角色的圖片資源
+    function preloadCharacterAssets() {
+        currentIdleImg.src = idleNames[curIdx];
+        currentMoveImg.src = modelNames[curIdx];
+    }
+
+    function animate(timestamp) {
+        if (!lastTime) lastTime = timestamp;
+        
+        const currentAction = actionSequences[currentActionIdx];
+        // idle = 3fps (每幀 333ms) | moving = 6fps (每幀 166ms)
+        let frameDuration = currentAction.isMoving ? 166 : 333;
+
+        if (timestamp - lastTime > frameDuration) { 
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 決定畫哪張圖 (呼吸大圖 or 八方向移動大圖)
+            const activeImage = currentAction.isMoving ? currentMoveImg : currentIdleImg;
+            
+            // 100% 同步 control.js 的 128x128 來源裁切與總影格數 (6幀循環)
+            const sx = currentFrame * 128;
+            const sy = currentAction.isMoving ? (currentAction.row * 128) : 0;
+
+            if (activeImage.complete) {
+                ctx.save();
+                if (currentAction.flip) {
+                    ctx.translate(canvas.width, 0);
+                    ctx.scale(-1, 1);
+                    ctx.drawImage(activeImage, sx, sy, 128, 128, 0, 0, 128, 128);
+                } else {
+                    ctx.drawImage(activeImage, sx, sy, 128, 128, 0, 0, 128, 128);
+                }
+                ctx.restore();
+            }
+
+            currentFrame = (currentFrame + 1) % 6; // 對應 control.js 的 % 6 影格
+            lastTime = timestamp;
+        }
+        requestAnimationFrame(animate);
+    }
+    
+    // 啟動 Canvas 繪製迴圈
+    requestAnimationFrame(animate);
+
+    // 每 4 秒自動換一個方向/動作
+    function startActionRotator() {
+        if (actionTimer) clearInterval(actionTimer);
+        actionTimer = setInterval(() => { triggerNextAction(); }, 4000);
+    }
+
+    function triggerNextAction() {
+        currentActionIdx = (currentActionIdx + 1) % actionSequences.length;
+        updateActionDisplay();
+    }
+
+    function updateActionDisplay() {
+        const currentAction = actionSequences[currentActionIdx];
+        document.getElementById('actionBadge').innerText = `動作: ${currentAction.name}`;
+        currentFrame = 0; // 更換動作時從第 0 影格開始放，防卡圖
+    }
+
+    // 左右切換按鈕
+    function changeSkin(dir) {
+        curIdx = (curIdx + dir + modelNames.length) % modelNames.length;
+        
+        // 1. 同步更換此角色專屬的圖片路徑！
+        preloadCharacterAssets();
+        
+        // 2. 更新頭像
+        renderIcons();
+        
+        // 3. 重置為 Idle 動作開始展現
+        currentActionIdx = 0;
+        updateActionDisplay();
+        
+        // 4. 重設 4 秒計時
+        startActionRotator();
+    }
+
+    // 5x2 頭像精確裁切
+    function renderIcons() {
+        const iconBox = document.getElementById('char-icon');
+        if (!iconBox) return;
+        
+        const row = Math.floor(curIdx / 5);  
+        const col = curIdx % 5;              
+        const posX = col * 128;
+        const posY = row * 128;
+        
+        iconBox.style.backgroundImage = `url('../character/icon.webp')`;
+        iconBox.style.backgroundPosition = `-${posX}px -${posY}px`;
+        iconBox.style.backgroundSize = `640px 256px`; 
+    }
+
+    // --- 2. 數據邏輯 (完美保留) ---
+    let bpRem = 40, eleRem = 10;
+    const bp = { vit: 0, str: 0, tgh: 0, agi: 0, mag: 0 };
+    const ele = {earth: 0, water: 0, fire: 0, wind: 0};
+
+    function render() {
+        const bpNames = {vit:"Vitality", str:"Strength", tgh:"Toughness", agi:"Agility", mag:"Magic"};
+        document.getElementById('bp-container').innerHTML = Object.keys(bp).map(k => `
+        <div class="row">
+            <span>${bpNames[k]}</span>
+            <div style="display: flex; align-items: center; gap: 5px;">
+                <button class="btn-calc" onclick="adjBP('${k}',-1)">-</button>
+                <input type="number" value="${bp[k]}" min="0" onchange="inputBP('${k}', this.value)" style="width:45px; text-align:center; font-weight:bold; border:1px solid #8b5a2b; border-radius:4px;">
+                <button class="btn-calc" onclick="adjBP('${k}',1)" ${bpRem<=0?'disabled':''}>+</button>
+            </div>
+        </div>`).join('');
+        
+        const eleNames = {earth:"Earth", water:"Water", fire:"Fire", wind:"Wind"};
+        const eleCols = {earth:"bg-earth", water:"bg-water", fire:"bg-fire", wind:"bg-wind"};
+        document.getElementById('ele-panel').innerHTML = Object.keys(ele).map(k => `
+            <div class="row"><span>${eleNames[k]}</span>
+                <div class="energy-bar">${Array(10).fill(0).map((_,i)=>`<div class="unit ${i<ele[k]?eleCols[k]:''}"></div>`).join('')}</div>
+                <div>
+                    <button class="btn-calc" onclick="adjEle('${k}',-1)">-</button>
+                    <button class="btn-calc" onclick="adjEle('${k}',1)" ${canEle(k)?'':'disabled'}>+</button>
+                </div>
+            </div>`).join('');
+        
+        document.getElementById('bp-pts').innerText = bpRem;
+        document.getElementById('ele-pts').innerText = eleRem;
+
+        const submitBtn = document.getElementById('submitBtn');
+        const isReady = (bpRem === 0 && eleRem === 0);
+        
+        document.getElementById('bp-status').className = `status-msg ${bpRem===0?'ready':'pending'}`;
+        document.getElementById('bp-status').innerText = bpRem===0?'Done':`Incomplete (${bpRem} left)`;
+
+        document.getElementById('ele-status').className = `status-msg ${eleRem===0?'ready':'pending'}`;
+        document.getElementById('ele-status').innerText = eleRem===0?'Done':`Incomplete (${eleRem} left)`;
+
+        submitBtn.disabled = !isReady;
+        submitBtn.className = isReady ? 'btn-submit active' : 'btn-submit';
+        submitBtn.innerText = isReady ? 'Begin Adventure' : 'Complete all allocations';
+    }
+
+    function adjBP(k,v){ 
+        if(v>0 && bpRem>0){ bp[k]++; bpRem--; } 
+        else if(v<0 && bp[k]>0){ bp[k]--; bpRem++; } 
+        render(); 
+    }
+
+    function inputBP(k, v) {
+        let newVal = parseInt(v) || 0;
+        if (newVal < 0) newVal = 0;
+        let otherUsed = 0;
+        Object.keys(bp).forEach(key => { if (key !== k) otherUsed += bp[key]; });
+        let maxAllowed = 40 - otherUsed;
+        if (newVal > maxAllowed) { alert(`超過上限喇！呢個屬性最多只能填 ${maxAllowed}`); newVal = maxAllowed; }
+        bp[k] = newVal; bpRem = 40 - (otherUsed + newVal); render(); 
+    }
+
+    function canEle(k){
+        if(eleRem <= 0) return false;
+        if(k==='earth' && ele.fire>0) return false; if(k==='fire' && ele.earth>0) return false;
+        if(k==='water' && ele.wind>0) return false; if(k==='wind' && ele.water>0) return false;
+        const active = Object.keys(ele).filter(x => ele[x]>0); return active.length < 2 || active.includes(k);
+    }
+
+    function adjEle(k,v){ 
+        if(v>0 && canEle(k)){ ele[k]++; eleRem--; } 
+        else if(v<0 && ele[k]>0){ ele[k]--; eleRem++; } 
+        render(); 
+    }
+
+    // Lv1 補底 + 線性 BP（同 server.js / BattleEngine.js）
+    function calcStatsFromBP(bp) {
+        const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
+        const f = Math.floor;
+        const maxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
+        const maxMp = f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20);
+        return { maxHp, maxMp };
+    }
+
+    async function submitChar() {
+        const name = document.getElementById('charName').value.trim();
+        if(!name) return alert("Please enter a name!");
+
+        const payload = { username: username, charData: { name: name, skin_id: curIdx, bp: bp, ele: ele } };
+        try {
+            const response = await fetch('https://molai.mycloudnas.com:3001/create-character', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const result = await response.json();
+            if(result.success) {
+                alert(`Contract signed! Hero ${name}, begin your legend!`);
+                const { maxHp, maxMp } = calcStatsFromBP(bp);
+                const mockCharacter = { username: username, char_name: name, skin_id: curIdx, bp_data: JSON.stringify(bp), ele_data: JSON.stringify(ele), bp: bp, ele: ele, level: 1, hp: maxHp, mp: maxMp, max_hp: maxHp, max_mp: maxMp, bp_points: 0, exp: 0, battle_pos: 1 };
+                localStorage.setItem('game_user_data', JSON.stringify(mockCharacter));
+                window.location.replace('index_2.html');
+            } else { alert("Server error: " + (typeof LZH==='function'?LZH(result.message):result.message)); }
+        } catch (e) { alert("Connection failed. Is the server running?"); }
+    }
+
+    // --- 初始化啟動 ---
+    preloadCharacterAssets(); // 初始化載入第 1 個角色圖片
+    render();
+    renderIcons(); 
+    startActionRotator();
+</script>
+</body>
+</html>

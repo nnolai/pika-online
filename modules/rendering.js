@@ -25,7 +25,7 @@ import {
     clearPartyTrainVisualState,
     gridDeltaToView
 } from './party_train_visual.js';
-import { drawDynamicSky, drawMap003CloudsInSky } from './sky.js?v=20260621g';
+import { drawDynamicSky, drawMap003CloudsInSky } from './sky.js';
 import { getAdvTitleLabel } from './adventure_rank.js';
 
 const canvas = document.getElementById('gCanvas');
@@ -477,8 +477,12 @@ export async function handleNpcClick(npc) {
 
     try {
         if (npc.action === 'well_shop') {
-            const { openWellShop } = await import('../shop/well_shop.js');
-            openWellShop();
+            if (typeof window.openWellShop === 'function') {
+                await window.openWellShop();
+            } else {
+                const { openWellShop } = await import('./shop_registry.js');
+                await openWellShop();
+            }
             endNpcTalk(npc);
             return;
         }

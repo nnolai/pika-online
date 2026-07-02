@@ -3,7 +3,7 @@
 
 import { myId, allPlayers, sendChat } from './network.js';
 import { player } from './player.js';
-import { startBattle } from './game.js';
+import { startBattle } from './battle_launcher.js';
 
 const chatBox = document.getElementById('chat-area');
 const chatInput = document.getElementById('chat-msg');
@@ -158,6 +158,9 @@ function sendMessage() {
 
         sendChat(messageText);
         applyChatBubble({ id: myId }, messageText);
+        if (window.isBattling && typeof window.__battleChatBubble === 'function') {
+            window.__battleChatBubble({ id: myId, name: player?.name || player?.char_name }, messageText);
+        }
         addChatMessage(player, messageText, true);
 
         chatInput.value = '';
@@ -196,9 +199,11 @@ export function addChatMessage(playerData, message, isMe = false) {
 
 export function addSystemChatMessage(message) {
     if (!chatBox) return;
+    const prefix = (window.PIKA_LANG === 'en') ? 'System: ' : '系統：';
+    const text = (window.PIKA_LANG === 'en' && typeof window.LZH === 'function') ? window.LZH(message) : message;
     const messageElement = document.createElement('div');
     messageElement.classList.add('chat-message', 'system');
-    messageElement.textContent = '系統：' + message;
+    messageElement.textContent = prefix + text;
     chatBox.appendChild(messageElement);
     chatBox.scrollTop = chatBox.scrollHeight;
 }

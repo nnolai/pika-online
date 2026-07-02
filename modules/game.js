@@ -9,23 +9,22 @@ import { initFriends } from './friends.js';
 import { initMode7Assets, map006Img } from './mode7.js';
 import { map003Config } from '../maps/map003.js';
 import { map004Config } from '../maps/map004.js';
-import { skinMap, GRID_SIZE } from './config.js';
+import { skinMap, GRID_SIZE, npcs } from './config.js';
 import { heroConfig as cfg } from '../model/player_move.js';
 import { GameController } from '../battle/main.js';
 import { BattleTransitionEffects } from '../battle/battle_transition_effects.js';
-import { initHospital, startHospitalEntry, exitHospital } from '../shop/hospital.js';
-import { initWeaponShop, startWeaponShopEntry, exitWeaponShop } from '../shop/weapon_shop.js';
-import { initMagicShop, startMagicShopEntry, exitMagicShop } from '../shop/magic_shop.js';
-import { initAdventureShop, startAdventureShopEntry, exitAdventureShop } from '../shop/adventure_shop.js';
-import { initWellShop, openWellShop, exitWellShop } from '../shop/well_shop.js';
-import { initItemShop, startItemShopEntry, exitItemShop } from '../shop/item_shop.js';
-import { initPetShop, startPetShopEntry, exitPetShop } from '../shop/pet_shop.js';
-import { initArmorShop, startArmorShopEntry, exitArmorShop } from '../shop/armor_shop.js';
-import { initGroceryShop, startGroceryShopEntry, exitGroceryShop } from '../shop/grocery_shop.js';
+import { initHospital, startHospitalEntry, exitHospital, initWeaponShop, startWeaponShopEntry, exitWeaponShop, initMagicShop, startMagicShopEntry, exitMagicShop, initAdventureShop, startAdventureShopEntry, exitAdventureShop, initWellShop, openWellShop, exitWellShop, initItemShop, startItemShopEntry, exitItemShop, initPetShop, startPetShopEntry, exitPetShop, initArmorShop, startArmorShopEntry, exitArmorShop, initGroceryShop, startGroceryShopEntry, exitGroceryShop } from './shop_registry.js';
 import { initGuardQuest } from './guard_quest.js';
 import { getAdvTitleLabel } from './adventure_rank.js';
 import { returnToGameplay, playReloginFadeIn } from './relogin.js';
-import { ensureClientBuildUpToDate } from './client_version.js';
+import { registerBattleLauncher } from './battle_launcher.js';
+
+function pushBattleChatBubble(playerData, text) {
+    if (!window.isBattling || !text) return;
+    if (typeof window.__battleChatBubble === 'function') {
+        window.__battleChatBubble(playerData, text);
+    }
+}
 import { performJumpto } from './jumpto.js';
 import { updateLocationHud } from './hud.js';
 
@@ -77,14 +76,25 @@ function removeBattleTransitionBlack() {
     if (el) el.remove();
 }
 
-export function forceCleanupBattleUi() {
+export async function forceCleanupBattleUi() {
+    const ctrl = window.currentBattleController;
+    if (ctrl?.settleBattleSnapshot) {
+        try {
+            await Promise.race([
+                ctrl.settleBattleSnapshot(),
+                new Promise(r => setTimeout(r, 3000)),
+            ]);
+        } catch (e) {
+            console.warn('[forceCleanupBattleUi] settle failed', e);
+        }
+    }
+
     if (battleTransitionFx) {
         battleTransitionFx.destroy();
         battleTransitionFx = null;
     }
     removeBattleTransitionBlack();
 
-    const ctrl = window.currentBattleController;
     if (ctrl) {
         ctrl.abortBattleUi?.();
         ctrl.shutdownBattleCanvas?.();
@@ -123,7 +133,7 @@ function resolveBattlePet(pet) {
 }
 
 export async function startBattle(tierInfo) {
-    if (window.isBattling) forceCleanupBattleUi();
+    if (window.isBattling) await forceCleanupBattleUi();
     const encounter = tierInfo?.tierInfo || tierInfo || {};
     let battleSkills = Array.isArray(window.playerSkills) ? window.playerSkills : [];
     if (!battleSkills.length && player.char_id) {
@@ -141,6 +151,7 @@ export async function startBattle(tierInfo) {
         ...tierInfo,
         name: player.name,
         bp: player.bp,
+        ele: player.ele || {},
         hp: player.hp,
         mp: player.mp,
         max_hp: player.max_hp,
@@ -189,6 +200,7 @@ export async function startBattle(tierInfo) {
     });
 }
 window.startEncounterBattle = startBattle;
+registerBattleLauncher(startBattle);
 window.getRemotePlayerInterpolation = getRemotePlayerInterpolation;
 
 window.allSkinAssets = { 0: {}, 1: {}, 2: {}, 3: {} };
@@ -322,11 +334,47 @@ window.performJumpto = performJumpto;
 window.updateLocationHud = updateLocationHud;
 window.checkEncounter = checkEncounter;
 
+function sendBattleSettleBeacon() {
+    if (!window.isBattling) return;
+    const ctrl = window.currentBattleController;
+    if (!ctrl?.buildSettleSnapshotData || ctrl._battleSnapshotSaved) return;
+    const snapshot = ctrl.buildSettleSnapshotData();
+    if (!snapshot) return;
+    ctrl._battleSnapshotSaved = true;
+    const apiBase = 'https://molai.mycloudnas.com:3001';
+    try {
+        navigator.sendBeacon(
+            `${apiBase}/update-battle-result`,
+            new Blob([JSON.stringify(snapshot.hero)], { type: 'application/json' }),
+        );
+        if (snapshot.pet) {
+            navigator.sendBeacon(
+                `${apiBase}/update-pet-battle-result`,
+                new Blob([JSON.stringify(snapshot.pet)], { type: 'application/json' }),
+            );
+        }
+        if (window.player) {
+            window.player.hp = snapshot.hero.currentHp;
+            window.player.mp = snapshot.hero.currentMp;
+            if (snapshot.pet && window.player.active_pet) {
+                window.player.active_pet.hp = snapshot.pet.currentHp;
+                window.player.active_pet.mp = snapshot.pet.currentMp;
+            }
+        }
+    } catch (e) {
+        console.warn('[sendBattleSettleBeacon]', e);
+    }
+}
+
 let gameInitialized = false;
 
 async function initGame() {
     if (gameInitialized) return;
     gameInitialized = true;
+    window.__PIKA_NPCS__ = npcs;
+    if (window.PIKA_LANG === 'en' && typeof window.applyEnglishPatch === 'function') {
+        window.applyEnglishPatch();
+    }
     playReloginFadeIn();
     try {
         const userData = JSON.parse(localStorage.getItem('game_user_data')) || {};
@@ -343,6 +391,7 @@ async function initGame() {
                 if (abilityData.success) {
                     const a = abilityData.ability;
                     player.bp = a.bp;
+                    player.ele = a.ele || {};
                     player.battle_pos = a.battle_pos;
                     player.is_adventurer = a.is_adventurer;
                     player.reputation = a.reputation ?? 0;
@@ -464,9 +513,12 @@ async function initGame() {
                 return;
             }
             applyChatBubble(playerData, messageText);
+            pushBattleChatBubble(playerData, messageText);
             if (playerData.id !== myId) addChatMessage(playerData, messageText);
         });
         connectToServer();
+        window.addEventListener('pagehide', sendBattleSettleBeacon);
+        window.addEventListener('beforeunload', sendBattleSettleBeacon);
         if (typeof network.bindTradeHandlers === 'function') {
             network.bindTradeHandlers({
                 onOpen: (data) => window.ActionSystem?.onTradeOpen?.(data),
@@ -597,10 +649,10 @@ window.returnToGameplay = returnToGameplay;
 window.returnToLogin = returnToGameplay;
 window.logout = returnToGameplay;
 
-async function bootstrap() {
-    const ready = await ensureClientBuildUpToDate();
-    if (!ready) return;
+export async function bootstrap() {
+    if (!window.__PIKA_BUILD_GATE_DONE__) return;
     initGame();
+    if (typeof window.__PIKA_startVersionPolling === 'function') {
+        window.__PIKA_startVersionPolling();
+    }
 }
-
-bootstrap();

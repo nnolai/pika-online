@@ -7,10 +7,12 @@ export function updateLocationHud() {
 
     if (locEl) {
         if (mapId === 'map003') {
-            locEl.textContent = '摩拉村';
+            locEl.textContent = (window.PIKA_LANG === 'en') ? 'Molai Village' : '摩拉村';
         } else if (mapId === 'map004') {
             const floor = window.currentMapConfig?.currentLevel ?? 1;
-            locEl.textContent = `地下迷宮 ${floor}F`;
+            locEl.textContent = (window.PIKA_LANG === 'en')
+                ? `Dungeon ${floor}F`
+                : `地下迷宮 ${floor}F`;
         } else {
             locEl.textContent = '';
         }

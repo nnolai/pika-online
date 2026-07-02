@@ -7,10 +7,29 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
+    <meta name="pika-client-build" content="ver_2_7_2026_2">
+    <meta name="pika-api-base" content="https://molai.mycloudnas.com:3001">
     <title>Pika Online - 模組化 Mode 7 版本</title>
+    <link rel="icon" href="favicon.ico">
+
+    <script>
+    (function () {
+        function readInlineBuild() {
+            var m = document.querySelector('meta[name="pika-client-build"]');
+            var b = m && m.content && m.content.trim();
+            if (b && b.indexOf('ver_') === 0) return b;
+            return null;
+        }
+        var BUILD = readInlineBuild() || window.__PIKA_BUILD__;
+        if (!BUILD) return;
+        window.__PIKA_BUILD__ = BUILD;
+        var css = document.getElementById('pika-main-css');
+        if (css) css.href = 'style.css?v=' + encodeURIComponent(BUILD);
+    })();
+    </script>
 
     <!-- 引入樣式表 -->
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css" id="pika-main-css">
     
     <!-- UI 優化樣式 -->
     <style>
@@ -70,6 +89,14 @@
 
         #st {
             flex-shrink: 0;
+        }
+
+        #client-build {
+            color: rgba(255, 255, 255, 0.45);
+            font-size: 9px;
+            flex-shrink: 0;
+            cursor: default;
+            user-select: all;
         }
 
         /* 玩家資訊區域 (計數器與彈出框的容器) */
@@ -179,11 +206,6 @@
             window.mySelectedSkin = data.skin;
         }
     </script>
-    <script type="module">
-        import { GameController } from './battle/main.js';
-        window.BattleGameClass = GameController;
-    </script>
-    <script type="module" src="./battle/attack_effects.js"></script>
 </head>
 <body>
 
@@ -199,6 +221,8 @@
             <span id="map-location">摩拉村</span>
             <span class="coords-label">座標</span>
             <span id="pos">...</span>
+            <span class="coords-sep">|</span>
+            <span id="client-build" title="客戶端版本"></span>
             <span class="coords-sep">|</span>
             <span id="st">初始化中…</span>
         </div>
@@ -240,15 +264,220 @@
         <div id="joyBox"><div id="joyStick"></div></div>
     </div>
 
-    <!-- 舊版道具與圖鑑系統 -->
-    <script src="item/item_database.js"></script>
-    <script src="item/weapon_instance_stats.js"></script>
-    <script src="item/item_icon.js"></script>
-    <script src="function/book.js"></script>
-    <script src="function/action.js"></script>
-    
-    <!-- 遊戲主入口 -->
-    <script type="module" src="modules/game.js"></script>
+    <!-- 遊戲腳本（版本內嵌於 meta pika-client-build，NAS 靜態直出亦可用） -->
+    <script>
+    (async function () {
+        function getAppBasePath() {
+            var p = location.pathname || '';
+            var i = p.indexOf('/game_play.html');
+            if (i >= 0) return p.slice(0, i);
+            var j = p.lastIndexOf('/');
+            return j > 0 ? p.slice(0, j) : '';
+        }
+
+        function readInlineBuild() {
+            var m = document.querySelector('meta[name="pika-client-build"]');
+            var b = m && m.content && m.content.trim();
+            if (b && b.indexOf('ver_') === 0) return b;
+            if (window.__PIKA_BUILD__ && String(window.__PIKA_BUILD__).indexOf('ver_') === 0) {
+                return window.__PIKA_BUILD__;
+            }
+            return null;
+        }
+
+        var appBase = getAppBasePath();
+        var bootstrapBuild = readInlineBuild() || ('boot_' + Date.now());
+        var bootUrlT = new URLSearchParams(window.location.search).get('_t');
+        var cvImportV = bootstrapBuild + (bootUrlT ? '_' + bootUrlT : '_init_' + Date.now());
+        var cvMod = await import('./modules/client_version.js?v=' + encodeURIComponent(cvImportV));
+        var v = await cvMod.runBootVersionGate(appBase);
+        if (!v) return;
+        var moduleCacheV = (typeof cvMod.getModuleCacheVersion === 'function')
+            ? (cvMod.getModuleCacheVersion(v) || v)
+            : v;
+        var bootNonce = String(Date.now());
+        window.__PIKA_BOOT_NONCE__ = bootNonce;
+        if (typeof cvMod.startVersionPolling === 'function') {
+            window.__PIKA_startVersionPolling = cvMod.startVersionPolling;
+        }
+        var shopWeaponUrl = location.origin + appBase + '/shop/weapon_shop.js?v=' + encodeURIComponent(v);
+
+        (function installImportMaps(build, base, nonce) {
+            var origin = location.origin;
+            function versionQuery(file) {
+                return '?v=' + encodeURIComponent(build) + '&_bn=' + encodeURIComponent(nonce);
+            }
+            function scopeWithVersion(dirPath, files) {
+                var scope = {};
+                for (var i = 0; i < files.length; i++) {
+                    var f = files[i];
+                    scope['./' + f] = origin + dirPath + f + versionQuery(f);
+                }
+                return scope;
+            }
+            var battleDir = base + '/battle/';
+            var moduleDir = base + '/modules/';
+            var shopDir = base + '/shop/';
+            var battleFiles = [
+                'BattleEngine.js', 'BattleRenderer3D.js', 'skill_v2_effects.js',
+                'MonsterDB.js', 'attack_effects.js', 'main.js', 'battle_transition_effects.js'
+            ];
+            var battleScope = scopeWithVersion(battleDir, battleFiles);
+            var moduleFiles = [
+                'game.js', 'shop_registry.js', 'battle_launcher.js', 'network.js', 'rendering.js', 'player.js',
+                'chat.js', 'party.js', 'gather.js', 'friends.js', 'mode7.js', 'config.js',
+                'guard_quest.js', 'adventure_rank.js', 'relogin.js', 'jumpto.js', 'hud.js',
+                'party_trail.js', 'party_train_visual.js', 'sky.js'
+            ];
+            var moduleScope = scopeWithVersion(moduleDir, moduleFiles);
+            var shopFiles = [
+                'weapon_shop.js', 'magic_shop.js', 'trade_shop_core.js', 'shop_ui_shared.js',
+                'shop_detail_helpers.js', 'shop_bg.js', 'shop_qty.js', 'trade_shop_mutex.js',
+                'hospital.js', 'adventure_shop.js', 'adventure_quest.js',
+                'item_shop.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js', 'well_shop.js'
+            ];
+            var shopScope = scopeWithVersion(shopDir, shopFiles);
+            var shopCross = {
+                '../modules/rendering.js': origin + moduleDir + 'rendering.js',
+                '../modules/player.js': origin + moduleDir + 'player.js',
+                '../modules/network.js': origin + moduleDir + 'network.js',
+                '../modules/adventure_rank.js': origin + moduleDir + 'adventure_rank.js',
+                '../battle/BattleEngine.js': origin + battleDir + 'BattleEngine.js',
+                '../pet/pet_renderer.js': origin + base + '/pet/pet_renderer.js'
+            };
+            Object.keys(shopCross).forEach(function (key) {
+                shopScope[key] = shopCross[key] + versionQuery(key);
+            });
+            moduleScope['../maps/map003.js'] = origin + base + '/maps/map003.js' + versionQuery('map003.js');
+            moduleScope['../maps/map004.js'] = origin + base + '/maps/map004.js' + versionQuery('map004.js');
+            moduleScope['../model/player_move.js'] = origin + base + '/model/player_move.js' + versionQuery('player_move.js');
+            moduleScope['../npc/npc_icon.js'] = origin + base + '/npc/npc_icon.js' + versionQuery('npc_icon.js');
+            moduleScope['../shop/well_shop.js'] = origin + shopDir + 'well_shop.js' + versionQuery('well_shop.js');
+            var moduleScopeUrl = origin + moduleDir;
+            var shopScopeUrl = origin + shopDir;
+            var battleScopeUrl = origin + battleDir;
+            var scopes = {};
+            scopes[moduleScopeUrl] = moduleScope;
+            scopes[shopScopeUrl] = shopScope;
+            scopes[battleScopeUrl] = battleScope;
+            var el = document.createElement('script');
+            el.type = 'importmap';
+            el.textContent = JSON.stringify({ scopes: scopes });
+            document.head.appendChild(el);
+        })(moduleCacheV, appBase, bootNonce);
+
+        async function preloadShopModules(build, base, nonce) {
+            var origin = location.origin;
+            function shopUrl(file) {
+                return origin + base + '/shop/' + file + '?v=' + encodeURIComponent(build) + '&_bn=' + encodeURIComponent(nonce);
+            }
+            var files = [
+                'shop_bg.js', 'shop_qty.js', 'trade_shop_mutex.js',
+                'shop_ui_shared.js', 'shop_detail_helpers.js', 'trade_shop_core.js',
+                'hospital.js', 'weapon_shop.js', 'magic_shop.js', 'adventure_quest.js', 'adventure_shop.js',
+                'well_shop.js', 'item_shop.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js'
+            ];
+            var registry = {};
+            for (var i = 0; i < files.length; i++) {
+                var f = files[i];
+                registry[f] = await import(shopUrl(f));
+            }
+            window.__PIKA_SHOP_REGISTRY = registry;
+            var uiShared = registry['shop_ui_shared.js'];
+            var detailRev = uiShared && uiShared.SHOP_DETAIL_REVISION;
+            if (detailRev !== 3) {
+                console.error('[Pika] shop_ui_shared.js outdated (rev=' + detailRev + '). Re-upload shop/ folder.');
+                var st = document.getElementById('st');
+                if (st) st.textContent = '商店模組版本過舊，請重新整理或聯絡管理員';
+                return false;
+            }
+            function bustModuleCache(reason) {
+                console.error('[Pika] ' + reason + ', busting module cache…');
+                var bustUrl = new URL(window.location.href);
+                bustUrl.searchParams.set('_t', String(Date.now()));
+                bustUrl.searchParams.set('_bn', String(Date.now()));
+                window.location.replace(bustUrl.toString());
+            }
+            var advShop = registry['adventure_shop.js'];
+            var shopRev = advShop && advShop.ADVENTURE_SHOP_REVISION;
+            if (shopRev !== 3) {
+                bustModuleCache('adventure_shop.js outdated (rev=' + shopRev + ')');
+                return false;
+            }
+            if (typeof advShop.drawAdventureQuestView !== 'function') {
+                bustModuleCache('adventure_shop.js missing drawAdventureQuestView');
+                return false;
+            }
+            var advQuest = registry['adventure_quest.js'];
+            var questRev = advQuest && advQuest.ADVENTURE_QUEST_REVISION;
+            if (questRev !== 3) {
+                bustModuleCache('adventure_quest.js outdated (rev=' + questRev + ')');
+                return false;
+            }
+            if (typeof advQuest.drawAdventureQuestView !== 'function') {
+                bustModuleCache('adventure_quest.js missing drawAdventureQuestView');
+                return false;
+            }
+            if (advQuest.ADVENTURE_QUEST_UI_ID !== 'two-row-v2') {
+                bustModuleCache('adventure_quest.js UI mismatch (id=' + advQuest.ADVENTURE_QUEST_UI_ID + ')');
+                return false;
+            }
+            return true;
+        }
+
+        function loadScript(src) {
+            return new Promise(function (resolve, reject) {
+                var s = document.createElement('script');
+                s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=' + encodeURIComponent(moduleCacheV);
+                s.onload = resolve;
+                s.onerror = function () { reject(new Error('failed: ' + src)); };
+                document.body.appendChild(s);
+            });
+        }
+
+        async function bootGameScripts() {
+            var steps = [
+                ['script', 'item/item_database.js'],
+                ['script', 'item/pet_command_patch.js'],
+                ['script', 'item/weapon_instance_stats.js'],
+                ['script', 'item/item_icon.js'],
+                ['script', 'function/book.js'],
+                ['script', 'function/action.js'],
+                ['module', './battle/main.js'],
+                ['module', './battle/attack_effects.js'],
+                ['bootstrap', './modules/game.js'],
+            ];
+            var current = '';
+            try {
+                for (var i = 0; i < steps.length; i++) {
+                    current = steps[i][1];
+                    var kind = steps[i][0];
+                    var src = steps[i][1];
+                    if (kind === 'script') {
+                        await loadScript(src);
+                    } else if (src.indexOf('battle/main.js') >= 0) {
+                        var battleMod = await import(src + '?v=' + encodeURIComponent(moduleCacheV));
+                        window.BattleGameClass = battleMod.GameController;
+                    } else if (kind === 'bootstrap') {
+                        var gameMod = await import(src + '?v=' + encodeURIComponent(moduleCacheV));
+                        if (typeof gameMod.bootstrap === 'function') await gameMod.bootstrap();
+                    } else {
+                        await import(src + '?v=' + encodeURIComponent(moduleCacheV));
+                    }
+                }
+            } catch (err) {
+                console.error('[bootGameScripts]', current || 'unknown', err);
+                var st = document.getElementById('st');
+                if (st) st.textContent = '載入失敗，請重新整理';
+            }
+        }
+
+        if (!(await preloadShopModules(moduleCacheV, appBase, bootNonce))) return;
+
+        await bootGameScripts();
+        console.log('[Pika] build=' + v + ' cache=' + moduleCacheV + ' nonce=' + bootNonce + ' base=' + appBase + ' shop=' + shopWeaponUrl + ' detailRev=' + (window.__PIKA_SHOP_REGISTRY?.['shop_ui_shared.js']?.SHOP_DETAIL_REVISION ?? '?'));
+    })();
+    </script>
 
 </body>
 </html>

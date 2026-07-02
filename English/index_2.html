@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Molai Adventure - Hero Profile</title>
+    <script src="content.js"></script>
+    <script src="lang.js"></script>
+    <style>
+        /* 羊皮紙核心風格 */
+        :root {
+            --parchment: #e6d5b8;
+            --leather-brown: #8b5a2b;
+            --deep-wood: #442200;
+        }
+
+        body { 
+            background: #2c3e50; 
+            color: var(--deep-wood); 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            min-height: 100vh; 
+            margin: 0; 
+            font-family: "Microsoft JhengHei", sans-serif; 
+            user-select: none; /* 萬能防止藍色高亮：滑動潄圖時防止文字或圖案被選取藍化 */
+        }
+
+        .info-card { 
+            background: var(--parchment); 
+            border: 5px solid var(--leather-brown); 
+            width: 750px; 
+            padding: 30px; 
+            border-radius: 15px; 
+            box-shadow: 12px 12px 0px #000; 
+            position: relative;
+        }
+
+        .info-card::before { content: ''; position: absolute; top: -10px; left: -10px; width: 20px; height: 20px; background: #e74c3c; border-radius: 50%; border: 2px solid #fff; box-shadow: 2px 2px 5px rgba(0,0,0,0.5); }
+        .info-card::after { content: ''; position: absolute; bottom: -10px; right: -10px; width: 20px; height: 20px; background: #3498db; border-radius: 50%; border: 2px solid #fff; box-shadow: 2px 2px 5px rgba(0,0,0,0.5); }
+
+        h2 { text-align: center; color: var(--leather-brown); margin: 0 0 25px 0; text-shadow: 1px 1px #fff; letter-spacing: 3px; font-size: 28px; }
+
+        .top-section { display: flex; gap: 20px; justify-content: center; margin-bottom: 25px; align-items: center; }
+        
+        .box-style { 
+            background: rgba(255, 255, 255, 0.4); 
+            border: 3px inset var(--leather-brown); 
+            border-radius: 10px; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+        
+        .icon-box { 
+            width: 128px; 
+            height: 128px; 
+            background: #fff;
+            background-repeat: no-repeat;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+        
+        /* 觀賞視窗加入手勢游標，提示玩家「呢度可以按住拖曳旋轉」 */
+        .canvas-box { 
+            width: 160px; 
+            height: 160px; 
+            cursor: grab;
+        }
+        .canvas-box:active {
+            cursor: grabbing; /* 拖曳時手掌抓緊 */
+        }
+        canvas { image-rendering: pixelated; transform: scale(1); }
+
+        .main-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; }
+        
+        .data-panel { 
+            background: rgba(255, 255, 255, 0.5); 
+            padding: 18px; 
+            border-radius: 10px; 
+            border: 1px solid var(--leather-brown); 
+            box-shadow: inset 0 0 10px rgba(139,90,43,0.2);
+            display: flex;
+            flex-direction: column;
+        }
+        .panel-title { font-weight: bold; margin-bottom: 15px; color: var(--leather-brown); text-align: center; border-bottom: 2px solid var(--leather-brown); }
+
+        .row { display: flex; align-items: center; justify-content: space-between; margin: 12px 0; font-size: 18px; }
+        .val-text { font-weight: bold; color: #d35400; }
+
+        /* 元素條 */
+        .energy-bar { display: flex; gap: 2px; background: rgba(0,0,0,0.1); padding: 2px; border-radius: 2px; flex-grow: 1; margin: 0 10px; height: 14px; }
+        .unit { width: 10%; height: 100%; background: #ddd; }
+        .bg-earth { background: #2ecc71; } .bg-water { background: #3498db; } .bg-fire { background: #e74c3c; } .bg-wind { background: #f1c40f; }
+
+        .last-login-box {
+            margin-top: auto;
+            padding-top: 10px;
+            border-top: 1px dashed var(--leather-brown);
+            font-size: 13px;
+            color: #5d4037;
+            text-align: center;
+        }
+
+        .btn-world { 
+            width: 100%; margin-top: 30px; padding: 18px; 
+            background: #d35400; border: none; border-radius: 10px; 
+            color: white; font-size: 22px; font-weight: bold; cursor: pointer;
+            box-shadow: 0 5px 0 #a04000; transition: 0.1s;
+        }
+        .btn-world:active { transform: translateY(3px); box-shadow: 0 2px 0 #a04000; }
+    </style>
+</head>
+<body>
+
+<div class="info-card" id="mainUI" style="display: none;">
+    <h2 id="titleDisplay">Loading hero profile...</h2>
+    
+    <div class="top-section">
+        <div id="pIcon" class="box-style icon-box"></div>
+        <div class="box-style canvas-box" id="canvasWrapper"><canvas id="pCanvas" width="128" height="128"></canvas></div>
+    </div>
+
+    <div class="main-grid">
+        <div class="data-panel">
+            <div class="panel-title">Ability Points (BP)</div>
+            <div id="bp-display"></div>
+            <div id="login-display" class="last-login-box"></div>
+        </div>
+        <div class="data-panel">
+            <div class="panel-title">Stats &amp; Status</div>
+            <div id="status-display"></div>
+        </div>
+    </div>
+
+    <button class="btn btn-world" onclick="enterGame()">Begin Adventure</button>
+</div>
+
+<script>
+    let current_character_data = null; 
+
+    // 對接專屬 10 造型大圖路徑資源
+    const modelNames = [
+        '../character/player_model01.webp', '../character/player_model02.webp', 
+        '../character/player_model03.webp', '../character/player_model04.webp', 
+        '../character/player_model05.webp', '../character/player_model06.webp',
+        '../character/player_model07.webp', '../character/player_model08.webp',
+        '../character/player_model09.webp', '../character/player_model10.webp'
+    ];
+    const idleNames = [
+        '../character/player_idle01.webp', '../character/player_idle02.webp', 
+        '../character/player_idle03.webp', '../character/player_idle04.webp', 
+        '../character/player_idle05.webp', '../character/player_idle06.webp', 
+        '../character/player_idle07.webp', '../character/player_idle08.webp', 
+        '../character/player_idle09.webp', '../character/player_idle10.webp'
+    ];
+
+    // 八方向矩陣數據解算
+    const rotationDirections = [
+        { view: "front", row: 2, flip: false },  // 0: 正面向下 (DOWN)
+        { view: "side",  row: 1, flip: false },  // 1: 右下偏斜 (DOWN_RIGHT) -> 👑 完美鎖定為預設初始視角！
+        { view: "side",  row: 4, flip: false },  // 2: 正面向右 (RIGHT)
+        { view: "side",  row: 3, flip: false },  // 3: 右上偏斜 (UP_RIGHT)
+        { view: "back",  row: 0, flip: false },  // 4: 正面向上 (UP)
+        { view: "side",  row: 3, flip: true,  },  // 5: 左上偏斜 (UP_LEFT 翻轉)
+        { view: "side",  row: 4, flip: true,  },  // 6: 正面向左 (LEFT 翻轉)
+        { view: "side",  row: 1, flip: true,  }   // 7: 左下偏斜 (DOWN_LEFT 翻轉)
+    ];
+
+    // 👑 萬能對齊：預設初始值設為 1，進頁面即刻展示「右下角偏斜 (DOWN_RIGHT)」行路
+    let currentRotateIdx = 1; 
+
+    // 滑動事件變數
+    let isDragging = false;
+    let startX = 0;
+    let baseRotateIdx = 1;
+
+    const canvas = document.getElementById('pCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    let currentIdleImg = new Image();
+    let currentMoveImg = new Image();
+    let currentFrame = 0;
+    let lastTime = 0;
+
+    function calculateMaxStats(bp) {
+        const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
+        const f = Math.floor;
+        return {
+            maxHp: f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m),
+            maxMp: f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20)
+        };
+    }
+
+    window.onload = async () => {
+        localStorage.setItem('pika_lang', 'en');
+        const userDataString = localStorage.getItem('game_user_data');
+        if (!userDataString) { window.location.href = 'login.html'; return; }
+
+        const userData = JSON.parse(userDataString);
+        const user = userData.username || userData; 
+        if (!user) { window.location.href = 'login.html'; return; }
+
+        try {
+            const dbRes = await fetch('https://molai.mycloudnas.com:3001/check-character', { 
+                method: 'POST', 
+                headers: { 'Content-Type': 'application/json' }, 
+                body: JSON.stringify({ username: user }) 
+            });
+            const dbData = await dbRes.json();
+
+            if (dbData.hasCharacter) {
+                current_character_data = dbData.character; 
+                localStorage.setItem('game_user_data', JSON.stringify(current_character_data));
+                
+                renderUI(current_character_data);
+                document.getElementById('mainUI').style.display = 'block';
+                
+                const skinId = current_character_data.skin_id !== undefined ? Number(current_character_data.skin_id) : 0;
+                renderIconSlice(skinId);
+                
+                // 加載此角色獨立的 2.5D 大圖資源
+                currentIdleImg.src = idleNames[skinId] || idleNames[0];
+                currentMoveImg.src = modelNames[skinId] || modelNames[0];
+                
+                // 初始化滑動旋轉功能
+                initSlideRotation();
+                requestAnimationFrame(animateLoop);
+            } else {
+                window.location.href = 'creation.html';
+            }
+        } catch (e) { 
+            console.error("同步失敗:", e); 
+            if(userData.char_name) {
+                current_character_data = userData;
+                renderUI(current_character_data);
+                document.getElementById('mainUI').style.display = 'block';
+                
+                const skinId = current_character_data.skin_id !== undefined ? Number(current_character_data.skin_id) : 0;
+                renderIconSlice(skinId);
+                
+                currentIdleImg.src = idleNames[skinId] || idleNames[0];
+                currentMoveImg.src = modelNames[skinId] || modelNames[0];
+                
+                initSlideRotation();
+                requestAnimationFrame(animateLoop);
+            }
+        }
+    };
+
+    // 🛠 *滑動觸控解算核心*
+    function initSlideRotation() {
+        const wrapper = document.getElementById('canvasWrapper');
+        if (!wrapper) return;
+
+        const handleStart = (e) => {
+            isDragging = true;
+            startX = e.touches ? e.touches[0].clientX : e.clientX;
+            baseRotateIdx = currentRotateIdx;
+        };
+
+        const handleMove = (e) => {
+            if (!isDragging) return;
+            const currentX = e.touches ? e.touches[0].clientX : e.clientX;
+            const deltaX = currentX - startX;
+
+            // 🧱 *靈敏度精算*：每橫向移動 20 像素就轉動一個角度
+            const stepPixels = 20;
+            const steps = Math.floor(deltaX / stepPixels);
+
+            // 左右滑動解算方向（閉環 0-7）
+            currentRotateIdx = (baseRotateIdx + steps) % 8;
+            if (currentRotateIdx < 0) currentRotateIdx += 8; 
+        };
+
+        const handleEnd = () => {
+            isDragging = false;
+        };
+
+        wrapper.addEventListener('mousedown', handleStart);
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleEnd);
+
+        wrapper.addEventListener('touchstart', handleStart, { passive: true });
+        window.addEventListener('touchmove', handleMove, { passive: true });
+        window.addEventListener('touchend', handleEnd);
+    }
+
+    // 影格循環迴圈
+    function animateLoop(timestamp) {
+        if (!lastTime) lastTime = timestamp;
+        
+        const currentDirConfig = rotationDirections[currentRotateIdx];
+        let frameDuration = 166; // 採用 6fps 經典動作速度
+
+        if (timestamp - lastTime > frameDuration) { 
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            const activeImage = currentMoveImg; // 採用行走大圖進行動態 360 度展示
+            const sx = currentFrame * 128; // 來源圖切片維持 128x128 像素
+            const sy = currentDirConfig.row * 128;
+
+            if (activeImage.complete) {
+                ctx.save();
+                if (currentDirConfig.flip) {
+                    ctx.translate(canvas.width, 0);
+                    ctx.scale(-1, 1);
+                    ctx.drawImage(activeImage, sx, sy, 128, 128, 0, 0, 128, 128); // 渲染寬高 128x128 完美對齊面板
+                } else {
+                    ctx.drawImage(activeImage, sx, sy, 128, 128, 0, 0, 128, 128);
+                }
+                ctx.restore();
+            }
+
+            currentFrame = (currentFrame + 1) % 6; // 6影格循環
+            lastTime = timestamp;
+        }
+        requestAnimationFrame(animateLoop);
+    }
+
+    // 5x2 頭像精確裁切演算法
+    function renderIconSlice(skinId) {
+        const iconBox = document.getElementById('pIcon');
+        if (!iconBox) return;
+        const row = Math.floor(skinId / 5);  
+        const col = skinId % 5;              
+        const posX = col * 128;
+        const posY = row * 128;
+        
+        iconBox.style.backgroundImage = `url('../character/icon.webp')`;
+        iconBox.style.backgroundPosition = `-${posX}px -${posY}px`;
+        iconBox.style.backgroundSize = `640px 256px`; 
+    }
+
+    function renderUI(c) {
+        const stats = calculateMaxStats(c.bp);
+        document.getElementById('titleDisplay').innerText = `Lv.${c.level} Hero ${c.char_name}`;
+
+        // 1. BP 顯示
+        const bpNames = { vit: "Vitality", str: "Strength", tgh: "Toughness", agi: "Agility", mag: "Magic" };
+        let bpHTML = Object.keys(bpNames).map(k => `
+            <div class="row"><span>${bpNames[k]}</span><span class="val-text">${c.bp[k] || 0}</span></div>
+        `).join('');
+        bpHTML += `<div class="row" style="margin-top:10px; border-top:1px dashed #8b5a2b; padding-top:10px;">
+                    <span style="font-weight:bold;">Points left</span><span class="val-text" style="color:#d35400;">${c.bp_points || 0}</span></div>`;
+        document.getElementById('bp-display').innerHTML = bpHTML;
+
+        // 2. Last Login 顯示
+        const lastTime = c.last_login ? new Date(c.last_login).toLocaleString() : "First login";
+        document.getElementById('login-display').innerHTML = `Last login:<br><b>${lastTime}</b>`;
+
+        // 3. 狀態與元素顯示
+        let statusHTML = `
+            <div class="row"><span>HP</span><span class="val-text">${c.hp || 100} / ${stats.maxHp}</span></div>
+            <div class="row" style="margin-bottom:15px;"><span>MP</span><span class="val-text">${c.mp || 50} / ${stats.maxMp}</span></div>
+            <hr style="border:0; border-top:1px dashed #8b5a2b">
+        `;
+        const eleNames = { earth: "Earth", water: "Water", fire: "Fire", wind: "Wind" };
+        const eleCols = { earth: "bg-earth", water: "bg-water", fire: "bg-fire", wind: "bg-wind" };
+        statusHTML += Object.keys(eleNames).map(k => {
+            const v = c.ele[k] || 0;
+            return `<div class="row" style="font-size:14px;"><span>${eleNames[k]}</span>
+                <div class="energy-bar">${Array(10).fill(0).map((_, i) => `<div class="unit ${i < v ? eleCols[k] : ''}"></div>`).join('')}</div>
+                <span class="val-text">${v}</span></div>`;
+        }).join('');
+        document.getElementById('status-display').innerHTML = statusHTML;
+    }
+
+    function enterGame() {
+        if (current_character_data) {
+            localStorage.setItem('game_user_data', JSON.stringify(current_character_data));
+            const battleCache = { bp: current_character_data.bp, skin: current_character_data.skin_id || 0 };
+            sessionStorage.setItem('player_battle_data', JSON.stringify(battleCache));
+            window.location.href = `game_play.html?_t=${Date.now()}`;
+        }
+    }
+</script>
+</body>
+</html>

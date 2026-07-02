@@ -6,9 +6,119 @@
 import { PetRenderer } from '../pet/pet_renderer.js';
 import { AttackEffects } from './attack_effects.js';
 import { CounterGatherFX } from './counter_effects.js';
+import { SpeechBubbleFX } from './speech_bubble.js';
 import { SkillParticleEngine } from './skill_particle_effects.js';
 import { V2SkillParticleEngine } from './skill_v2_effects.js';
 import { HERO_SCALE } from '../modules/config.js';
+
+const COUNTER_STRIKE_TAU = Math.PI * 2;
+
+/** 反擊命中 — 紅色斬擊 + 衝擊閃光（打中敵人後才扣血） */
+class CounterStrikeHitFX {
+    constructor(screenX, screenY, fxScale = 1, options = {}) {
+        this.x = screenX;
+        this.y = screenY - 22 * fxScale;
+        this.fx = fxScale * (1 + ((options.level ?? 1) - 1) * 0.08);
+        this.isCrit = !!options.isCrit;
+        this.elapsed = 0;
+        this.duration = this.isCrit ? 560 : 460;
+        this.flash = 1;
+        const slashCount = this.isCrit ? 5 : 4;
+        this.slashes = [];
+        for (let i = 0; i < slashCount; i++) {
+            const base = -Math.PI * 0.75 + (i / (slashCount - 1 || 1)) * Math.PI * 0.9;
+            this.slashes.push({
+                angle: base + (Math.random() - 0.5) * 0.25,
+                len: (48 + i * 6) * this.fx,
+                width: (3.2 + (this.isCrit ? 1.2 : 0)) * this.fx,
+                delay: i * 42,
+                life: 0,
+                maxLife: 240 + i * 18,
+            });
+        }
+        this.sparks = [];
+        for (let i = 0; i < 10 + (this.isCrit ? 6 : 0); i++) {
+            const a = Math.random() * COUNTER_STRIKE_TAU;
+            const spd = (2.5 + Math.random() * 4) * this.fx;
+            this.sparks.push({
+                x: this.x,
+                y: this.y,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd - 1.2,
+                life: 0,
+                maxLife: 180 + Math.random() * 120,
+                size: (2 + Math.random() * 2.5) * this.fx,
+            });
+        }
+    }
+
+    tick(dtMs) {
+        this.elapsed += dtMs;
+        this.flash = Math.max(0, 1 - this.elapsed / 120);
+        this.slashes.forEach(s => {
+            if (this.elapsed >= s.delay) s.life += dtMs;
+        });
+        this.sparks.forEach(p => {
+            if (this.elapsed >= 60) {
+                p.life += dtMs;
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.08;
+            }
+        });
+    }
+
+    get done() {
+        return this.elapsed >= this.duration;
+    }
+
+    draw(ctx) {
+        if (this.flash > 0) {
+            const r = 38 * this.fx * (1 + (1 - this.flash) * 0.45);
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const g = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, r);
+            g.addColorStop(0, `rgba(255,255,255,${this.flash * 0.85})`);
+            g.addColorStop(0.35, `rgba(255,120,80,${this.flash * 0.55})`);
+            g.addColorStop(1, 'rgba(255,40,20,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, r, 0, COUNTER_STRIKE_TAU);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (const s of this.slashes) {
+            if (s.life <= 0 || s.life > s.maxLife) continue;
+            const t = s.life / s.maxLife;
+            const alpha = t < 0.15 ? t / 0.15 : Math.max(0, 1 - (t - 0.15) / 0.85);
+            const len = s.len * (0.55 + Math.min(1, t * 2.2) * 0.45);
+            const ex = this.x + Math.cos(s.angle) * len;
+            const ey = this.y + Math.sin(s.angle) * len * 0.55;
+            ctx.strokeStyle = `rgba(255,${Math.floor(180 - t * 80)},${Math.floor(60 - t * 40)},${alpha * 0.95})`;
+            ctx.lineWidth = s.width * (1 - t * 0.35);
+            ctx.shadowColor = 'rgba(255,80,40,0.9)';
+            ctx.shadowBlur = 8 * this.fx;
+            ctx.beginPath();
+            ctx.moveTo(this.x, this.y);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+        }
+        ctx.shadowBlur = 0;
+        for (const p of this.sparks) {
+            if (p.life <= 0 || p.life > p.maxLife) continue;
+            const a = 1 - p.life / p.maxLife;
+            ctx.fillStyle = `rgba(255,${120 + Math.floor(a * 80)},60,${a * 0.9})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * a, 0, COUNTER_STRIKE_TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+}
 
 const CHARACTER_MOVE_URLS = [
     'character/player_model01.webp', 'character/player_model02.webp',
@@ -558,6 +668,9 @@ export class BattleRenderer3D {
         this.effectCtx = this.effectCanvas.getContext('2d');
         this.attackEffects = new AttackEffects(this.effectCtx, this.effectCanvas);
         this.counterGathers = [];
+        this.counterStrikeHits = [];
+        this.speechBubbles = [];
+        this._counterTintAlpha = 0;
 
         // 🌟 萬能拍檔終極修正：確保 2D 特效層 100% 完美覆蓋喺 3D 畫布正上方
 this.overlayCanvas = document.createElement('canvas');
@@ -729,6 +842,19 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         };
     }
 
+    /** 頭頂高度（y+1.14）→ 螢幕；對話泡泡錨點 */
+    project3DHeadTopToScreen(position3D) {
+        if (!position3D) return { x: 0, y: 0 };
+        const vector = new THREE.Vector3(position3D.x, (position3D.y ?? 0) + 1.14, position3D.z);
+        vector.project(this.camera);
+        const w = this.effectCanvas.width;
+        const h = this.effectCanvas.height;
+        return {
+            x: (vector.x * 0.5 + 0.5) * w,
+            y: (-(vector.y * 0.5) + 0.5) * h,
+        };
+    }
+
     getBattleFxScale() {
         const h = this.overlayCanvas?.height || this.canvas?.height || 600;
         return Math.max(0.5, Math.min(0.64, (h / 700) * 0.56));
@@ -778,11 +904,72 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         }
     }
 
-    playCounterGatherEffect(position3D) {
+    syncOverlayLayout() {
+        if (!this.overlayCanvas || !this.canvas) return;
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        if (this.effectCanvas.width !== w || this.effectCanvas.height !== h) {
+            this.effectCanvas.width = w;
+            this.effectCanvas.height = h;
+            this.overlayCanvas.width = w;
+            this.overlayCanvas.height = h;
+            if (this.attackEffects) {
+                this.attackEffects.canvas = this.effectCanvas;
+                this.attackEffects.ctx = this.effectCtx;
+            }
+        }
+        this.overlayCanvas.style.left = `${this.canvas.offsetLeft}px`;
+        this.overlayCanvas.style.top = `${this.canvas.offsetTop}px`;
+        this.overlayCanvas.style.width = `${this.canvas.offsetWidth}px`;
+        this.overlayCanvas.style.height = `${this.canvas.offsetHeight}px`;
+    }
+
+    _speechBubbleAnchorFrom3D(position3D) {
+        const headTop = this.project3DHeadTopToScreen(position3D);
+        return { x: headTop.x, y: headTop.y - 22 };
+    }
+
+    showUnitSpeechBubble(position3D, text, durationMs = 800) {
+        this.syncOverlayLayout();
+        const anchor = this._speechBubbleAnchorFrom3D(position3D);
+        const bubble = new SpeechBubbleFX(anchor.x, anchor.y, text, durationMs);
+        this.speechBubbles.push(bubble);
+        return new Promise(resolve => setTimeout(resolve, durationMs));
+    }
+
+    /** 跟隨單位頭頂（戰鬥聊天用） */
+    showUnitTrackedSpeechBubble(unit, text, durationMs = 4000) {
+        if (!unit) return Promise.resolve();
+        this.syncOverlayLayout();
+        const resolvePos = () => {
+            const pos = unit.pos3D || this.getSlot3D(unit.slotNumber);
+            return pos ? this._speechBubbleAnchorFrom3D(pos) : null;
+        };
+        const init = resolvePos() || { x: 0, y: 0 };
+        const bubble = new SpeechBubbleFX(init.x, init.y, text, durationMs, { resolvePos });
+        this.speechBubbles.push(bubble);
+        return new Promise(resolve => setTimeout(resolve, durationMs));
+    }
+
+    playCounterGatherEffect(position3D, options = {}) {
         const ground = this.project3DGroundToScreen(position3D);
         const fx = this.getBattleFxScale();
-        this.counterGathers.push(new CounterGatherFX(ground.x, ground.y, fx));
-        return new Promise(resolve => setTimeout(resolve, 250));
+        const gather = new CounterGatherFX(ground.x, ground.y, fx, options);
+        this.counterGathers.push(gather);
+        const waitMs = Math.ceil(gather.duration * (options.durationMult ?? 1));
+        return new Promise(resolve => setTimeout(resolve, waitMs));
+    }
+
+    playCounterStrikeHit(position3D, options = {}) {
+        const center = this.project3DCenterToScreen(position3D);
+        const fx = this.getBattleFxScale();
+        const hit = new CounterStrikeHitFX(center.x, center.y, fx, options);
+        this.counterStrikeHits.push(hit);
+        return new Promise(resolve => setTimeout(resolve, hit.duration));
+    }
+
+    trigger3DCounterTint() {
+        this._counterTintAlpha = 0.22;
     }
 
     triggerLootDrop(from3D, to3D, itemId) {
@@ -1181,7 +1368,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         });
     }
 
-    _playTargetMenuTransition(units, sequence, logLabel, onTransitionComplete) {
+    _playTargetMenuTransition(units, sequence, logLabel, onTransitionComplete, options = {}) {
         if (this.hasUserManipulatedCamera) {
             console.log(`🎬 [3D渲染器] 玩家在此回合手動控制過鏡頭，原位鎖定不觸發${logLabel}運鏡！`);
             if (onTransitionComplete) onTransitionComplete();
@@ -1199,25 +1386,36 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         console.log(`🎬 [3D渲染器] ${logLabel}：觸發 0.6 秒前置過渡！`);
 
         this.playCameraSequence(transitionShots, () => {
+            if (options.quickConfirm) {
+                if (onTransitionComplete) onTransitionComplete();
+                return;
+            }
             this.playCameraSequence(sequence, onTransitionComplete);
         });
     }
 
-    playAttackMenuTransition(units, onTransitionComplete) {
+    haltMenuCameraTransition() {
+        this.cameraTimeline.isPlaying = false;
+        this.cameraTimeline.onComplete = null;
+    }
+
+    playAttackMenuTransition(units, onTransitionComplete, options = {}) {
         this._playTargetMenuTransition(
             units,
             ATTACK_TARGET_CAMERA_SEQUENCE,
             '點擊攻擊鍵',
             onTransitionComplete,
+            options,
         );
     }
 
-    playAllyMenuTransition(units, onTransitionComplete) {
+    playAllyMenuTransition(units, onTransitionComplete, options = {}) {
         this._playTargetMenuTransition(
             units,
             mirrorCameraSequence(ATTACK_TARGET_CAMERA_SEQUENCE),
             '選我方分鏡',
             onTransitionComplete,
+            options,
         );
     }
 
@@ -1590,6 +1788,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
 
         // 🌟 萬能畫布更新：清空動態記憶體畫布，跑你原生的 update & draw 邏輯[cite: 7]
         if (this.attackEffects && this.overlayCtx) {
+            this.syncOverlayLayout();
             const fxDt = (delta > 0 && delta <= 0.1) ? delta : (1 / 60);
             this.effectCtx.clearRect(0, 0, this.effectCanvas.width, this.effectCanvas.height);
             this.attackEffects.update();
@@ -1602,8 +1801,31 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
                 });
                 this.counterGathers = this.counterGathers.filter(g => !g.done);
             }
+            if (this.counterStrikeHits.length) {
+                const dtMs = fxDt * 1000;
+                this.counterStrikeHits.forEach(h => {
+                    h.tick(dtMs);
+                    h.draw(this.effectCtx);
+                });
+                this.counterStrikeHits = this.counterStrikeHits.filter(h => !h.done);
+            }
+            if (this.speechBubbles.length) {
+                const dtMs = fxDt * 1000;
+                this.speechBubbles.forEach(b => {
+                    b.tick(dtMs);
+                    b.draw(this.effectCtx);
+                });
+                this.speechBubbles = this.speechBubbles.filter(b => !b.done);
+            }
             if (this.skillFxV2?.active) {
                 this.skillFxV2.tickBattle(fxDt);
+            }
+            if (this._counterTintAlpha > 0.002) {
+                this.effectCtx.save();
+                this.effectCtx.fillStyle = `rgba(255,50,30,${this._counterTintAlpha})`;
+                this.effectCtx.fillRect(0, 0, this.effectCanvas.width, this.effectCanvas.height);
+                this.effectCtx.restore();
+                this._counterTintAlpha *= 0.82;
             }
             this.overlayCtx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
             this.overlayCtx.drawImage(this.effectCanvas, 0, 0);

@@ -3,29 +3,40 @@
 import { animateMode7Zoom, getMode7ZoomFactor } from '../modules/rendering.js';
 import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
+import { computeAdvRank } from '../modules/adventure_rank.js';
 import { drawShopScene, fillShopFallback } from './shop_bg.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
 import {
-    resetAdventureQuestState,
-    tryOpenAdventureQuest,
-    drawAdventureQuestView,
-    updateAdventureQuestHover,
-    handleAdventureQuestPointerDown,
-    adventureQuestWheel,
-    adventureQuestPointerDownScroll,
-    adventureQuestPointerMoveScroll,
-    adventureQuestPointerUpScroll,
-    isAdventureQuestBlockingScroll,
-    isAdventureQuestRegisterPending,
-    isAdventureQuestTouchScrollActive,
-    closeAdventureQuestZoom,
-    isAdventureQuestZoomOpen,
-} from './adventure_quest.js';
+    drawShopMainMenuRow,
+    getShopFooterHint,
+} from './shop_ui_shared.js';
+import { createShopDetailController } from './shop_detail_helpers.js';
+
+export const ADVENTURE_SHOP_REVISION = 3;
+
+function questMod() {
+    const mod = window.__PIKA_SHOP_REGISTRY?.['adventure_quest.js'];
+    if (!mod) throw new Error('[adventure_shop] adventure_quest not preloaded');
+    return mod;
+}
+
+export function drawAdventureQuestView(...args) {
+    return questMod().drawAdventureQuestView(...args);
+}
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
 const H = 320;
 const ENTRY_ZOOM = 0.32;
+
+function getQuestViewTitle() {
+    const p = window.player;
+    if (!p) return 'F級討伐委託';
+    const isAdv = p.is_adventurer === 1 || p.is_adventurer === true;
+    if (!isAdv) return 'F級討伐委託';
+    const { label } = computeAdvRank(p.reputation || 0, true);
+    return label ? `${label}級討伐委託` : 'F級討伐委託';
+}
 
 const VIEW = { MAIN: 'main', LEARN: 'learn', FORGET: 'forget', QUEST: 'quest' };
 
@@ -93,6 +104,7 @@ let learnCatalog = [];
 let forgetCatalog = [];
 let pendingLearn = null;
 let pendingForget = null;
+let detailCtrl = null;
 
 let particles = [];
 let ambientTimer = 0;
@@ -256,7 +268,7 @@ function drawSkillScrollbar(listY, listH, contentH, maxScroll) {
 
 function drawHeader() {
     if (currentView === VIEW.QUEST) {
-        drawShadowText('⚔️ F級討伐委託', 14, 24, FONT.title, '#f5e6c4');
+        drawShadowText(`⚔️ ${getQuestViewTitle()}`, 14, 24, FONT.title, '#f5e6c4');
     } else if (currentView !== VIEW.MAIN) {
         drawShadowText('🏠 冒險者旅館', 14, 24, FONT.title, '#f5e6c4');
     }
@@ -273,7 +285,7 @@ function drawHeader() {
 
 function drawBackButton() {
     if (currentView === VIEW.MAIN) return;
-    if (currentView === VIEW.QUEST && isAdventureQuestRegisterPending()) return;
+    if (currentView === VIEW.QUEST && questMod().isAdventureQuestRegisterPending()) return;
     const hov = hoverBtn === 'back';
     if (hov) drawParchmentRect(BACK_BTN.x - 2, BACK_BTN.y - 2, BACK_BTN.w + 4, BACK_BTN.h + 4, 6, 0.7);
     else drawParchmentRect(BACK_BTN.x, BACK_BTN.y, BACK_BTN.w, BACK_BTN.h, 6, 0.55);
@@ -283,7 +295,30 @@ function drawBackButton() {
 }
 
 function drawFooterHint() {
-    drawShadowText('↓ 向下移動離開', W / 2, H - 10, FONT.hint, '#f5e6c4', 'center');
+    const hint = getShopFooterHint({
+        pendingDetail: detailCtrl?.isOpen,
+        detailScrollMax: detailCtrl?.getScrollMax() ?? 0,
+        currentView,
+        hasList: currentView === VIEW.LEARN || currentView === VIEW.FORGET,
+    });
+    drawShadowText(hint, W / 2, H - 10, FONT.hint, '#f5e6c4', 'center');
+}
+
+function makeDetailCtrl() {
+    return createShopDetailController({
+        get ctx() { return ctx; },
+        W,
+        H,
+        get learnCatalog() { return learnCatalog; },
+        get forgetCatalog() { return forgetCatalog; },
+        getItemInfo: (id) => window.getItemInfo?.(id),
+        drawParchmentRect,
+        FONT,
+        showToast,
+        playDeclineSound,
+        openLearnConfirm,
+        openForgetConfirm,
+    });
 }
 
 function drawMainView() {
@@ -303,23 +338,13 @@ function drawMainView() {
         const itemY = startY + index * MAIN_ROW_H;
         const rowX = p.x + 10;
         const rowW = p.w - 20;
-        const disabled = !!opt.disabled;
-        const isHover = hoverIndex === index && !disabled;
-
-        if (isHover) {
-            ctx.fillStyle = PARCH.hover;
-            ctx.fillRect(rowX, itemY - 4, rowW, MAIN_ROW_H - 4);
-        }
-
-        ctx.fillStyle = disabled ? PARCH.disabled : PARCH.ink;
-        ctx.font = FONT.menu;
-        const label = opt.disabled ? `${opt.icon} ${opt.label}（未開放）` : `${opt.icon} ${opt.label}`;
-        ctx.fillText(label, rowX + 4, itemY + 14);
-        if (!disabled) {
-            ctx.fillStyle = PARCH.gold;
-            ctx.font = '13px Arial';
-            ctx.fillText('▶', rowX + rowW - 14, itemY + 14);
-        }
+        drawShopMainMenuRow(ctx, {
+            x: rowX,
+            y: itemY - 4,
+            w: rowW,
+            h: MAIN_ROW_H - 4,
+            hover: hoverIndex === index,
+        }, opt, FONT, !!opt.disabled);
     });
 }
 
@@ -360,9 +385,9 @@ function drawSkillView() {
         const row = skillRowRect(index);
         if (row.y + row.h < listY || row.y > listY + listH) return;
         const isHover = hoverSkillIndex === index;
-        const canSelect = isForget || !entry.learned;
+        const canHover = isForget || !entry.learned;
 
-        if (isHover && canSelect) {
+        if (isHover && canHover) {
             ctx.fillStyle = PARCH.hover;
             ctx.fillRect(row.x, row.y, row.w, row.h);
         }
@@ -378,10 +403,11 @@ function drawSkillView() {
         ctx.font = FONT.skillMeta;
         if (isForget) {
             const lvText = entry.level != null ? `Lv.${entry.level}` : '';
-            ctx.fillText(`MP ${entry.baseMp}  ·  ${lvText}`, row.x + 6, row.y + 32);
+            ctx.fillText(`MP ${entry.baseMp}  ·  ${lvText}  ›`, row.x + 6, row.y + 32);
         } else {
             const status = entry.learned ? '已學' : `${entry.price}G`;
-            ctx.fillText(`MP ${entry.baseMp}  ·  ${status}`, row.x + 6, row.y + 32);
+            const metaLine = entry.detailLabel || `MP ${entry.mpLabel ?? entry.baseMp}`;
+            ctx.fillText(`${metaLine}  ·  ${status}  ›`, row.x + 6, row.y + 32);
         }
     });
     ctx.restore();
@@ -456,6 +482,22 @@ function drawLearnConfirmDialog() {
 
 function findForgetEntry(skillKey) {
     return forgetCatalog.find((e) => e.skillKey === skillKey) || null;
+}
+
+function closeShopDetail() {
+    detailCtrl?.close();
+}
+
+function openSkillDetail(catalogIndex) {
+    if (currentView === VIEW.FORGET) {
+        detailCtrl?.openForget(catalogIndex);
+    } else {
+        detailCtrl?.openLearn(catalogIndex);
+    }
+}
+
+function drawPendingDetail() {
+    detailCtrl?.draw(hoverBtn);
 }
 
 function drawForgetConfirmDialog() {
@@ -558,11 +600,12 @@ function renderFrame() {
     drawHeader();
     if (currentView === VIEW.MAIN) drawMainView();
     else if (currentView === VIEW.LEARN || currentView === VIEW.FORGET) drawSkillView();
-    else if (currentView === VIEW.QUEST) drawAdventureQuestView(ctx, shopBridge, W, H);
+    else if (currentView === VIEW.QUEST) questMod().drawAdventureQuestView(ctx, shopBridge, W, H);
     drawBackButton();
     drawFooterHint();
     if (pendingLearn) drawLearnConfirmDialog();
     if (pendingForget) drawForgetConfirmDialog();
+    if (detailCtrl?.isOpen) drawPendingDetail();
     drawToast();
 
     if (toastTimer > 0) toastTimer--;
@@ -729,6 +772,14 @@ function updateHover(px, py) {
     hoverSkillIndex = -1;
     hoverBtn = null;
 
+    if (detailCtrl?.isOpen) {
+        const hoverRef = { current: hoverBtn };
+        if (detailCtrl.updateHover(px, py, hoverRef)) {
+            hoverBtn = hoverRef.current;
+            return;
+        }
+    }
+
     if (pendingLearn) {
         const btns = getConfirmDialogButtons();
         if (inRect(px, py, btns.confirm)) hoverBtn = 'lconfirm';
@@ -749,7 +800,7 @@ function updateHover(px, py) {
     }
 
     if (currentView === VIEW.QUEST) {
-        updateAdventureQuestHover(px, py, shopBridge, W, H);
+        questMod().updateAdventureQuestHover(px, py, shopBridge, W, H);
         return;
     }
 
@@ -770,12 +821,13 @@ function handleMainClick(index) {
         return;
     }
     if (opt.action === 'quest') {
-        tryOpenAdventureQuest(shopBridge).then((ok) => {
+        questMod().tryOpenAdventureQuest(shopBridge).then((ok) => {
             if (ok) {
                 currentView = VIEW.QUEST;
                 hoverIndex = -1;
                 pendingLearn = null;
                 pendingForget = null;
+                closeShopDetail();
             }
         });
     } else if (opt.action === 'learn') {
@@ -784,6 +836,7 @@ function handleMainClick(index) {
         skillScrollOffset = 0;
         pendingLearn = null;
         pendingForget = null;
+        closeShopDetail();
         loadShopGold();
         loadLearnCatalog();
     } else if (opt.action === 'forget') {
@@ -792,6 +845,7 @@ function handleMainClick(index) {
         skillScrollOffset = 0;
         pendingLearn = null;
         pendingForget = null;
+        closeShopDetail();
         loadForgetCatalog();
     }
 }
@@ -812,11 +866,11 @@ function openForgetConfirm(index) {
 
 function canSkillScroll() {
     return (currentView === VIEW.LEARN || currentView === VIEW.FORGET)
-        && !pendingLearn && !pendingForget;
+        && !pendingLearn && !pendingForget && !detailCtrl?.isOpen;
 }
 
 function canQuestScroll() {
-    return currentView === VIEW.QUEST && isAdventureQuestBlockingScroll();
+    return currentView === VIEW.QUEST && questMod().isAdventureQuestBlockingScroll();
 }
 
 function canvasPoint(clientX, clientY) {
@@ -839,6 +893,10 @@ function onPointerDown(clientX, clientY) {
     if (!visible) return;
     if (audioCtx.state === 'suspended') audioCtx.resume();
     const { px, py } = canvasPoint(clientX, clientY);
+
+    if (detailCtrl?.isOpen) {
+        if (detailCtrl.handleClick(px, py)) return;
+    }
 
     if (pendingLearn) {
         const btns = getConfirmDialogButtons();
@@ -893,31 +951,33 @@ function onPointerDown(clientX, clientY) {
     }
 
     if (currentView !== VIEW.MAIN && inRect(px, py, BACK_BTN)) {
-        if (currentView === VIEW.QUEST && isAdventureQuestZoomOpen()) {
-            closeAdventureQuestZoom();
+        if (currentView === VIEW.QUEST && questMod().isAdventureQuestZoomOpen()) {
+            questMod().closeAdventureQuestZoom();
             hoverBtn = null;
             return;
         }
         if (currentView === VIEW.QUEST) {
-            closeAdventureQuestZoom();
+            questMod().closeAdventureQuestZoom();
             currentView = VIEW.MAIN;
             pendingLearn = null;
             pendingForget = null;
+            closeShopDetail();
             hoverBtn = null;
             return;
         }
-        if (isAdventureQuestRegisterPending()) {
-            resetAdventureQuestState();
+        if (questMod().isAdventureQuestRegisterPending()) {
+            questMod().resetAdventureQuestState();
         }
         currentView = VIEW.MAIN;
         pendingLearn = null;
         pendingForget = null;
+        closeShopDetail();
         hoverBtn = null;
         return;
     }
 
     if (currentView === VIEW.QUEST) {
-        if (handleAdventureQuestPointerDown(px, py, shopBridge, W, H)) return;
+        if (questMod().handleAdventureQuestPointerDown(px, py, shopBridge, W, H)) return;
         return;
     }
 
@@ -927,15 +987,9 @@ function onPointerDown(clientX, clientY) {
         return;
     }
 
-    if (currentView === VIEW.LEARN) {
+    if (currentView === VIEW.LEARN || currentView === VIEW.FORGET) {
         const idx = hitTestSkill(px, py);
-        if (idx >= 0) openLearnConfirm(idx);
-        return;
-    }
-
-    if (currentView === VIEW.FORGET) {
-        const idx = hitTestSkill(px, py);
-        if (idx >= 0) openForgetConfirm(idx);
+        if (idx >= 0) openSkillDetail(idx);
         return;
     }
 }
@@ -957,7 +1011,8 @@ function hideOverlay() {
     hoverIndex = -1;
     pendingLearn = null;
     pendingForget = null;
-    resetAdventureQuestState();
+    closeShopDetail();
+    questMod().resetAdventureQuestState();
     skillScrollOffset = 0;
     particles = [];
 }
@@ -966,6 +1021,7 @@ export function initAdventureShop() {
     canvas = document.getElementById('adventureShopCanvas');
     if (!canvas) return;
     ctx = canvas.getContext('2d');
+    detailCtrl = makeDetailCtrl();
     bgImage = new Image();
     bgImage.src = 'shop/adventure_shop.webp';
     bgImage.onload = () => { bgLoaded = true; };
@@ -976,18 +1032,25 @@ export function initAdventureShop() {
         const viewBeforeDown = currentView;
         const hadPendingLearn = !!pendingLearn;
         const hadPendingForget = !!pendingForget;
+        if (detailCtrl?.isOpen) {
+            detailCtrl.startTouchScroll(e.pointerId, e.clientY);
+            onPointerMove(e.clientX, e.clientY);
+            onPointerDown(e.clientX, e.clientY);
+            return;
+        }
         if (canSkillScroll()) {
             skillTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: skillScrollOffset, moved: false, consumeTap: false };
             onPointerMove(e.clientX, e.clientY);
             return;
         }
         if (canQuestScroll()) {
-            adventureQuestPointerDownScroll(e.clientX);
+            const { py } = canvasPoint(e.clientX, e.clientY);
+            questMod().adventureQuestPointerDownScroll(e.clientX, py, W);
             questTouchPointerId = e.pointerId;
             onPointerMove(e.clientX, e.clientY);
             return;
         }
-        if (currentView === VIEW.QUEST && isAdventureQuestZoomOpen()) {
+        if (currentView === VIEW.QUEST && questMod().isAdventureQuestZoomOpen()) {
             onPointerMove(e.clientX, e.clientY);
             questZoomTapPending = { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY };
             return;
@@ -1008,8 +1071,14 @@ export function initAdventureShop() {
         }
     });
     canvas.addEventListener('pointermove', (e) => {
-        if (isAdventureQuestTouchScrollActive() && e.pointerId === questTouchPointerId) {
-            adventureQuestPointerMoveScroll(e.clientX, W);
+        if (detailCtrl?.touchScrollActive && e.pointerId === detailCtrl.detailTouchPointerId) {
+            detailCtrl.moveTouchScroll(e.pointerId, e.clientY);
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
+        if (questMod().isAdventureQuestTouchScrollActive() && e.pointerId === questTouchPointerId) {
+            const { py } = canvasPoint(e.clientX, e.clientY);
+            questMod().adventureQuestPointerMoveScroll(e.clientX, py, W);
             onPointerMove(e.clientX, e.clientY);
             return;
         }
@@ -1024,6 +1093,9 @@ export function initAdventureShop() {
         onPointerMove(e.clientX, e.clientY);
     });
     canvas.addEventListener('pointerup', (e) => {
+        if (detailCtrl?.touchScrollActive) {
+            detailCtrl.endTouchScroll(e.pointerId);
+        }
         if (questZoomTapPending && e.pointerId === questZoomTapPending.pointerId) {
             const pending = questZoomTapPending;
             questZoomTapPending = null;
@@ -1032,8 +1104,8 @@ export function initAdventureShop() {
             try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
             return;
         }
-        if (isAdventureQuestTouchScrollActive() && e.pointerId === questTouchPointerId) {
-            const moved = adventureQuestPointerUpScroll();
+        if (questMod().isAdventureQuestTouchScrollActive() && e.pointerId === questTouchPointerId) {
+            const moved = questMod().adventureQuestPointerUpScroll();
             questTouchPointerId = null;
             if (!moved && currentView === VIEW.QUEST) {
                 onPointerMove(e.clientX, e.clientY);
@@ -1057,19 +1129,25 @@ export function initAdventureShop() {
     canvas.addEventListener('pointercancel', () => {
         skillTouchScroll.active = false;
         questZoomTapPending = null;
-        adventureQuestPointerUpScroll();
+        questMod().adventureQuestPointerUpScroll();
         questTouchPointerId = null;
     });
     canvas.style.touchAction = 'none';
     canvas.addEventListener('wheel', (e) => {
         if (!visible) return;
+        if (detailCtrl?.isOpen) {
+            detailCtrl.handleWheel(e.deltaY);
+            e.preventDefault();
+            return;
+        }
         if (currentView === VIEW.QUEST) {
-            adventureQuestWheel(e.deltaY, W);
+            const { py } = canvasPoint(e.clientX, e.clientY);
+            questMod().adventureQuestWheel(e.deltaY, W, py);
             e.preventDefault();
             return;
         }
         if (currentView !== VIEW.LEARN && currentView !== VIEW.FORGET) return;
-        if (pendingLearn || pendingForget) return;
+        if (pendingLearn || pendingForget || detailCtrl?.isOpen) return;
         const { maxScroll } = skillListMetrics();
         if (maxScroll <= 0) return;
         skillScrollOffset = Math.max(0, Math.min(maxScroll, skillScrollOffset + e.deltaY * 0.6));
@@ -1091,6 +1169,7 @@ export function startAdventureShopEntry(gridX, gridY) {
     currentView = VIEW.MAIN;
     pendingLearn = null;
     pendingForget = null;
+    closeShopDetail();
 
     animateMode7Zoom(savedZoom, ENTRY_ZOOM, 2000, async () => {
         await loadShopData();

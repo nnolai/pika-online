@@ -1,0 +1,137 @@
+# Untranslated strings (missing or same in byZh)
+
+Total missing: 127
+
+- [battle/main.js] （${prog.current}/${prog.span} 升 Lv${r.level + 1}）
+- [rendering.js] ) {
+                 // 👑 萬能全方位擴散渲染核心：
+                 drawCtx.save();
+                 drawCtx.fillStyle =
+- [battle/main.js] [位置同步] 開戰前同步玩家位置失敗:
+- [battle/main.js] [位置同步] 開戰前位置校準為: ${this.tierInfo.battle_pos}
+- [battle/main.js] [組隊戰鬥結算] ${parts.join(
+- [battle/main.js] [戰鬥] 強制逃跑（斷線／離隊）
+- [battle/main.js] [戰鬥結算] 角色 +${heroExp} EXP（${parts.join(
+- [battle/main.js] [戰鬥結算] 寵物 +${petExp} EXP（${petKills} 擊殺）
+- [battle/main.js] [戰鬥結算] 寵物 HP 歸零，已自動休戰
+- [battle/main.js] [戰術轉移] 目標被阻擋，攻擊強行移至前方阻擋者: ${blocker.name}
+- [battle/main.js] [endBattle] 無法取得 username，跳過 DB 結算（HP/EXP/掉落）
+- [shop/hospital.js] [hospital] 載入角色數據失敗
+- [shop/hospital.js] [hospital] 載入寵物列表失敗
+- [battle/main.js] >技能 EXP：無</div>
+- [battle/main.js] >角色升級了！</div>
+- [guard_quest] >取消</button>
+        </div>
+- [battle/main.js] >返回</span>
+- [battle/main.js] >逃跑</span>
+- [battle/main.js] >單體治療　+${healCharExp} 人物 EXP（${recoverUses} 次）</div>
+- [guard_quest] >給水</button>
+            <button id=
+- [battle/main.js] >確定</button>
+                </div>
+- [battle/main.js] >獲得物品：${text}</div>
+- [battle/main.js] >獲得物品：無</div>
+- [battle/main.js] >寵物升級了！</div>
+- [battle/main.js] ⚔️ [GameController] 技能選敵分鏡播放完畢，開放點選目標！
+- [battle/main.js] ⚔️ [GameController] 選目標分鏡播放完畢，開放點選目標！
+- [battle/main.js] ⚔️ 🎬 3D 電影級戰鬥開始！正在初始化場景...
+- [shop/adventure_shop.js, shop/magic_shop.js] ✅ 已忘記 ${data.name}
+- [shop/adventure_quest.js] ✅ 提交成功 +${data.reward}G（+${data.reward} 聲望）
+- [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] ✅ 賣出 +${data.earned}G
+- [shop/adventure_shop.js, shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] ✅ 學會 ${data.name}
+- [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] ✅ 購入 ${info?.name ||
+- [shop/adventure_quest.js] ✅ 歡迎，F級冒險家！
+- [shop/hospital.js] ✨ 回復 ${data.mpGain}MP（-${data.cost}G）
+- [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] ❌ 技能格已滿（${skillSlotMax}）
+- [shop/adventure_shop.js, shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] ❌ 金幣不足 ${entry.price}G
+- [shop/hospital.js] ❌ 金幣不足 ${preview.cost}G
+- [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] ❌ 金幣不足 ${total}G
+- [battle/main.js] 🎉 升級成功！當前等級: ${resData.newLevel}
+- [shop/adventure_quest.js] 🎉 恭喜晉升 ${data.rankLabel}！+${data.reward}G
+- [battle/main.js] 🎬 [GameController] 鏡頭已重置並回歸開場隨機環繞。
+- [battle/main.js] 💚 選擇治療目標：${skill.name}
+- [battle/main.js] 📍 [GameController] 選我方位置分鏡播放完畢，開放點選空位！
+- [battle/main.js] 🛡️ 前排保護：[${clickedTarget.name}] 正受到前方隊友掩護！
+- [shop/well_shop.js] ${entry.price}G / 樽  ›
+- [shop/adventure_shop.js] ${label}級討伐委託
+- [shop/adventure_quest.js] ${letter}級
+- [shop/adventure_quest.js] ${match[1]}級討伐委託
+- [shop/shop_ui_shared.js] ${opt.icon} ${opt.label}（未開放）
+- [battle/main.js] 上傳結算至資料庫時通訊失敗:
+- [battle/main.js] 切磋結束：${resultText}（不結算）
+- [battle/main.js] 切磋結束：逃跑（不結算）
+- [battle/main.js] 切磋結束（不結算 HP/MP/EXP）
+- [shop/shop_ui_shared.js] 反擊 +${range.ctr[0]}–${range.ctr[1]}%
+- [shop/shop_ui_shared.js] 水螺旋魔法 Lv1
+- [shop/shop_ui_shared.js] 火焰魔法 Lv1
+- [shop/shop_ui_shared.js] 可堆疊 · 最多 ${info.maxStack}
+- [shop/hospital.js] 用哂 ${p.gold}G 可回 +${p.mpGain}MP
+- [shop/adventure_quest.js] 任務UI v2 · ${questCount}個
+- [shop/hospital.js] 全體${c.count}隻
+- [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] 合計 ${total}G
+- [shop/adventure_quest.js] 收集 ${q.itemName} x${q.qty}
+- [battle/main.js] 技能目標不完整
+- [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 技能格已滿 ${skillSlotMax}/${skillSlotMax}
+- [battle/main.js] 攻擊動畫的單位資訊不完整
+- [battle/main.js] 角色 +${mine.heroExp} EXP
+- [battle/main.js] 角色 ${summary.heroName}
+- [battle/main.js] 角色 ${summary.heroName}　+${killExp + healCharExp} EXP
+- [battle/main.js] 角色 ${summary.heroName}　+${killExp} EXP（${summary.heroKills} 擊殺）
+- [battle/main.js] 角色 ${summary.heroName}　+0 EXP
+- [shop/shop_ui_shared.js] 命中 +${range.hit[0]}–${range.hit[1]}%
+- [shop/adventure_shop.js, shop/magic_shop.js] 尚未學習任何技能
+- [shop/magic_shop.js, shop/shop_detail_helpers.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] 物品${entry.itemId}
+- [shop/shop_detail_helpers.js] 物品${item.id}
+- [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 物品${ps.itemId}
+- [shop/hospital.js] 附贈 +${p.hpGain}HP
+- [shop/shop_detail_helpers.js] 持有 ×${item.count}
+- [shop/adventure_quest.js] 持有 ${owned} / 需要 ${q.qty}
+- [guard_quest] 送水失敗
+- [guard_quest] 送水任務完成！獲得 ${reward}G（${npc.id}）
+- [battle/main.js] 逃跑失敗
+- [shop/shop_ui_shared.js] 閃電魔法 Lv1
+- [battle/main.js] 執行 ${cmd.type} 指令時發生嚴重錯誤:
+- [shop/weapon_shop.js] 寄賣
+- [shop/shop_ui_shared.js] 強力斬 Lv1
+- [battle/main.js] 採集成功，得到 ${data.itemName ||
+- [shop/shop_ui_shared.js] 敏捷 +${range.agi[0]}–${range.agi[1]}
+- [guard_quest] 連線失敗，稍後再試
+- [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] 單價 ${entry.price}G
+- [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 單價 ${ps.unitPrice}G
+- [battle/main.js] 單體治療 +${healCharExp}（${recoverUses} 次）
+- [battle/main.js] 單體治療 +${mine.healCharExp} 人物 EXP（${mine.recoverUses || 0} 次）
+- [shop/adventure_quest.js] 報酬 ${q.reward}G  ·  +${q.reward} 聲望
+- [shop/hospital.js] 無
+- [shop/adventure_quest.js] 睇你個樣……似乎未係註冊冒險者？
+- [shop/shop_detail_helpers.js] 等級 ${lvText}
+- [shop/adventure_shop.js, shop/magic_shop.js] 等級與經驗將全部消失
+- [shop/adventure_shop.js, shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 費用 ${entry.price}G
+- [shop/shop_ui_shared.js] 落石魔法 Lv1
+- [shop/adventure_quest.js] 需 ${requiredRankLabel(q.requiredRank)}冒險家
+- [shop/adventure_quest.js] 需 ${requiredRankLabel(q.requiredRank)}冒險家（聲望 800+）
+- [shop/adventure_quest.js] 需${requiredRankLabel(q.requiredRank)}
+- [shop/adventure_quest.js] 需${requiredRankLabel(quest.requiredRank)}
+- [shop/hospital.js] 需要 ${p.cost}G，現有 ${p.gold}G
+- [shop/magic_shop.js, shop/shop_qty.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] 數量
+- [shop/shop_ui_shared.js] 暴擊 +${range.crit[0]}–${range.crit[1]}%
+- [shop/adventure_shop.js, shop/magic_shop.js] 確定忘記技能？
+- [shop/adventure_shop.js, shop/magic_shop.js] 確定要忘記嗎？
+- [shop/adventure_shop.js, shop/magic_shop.js] 確認忘記
+- [guard_quest] 請先登入角色
+- [battle/main.js] 戰鬥結束，結果: ${win ?
+- [battle/main.js] 擊殺 +${killExp}
+- [shop/adventure_quest.js] 聲望 ${rep}
+- [battle/main.js] 寵物 +${mine.petExp} EXP
+- [battle/main.js] 寵物 ${summary.petName}　+${summary.petExp} EXP（${summary.petKills} 擊殺）
+- [battle/main.js] 寵物 ${summary.petName}　+0 EXP
+- [battle/main.js] 寵物結算失敗:
+- [guard_quest] 願意給 ${npc.id} 一樽摩拉村井水嗎？\n（完成可獲 ${REWARD_GOLD}G，每日一次）
+- [shop/adventure_shop.js, shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 類型：${entry.category ===
+- [guard_quest] 讀取任務資料失敗
+- [shop/adventure_quest.js, shop/adventure_shop.js] F級討伐委託
+- [shop/well_shop.js] G/樽
+- [shop/adventure_quest.js] ℹ️ 今日已完成此任務
+- [shop/adventure_shop.js, shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] ℹ️ 功能未開放
+- [shop/hospital.js] ℹ️ 無需治療
+- [battle/main.js] MP 不足，自動結束採集
+- [battle/main.js] MP 不足（需要 ${mp}）

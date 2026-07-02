@@ -107,6 +107,7 @@ function attachSocketHandlers(sock) {
     });
 
     sock.on('welcome', (data) => {
+        if (data?.clientBuild) window.__PIKA_SERVER_BUILD__ = String(data.clientBuild);
         myId = data.clientId;
         window.myId = myId;
         allPlayers = data.allPlayers || {};

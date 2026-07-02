@@ -365,6 +365,8 @@ export function getV2MagicImpactMs(effectId) {
 export const V2_NAMES = {
     ml_v2_combo: '連擊',
     ml_v2_power_slash: '強力斬',
+    ml_v2_counter_stance: '反擊',
+    ml_v2_mercy_strike: '手下留情',
     ml_v2_magic_earth: '落石魔法',
     ml_v2_magic_water: '水螺旋魔法',
     ml_v2_magic_fire: '火焰魔法',
@@ -374,6 +376,8 @@ export const V2_NAMES = {
 export const V2_EFFECT_LIST = [
     { id: 'ml_v2_combo', name: '連擊', category: '⚔ 鬥技', element: null, usesLevel: true },
     { id: 'ml_v2_power_slash', name: '強力斬', category: '⚔ 鬥技', element: null, usesLevel: true },
+    { id: 'ml_v2_counter_stance', name: '反擊', category: '⚔ 鬥技', element: null, usesLevel: true },
+    { id: 'ml_v2_mercy_strike', name: '手下留情', category: '⚔ 鬥技', element: null, usesLevel: true },
     { id: 'ml_v2_magic_earth', name: '落石魔法', category: '✨ 元素魔法', element: 'earth', usesLevel: true },
     { id: 'ml_v2_magic_water', name: '水螺旋魔法', category: '✨ 元素魔法', element: 'water', usesLevel: true },
     { id: 'ml_v2_magic_fire', name: '火焰魔法', category: '✨ 元素魔法', element: 'fire', usesLevel: true },
@@ -392,7 +396,8 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
 
     play(effectId, x, y, onComplete, options = {}) {
         const factory = LUXE_FACTORIES[effectId];
-        if (!factory) return false;
+        const gatherOnlyTech = !!options.gatherOnly && this.crossgate.isTechnique(effectId);
+        if (!factory && !gatherOnlyTech) return false;
 
         this._effectId = effectId;
         this.fxScale = options.fxScale ?? 1;

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Molai Adventure - Sign Contract</title>
+    <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+    <style>
+        :root { --parchment-alpha: rgba(230,213,184,0.6); --leather-brown: #8b5a2b; --magic-blue: #2980b9; }
+        body {
+            background: #2c3e50 url('../map006.webp') no-repeat center center fixed;
+            background-size: cover;
+            display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0;
+            font-family: "Segoe UI", Tahoma, sans-serif;
+        }
+        .adventure-card {
+            background: var(--parchment-alpha); border: 5px solid var(--leather-brown);
+            padding: 40px 30px; border-radius: 15px; width: 350px; text-align: center;
+            box-shadow: 15px 15px 35px rgba(0,0,0,0.7); backdrop-filter: blur(6px);
+        }
+        h2 { color: var(--leather-brown); text-shadow: 1px 1px #fff; letter-spacing: 4px; }
+        .input-group { margin-bottom: 15px; text-align: left; width: 90%; margin: 0 auto 15px; }
+        label { display: block; color: var(--leather-brown); font-weight: bold; margin-bottom: 5px; font-size: 14px; }
+        input { width: 100%; padding: 12px; border-radius: 5px; border: 2px inset var(--leather-brown); background: rgba(255,255,255,0.3); box-sizing: border-box; outline: none; }
+        .btn-register {
+            width: 90%; background: var(--magic-blue); color: white; font-weight: bold; padding: 15px;
+            border: none; border-radius: 8px; cursor: pointer; font-size: 20px; margin-top: 15px;
+            box-shadow: 0 5px 0 #1c5980;
+        }
+        .g-recaptcha { display: flex; justify-content: center; margin: 10px 0; }
+        .lang-link { margin-top: 20px; font-size: 13px; }
+        .lang-link a { color: var(--leather-brown); font-weight: bold; text-decoration: none; }
+    </style>
+</head>
+<body>
+<div class="adventure-card">
+    <h2>Molai Adventure</h2>
+    <div class="input-group">
+        <label>New Adventurer ID</label>
+        <input type="text" id="username" placeholder="Choose a name..." required>
+    </div>
+    <div class="input-group">
+        <label>Password</label>
+        <input type="password" id="password" placeholder="Enter password..." required>
+    </div>
+    <div class="g-recaptcha" data-sitekey="6LdP3dcsAAAAAAbSCKOJXjZ9siqOHFymjHpfD8kT"></div>
+    <button class="btn-register" onclick="doRegister()">Sign Adventure Contract</button>
+    <div class="lang-link"><a href="login.html">Back to Login</a> · <a href="../register.html">中文註冊</a></div>
+</div>
+<script src="content.js"></script>
+<script src="lang.js"></script>
+<script>
+    localStorage.setItem('pika_lang', 'en');
+    async function doRegister() {
+        const user = document.getElementById('username').value.trim();
+        const pass = document.getElementById('password').value.trim();
+        const captcha = grecaptcha.getResponse();
+        if (!user || !pass) return alert('Please enter name and password.');
+        if (!captcha) return alert('Please complete the captcha.');
+        try {
+            const response = await fetch('https://molai.mycloudnas.com:3001/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: user, password: pass, captcha })
+            });
+            const result = await response.json();
+            if (result.success) {
+                alert('Welcome to the adventure!');
+                window.location.href = 'login.html';
+            } else {
+                alert('Registration failed: ' + (typeof LZH === 'function' ? LZH(result.message) : result.message));
+                grecaptcha.reset();
+            }
+        } catch (error) {
+            alert('Connection failed. Is the server running on port 3001?');
+        }
+    }
+</script>
+</body>
+</html>

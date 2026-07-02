@@ -3,12 +3,12 @@ import { sendPartyLeave, disconnectFromServer } from './network.js';
 const RELOGIN_FADE_MS = 1000;
 export const RELOGIN_FADE_IN_KEY = 'relogin_fade_in';
 
-export function returnToGameplay() {
+export async function returnToGameplay() {
     if (window.isInTrade && window.ActionSystem?.cancelTrade) {
         try { window.ActionSystem.cancelTrade(); } catch (_) { /* ignore */ }
     }
     if (window.isBattling && typeof window.forceCleanupBattleUi === 'function') {
-        window.forceCleanupBattleUi();
+        await window.forceCleanupBattleUi();
     }
     if (window.myCurrentParty) {
         sendPartyLeave();
