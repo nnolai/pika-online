@@ -84,6 +84,42 @@ const SKILL_CATALOG = {
         skillKind: 'gather_ore',
         description: 'map004 挖礦採集。每次消耗 5 MP，成功採集礦石並獲得 +5 技能EXP。',
     },
+    life_threading: {
+        skillKey: 'life_threading', name: '採線', category: 'life', subCategory: 'thread',
+        baseMp: 5, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'gather_thread',
+        description: 'map004 採線採集。每次消耗 5 MP，成功採集線材並獲得 +5 技能EXP。',
+    },
+    life_fur_hunting: {
+        skillKey: 'life_fur_hunting', name: '獵皮', category: 'life', subCategory: 'fur',
+        baseMp: 5, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'gather_fur',
+        description: 'map004 獵皮採集。每次消耗 5 MP，成功採集毛皮並獲得 +5 技能EXP。',
+    },
+    life_craft_sword: {
+        skillKey: 'life_craft_sword', name: '劍類生產', category: 'life', subCategory: 'craft',
+        baseMp: 0, learnPrice: 300, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'weapon_craft', craftClass: 'sword',
+        description: '武器店學習。拖入木／礦原料鍛造劍類武器（401–410）。LVn 需：5×n級木 + 5×n級礦 +（n≥2 時）2×(n-1)級木礦 + 20n MP。技能越高，鍛造下級武器越接近屬性上限。',
+    },
+    life_craft_axe: {
+        skillKey: 'life_craft_axe', name: '斧類生產', category: 'life', subCategory: 'craft',
+        baseMp: 0, learnPrice: 300, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'weapon_craft', craftClass: 'axe',
+        description: '武器店學習。拖入木／礦原料鍛造斧類武器（411–420）。LVn 需：5×n級木 + 5×n級礦 +（n≥2 時）2×(n-1)級木礦 + 20n MP。技能越高，鍛造下級武器越接近屬性上限。',
+    },
+    life_craft_spear: {
+        skillKey: 'life_craft_spear', name: '槍類生產', category: 'life', subCategory: 'craft',
+        baseMp: 0, learnPrice: 300, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'weapon_craft', craftClass: 'spear',
+        description: '武器店學習。拖入木／礦原料鍛造槍類武器（421–430）。LVn 需：5×n級木 + 5×n級礦 +（n≥2 時）2×(n-1)級木礦 + 20n MP。技能越高，鍛造下級武器越接近屬性上限。',
+    },
+    life_craft_bow: {
+        skillKey: 'life_craft_bow', name: '弓類生產', category: 'life', subCategory: 'craft',
+        baseMp: 0, learnPrice: 300, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'weapon_craft', craftClass: 'bow',
+        description: '武器店學習。拖入木／礦原料鍛造弓類武器（431–440）。LVn 需：5×n級木 + 5×n級礦 +（n≥2 時）2×(n-1)級木礦 + 20n MP。技能越高，鍛造下級武器越接近屬性上限。',
+    },
     ml_v2_combo: {
         skillKey: 'ml_v2_combo', name: '連擊', category: 'battle', subCategory: 'physical',
         baseMp: 10, mpPerLevel: 5, powerMult: 0.7, isMagic: false, isHeal: false, effectId: 'ml_v2_combo',
@@ -238,6 +274,12 @@ const WEAPON_SHOP_SKILL_KEYS = [
     'ml_v2_mercy_strike',
     'life_logging',
     'life_mining',
+    'life_threading',
+    'life_fur_hunting',
+    'life_craft_sword',
+    'life_craft_axe',
+    'life_craft_spear',
+    'life_craft_bow',
 ];
 
 /** 魔術店：四系元素魔法、恢復魔法、冥想 */
@@ -284,7 +326,7 @@ const ARMOR_SHOP_SKILL_KEYS = [
 ];
 
 /** 雜貨店：冥想 */
-const GROCERY_SHOP_SKILL_KEYS = ['life_meditate', 'life_logging', 'life_mining'];
+const GROCERY_SHOP_SKILL_KEYS = ['life_meditate', 'life_logging', 'life_mining', 'life_threading', 'life_fur_hunting'];
 
 /** 被動精通／精修：每場戰鬥結算 +10 EXP */
 const STAT_MASTERY_BATTLE_EXP_KEYS = [

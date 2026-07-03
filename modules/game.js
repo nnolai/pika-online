@@ -1,10 +1,11 @@
-import { connectToServer, sendPlayerState, sendBattleStatus, onPlayersUpdated, onPlayerDisconnected, onConnectionLost, onChat, onPartyEncounterStart, onPvpBattleStart, onPvpError, onPvpNotify, onBattleTimeline, myId, allPlayers, updateRemotePlayers, sendMove, getRemotePlayerInterpolation, getOnlineRosterForDisplay, setConnectionStatusUI } from './network.js';
+import { connectToServer, sendPlayerState, sendBattleStatus, onPlayersUpdated, onPlayerDisconnected, onConnectionLost, onChat, onChatVoice, onPartyEncounterStart, onPvpBattleStart, onPvpError, onPvpNotify, onBattleTimeline, myId, allPlayers, updateRemotePlayers, sendMove, getRemotePlayerInterpolation, getOnlineRosterForDisplay, setConnectionStatusUI } from './network.js';
 import * as network from './network.js';
 import { renderLoop, captureBattleBackground, isSnapshotMostlyBlank, onPlayerListUpdate, removePlayerSprite, setMap003CloudCanvasVisible } from './rendering.js';
 import { initPlayer, player, setMapTransitionCallback, updatePlayerMovement, interpolatePlayerPosition, initInput, checkEncounter, joyInput } from './player.js';
-import { initChat, addChatMessage, applyChatBubble } from './chat.js';
+import { initChat, addChatMessage, addVoiceChatMessage, applyChatBubble, applyVoiceChatBubble, resolveVoiceUrl, autoPlayVoiceRow, preloadVoiceAudioBlob } from './chat.js';
 import { initParty, updatePartyFollow } from './party.js';
 import { initGather, resolveBattleBubbleEmoji, setBattleBubbleEmoji, clearBattleBubbleEmoji } from './gather.js';
+import { initCraftMode } from './craft_mode.js';
 import { initFriends } from './friends.js';
 import { initMode7Assets, map006Img } from './mode7.js';
 import { map003Config } from '../maps/map003.js';
@@ -418,7 +419,7 @@ async function initGame() {
                 }
             } catch (error) { console.error('Failed to fetch player data:', error); }
         }
-        initInput(); initChat(); initParty(); initGather(); initFriends(); loadAllSkinAssets(); await initMode7Assets();
+        initInput(); initChat(); initParty(); initGather(); initCraftMode(); initFriends(); loadAllSkinAssets(); await initMode7Assets();
         initHospital();
         window.startHospitalEntry = startHospitalEntry;
         window.exitHospital = exitHospital;
@@ -515,6 +516,22 @@ async function initGame() {
             applyChatBubble(playerData, messageText);
             pushBattleChatBubble(playerData, messageText);
             if (playerData.id !== myId) addChatMessage(playerData, messageText);
+        });
+        onChatVoice(async (playerData, audioUrl, durationMs) => {
+            if (!playerData || !audioUrl) return;
+            if (playerData.id === myId) return;
+            const durationSec = durationMs ? durationMs / 1000 : null;
+            const resolvedUrl = resolveVoiceUrl(audioUrl);
+            applyVoiceChatBubble(playerData, durationSec);
+            if (window.isBattling && typeof window.__battleChatBubble === 'function') {
+                const label = durationSec ? `🔊 ${durationSec.toFixed(1)} Sec` : '🔊';
+                window.__battleChatBubble(playerData, label);
+            }
+            const row = addVoiceChatMessage(playerData, resolvedUrl, durationSec, false);
+            if (row?.audio) {
+                await preloadVoiceAudioBlob(row.audio, audioUrl);
+            }
+            autoPlayVoiceRow(row);
         });
         connectToServer();
         window.addEventListener('pagehide', sendBattleSettleBeacon);
@@ -640,8 +657,16 @@ function gameLoop(timestamp) {
     requestAnimationFrame(gameLoop);
 }
 
-function unlockAudio() { if (bgm?.paused) { bgm.play().catch(e => {}); window.removeEventListener('click', unlockAudio); } }
+function unlockAudio() {
+    window.__pikaAudioUnlocked = true;
+    if (bgm?.paused) {
+        bgm.play().catch(() => {});
+        window.removeEventListener('click', unlockAudio);
+        window.removeEventListener('touchstart', unlockAudio);
+    }
+}
 window.addEventListener('click', unlockAudio);
+window.addEventListener('touchstart', unlockAudio, { passive: true });
 
 window.updateMyPlayerPet = (petInfo) => { if (player) { player.active_pet = petInfo; sendPlayerState(player); } };
 

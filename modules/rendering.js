@@ -906,7 +906,7 @@ function drawBattleStatusBubble(targetCtx, dH, advTitle = '', label = '⚔️') 
     targetCtx.fillText(label, 0, by + bh / 2);
 }
 
-function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '', isBattling = false, battleBubbleEmoji = '⚔️') {
+function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '', isBattling = false, battleBubbleEmoji = '⚔️', isCraftMode = false, craftBubbleEmoji = '🔨') {
     let now = Date.now();
     
     const idleGrace = isOtherPlayer ? REMOTE_IDLE_DELAY_MS : 200;
@@ -955,6 +955,8 @@ function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, 
 
     if (isBattling) {
         drawBattleStatusBubble(targetCtx, dH, advTitle, battleBubbleEmoji || '⚔️');
+    } else if (isCraftMode) {
+        drawBattleStatusBubble(targetCtx, dH, advTitle, craftBubbleEmoji || '🔨');
     } else if (msg && mt > 0 && now - mt < 4000) {
         targetCtx.font = "bold 12px sans-serif";
         let tw = targetCtx.measureText(msg).width;
@@ -1134,6 +1136,8 @@ export function renderLoop(timestamp, renderOptions = {}) {
                 const moving = ent.isMe ? ent.p.isMoving : (ent.visualMoving ?? isRemotePlayerVisuallyMoving(ent.p, now));
                 const trainView = !ent.isMe ? getTrainVisualDrawView(ent.p) : null;
                 const advTitle = getAdvTitleLabel(ent.p) || ent.p.adv_title || ent.p.adv_title_label || '';
+                const craftMode = ent.isMe ? !!window.isCraftMode : !!ent.p.isCraftMode;
+                const craftEmoji = ent.isMe ? (window.craftBubbleEmoji || '🔨') : (ent.p.craftBubbleEmoji || '🔨');
                 drawP(
                     drawCtx,
                     trainView ? trainView.face : ent.p.face,
@@ -1150,7 +1154,9 @@ export function renderLoop(timestamp, renderOptions = {}) {
                     !ent.isMe,
                     advTitle,
                     !!ent.p.isBattling,
-                    ent.p.battleBubbleEmoji || '⚔️'
+                    ent.p.battleBubbleEmoji || '⚔️',
+                    craftMode,
+                    craftEmoji
                 );
             } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                 try {
@@ -1298,6 +1304,8 @@ export function renderLoop(timestamp, renderOptions = {}) {
                  if (ent.type === 'player') {
                     const moving = ent.isMe ? ent.p.isMoving : (ent.visualMoving ?? isRemotePlayerVisuallyMoving(ent.p, now));
                     const trainView = !ent.isMe ? getTrainVisualDrawView(ent.p) : null;
+                    const craftMode = ent.isMe ? !!window.isCraftMode : !!ent.p.isCraftMode;
+                    const craftEmoji = ent.isMe ? (window.craftBubbleEmoji || '🔨') : (ent.p.craftBubbleEmoji || '🔨');
                     drawP(
                         drawCtx,
                         trainView ? trainView.face : ent.p.face,
@@ -1314,7 +1322,9 @@ export function renderLoop(timestamp, renderOptions = {}) {
                         !ent.isMe,
                         '',
                         !!ent.p.isBattling,
-                        ent.p.battleBubbleEmoji || '⚔️'
+                        ent.p.battleBubbleEmoji || '⚔️',
+                        craftMode,
+                        craftEmoji
                     );
                  } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                      try {

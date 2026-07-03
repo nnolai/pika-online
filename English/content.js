@@ -128,6 +128,108 @@ window.PIKA_EN = {
       "descFrom": "通關地下城第10層的証明。使用後可傳送至隱藏迷宮第11層。可賣出，收購價 100G。不可與其他玩家交易。",
       "description": "Proof of clearing dungeon floor 10. Teleports to hidden maze floor 11. Sells for 100G. Not tradable."
     },
+    "10": {
+      "from": "地下城15層通行証",
+      "name": "Dungeon 15F Pass",
+      "descFrom": "通關地下城第15層的証明。使用後可傳送至隱藏迷宮第16層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 15. Teleports to hidden maze floor 16. Sells for 100G. Not tradable."
+    },
+    "11": {
+      "from": "地下城20層通行証",
+      "name": "Dungeon 20F Pass",
+      "descFrom": "通關地下城第20層的証明。使用後可傳送至隱藏迷宮第21層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 20. Teleports to hidden maze floor 21. Sells for 100G. Not tradable."
+    },
+    "12": {
+      "from": "地下城25層通行証",
+      "name": "Dungeon 25F Pass",
+      "descFrom": "通關地下城第25層的証明。使用後可傳送至隱藏迷宮第26層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 25. Teleports to hidden maze floor 26. Sells for 100G. Not tradable."
+    },
+    "13": {
+      "from": "地下城30層通行証",
+      "name": "Dungeon 30F Pass",
+      "descFrom": "通關地下城第30層的証明。使用後可傳送至隱藏迷宮第31層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 30. Teleports to hidden maze floor 31. Sells for 100G. Not tradable."
+    },
+    "14": {
+      "from": "地下城35層通行証",
+      "name": "Dungeon 35F Pass",
+      "descFrom": "通關地下城第35層的証明。使用後可傳送至隱藏迷宮第36層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 35. Teleports to hidden maze floor 36. Sells for 100G. Not tradable."
+    },
+    "15": {
+      "from": "地下城40層通行証",
+      "name": "Dungeon 40F Pass",
+      "descFrom": "通關地下城第40層的証明。使用後可傳送至隱藏迷宮第41層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 40. Teleports to hidden maze floor 41. Sells for 100G. Not tradable."
+    },
+    "16": {
+      "from": "地下城45層通行証",
+      "name": "Dungeon 45F Pass",
+      "descFrom": "通關地下城第45層的証明。使用後可傳送至隱藏迷宮第46層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 45. Teleports to hidden maze floor 46. Sells for 100G. Not tradable."
+    },
+    "17": {
+      "from": "地下城50層通行証",
+      "name": "Dungeon 50F Pass",
+      "descFrom": "通關地下城第50層的証明。使用後可傳送至隱藏迷宮第51層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 50. Teleports to hidden maze floor 51. Sells for 100G. Not tradable."
+    },
+    "18": {
+      "from": "地下城55層通行証",
+      "name": "Dungeon 55F Pass",
+      "descFrom": "通關地下城第55層的証明。使用後可傳送至隱藏迷宮第56層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 55. Teleports to hidden maze floor 56. Sells for 100G. Not tradable."
+    },
+    "19": {
+      "from": "地下城60層通行証",
+      "name": "Dungeon 60F Pass",
+      "descFrom": "通關地下城第60層的証明。使用後可傳送至隱藏迷宮第61層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 60. Teleports to hidden maze floor 61. Sells for 100G. Not tradable."
+    },
+    "20": {
+      "from": "地下城65層通行証",
+      "name": "Dungeon 65F Pass",
+      "descFrom": "通關地下城第65層的証明。使用後可傳送至隱藏迷宮第66層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 65. Teleports to hidden maze floor 66. Sells for 100G. Not tradable."
+    },
+    "21": {
+      "from": "地下城70層通行証",
+      "name": "Dungeon 70F Pass",
+      "descFrom": "通關地下城第70層的証明。使用後可傳送至隱藏迷宮第71層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 70. Teleports to hidden maze floor 71. Sells for 100G. Not tradable."
+    },
+    "22": {
+      "from": "地下城75層通行証",
+      "name": "Dungeon 75F Pass",
+      "descFrom": "通關地下城第75層的証明。使用後可傳送至隱藏迷宮第76層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 75. Teleports to hidden maze floor 76. Sells for 100G. Not tradable."
+    },
+    "23": {
+      "from": "地下城80層通行証",
+      "name": "Dungeon 80F Pass",
+      "descFrom": "通關地下城第80層的証明。使用後可傳送至隱藏迷宮第81層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 80. Teleports to hidden maze floor 81. Sells for 100G. Not tradable."
+    },
+    "24": {
+      "from": "地下城85層通行証",
+      "name": "Dungeon 85F Pass",
+      "descFrom": "通關地下城第85層的証明。使用後可傳送至隱藏迷宮第86層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 85. Teleports to hidden maze floor 86. Sells for 100G. Not tradable."
+    },
+    "25": {
+      "from": "地下城90層通行証",
+      "name": "Dungeon 90F Pass",
+      "descFrom": "通關地下城第90層的証明。使用後可傳送至隱藏迷宮第91層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 90. Teleports to hidden maze floor 91. Sells for 100G. Not tradable."
+    },
+    "26": {
+      "from": "地下城95層通行証",
+      "name": "Dungeon 95F Pass",
+      "descFrom": "通關地下城第95層的証明。使用後可傳送至隱藏迷宮第96層。可賣出，收購價 100G。不可與其他玩家交易。",
+      "description": "Proof of clearing dungeon floor 95. Teleports to hidden maze floor 96. Sells for 100G. Not tradable."
+    },
     "100": {
       "from": "國民木杖",
       "name": "National Wood Staff",
@@ -1572,6 +1674,40 @@ window.PIKA_EN = {
     "通關地下城第5層的証明。使用後可傳送至隱藏迷宮第6層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 5. Teleports to hidden maze floor 6. Sells for 100G. Not tradable.",
     "地下城10層通行証": "Dungeon 10F Pass",
     "通關地下城第10層的証明。使用後可傳送至隱藏迷宮第11層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 10. Teleports to hidden maze floor 11. Sells for 100G. Not tradable.",
+    "地下城15層通行証": "Dungeon 15F Pass",
+    "通關地下城第15層的証明。使用後可傳送至隱藏迷宮第16層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 15. Teleports to hidden maze floor 16. Sells for 100G. Not tradable.",
+    "地下城20層通行証": "Dungeon 20F Pass",
+    "通關地下城第20層的証明。使用後可傳送至隱藏迷宮第21層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 20. Teleports to hidden maze floor 21. Sells for 100G. Not tradable.",
+    "地下城25層通行証": "Dungeon 25F Pass",
+    "通關地下城第25層的証明。使用後可傳送至隱藏迷宮第26層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 25. Teleports to hidden maze floor 26. Sells for 100G. Not tradable.",
+    "地下城30層通行証": "Dungeon 30F Pass",
+    "通關地下城第30層的証明。使用後可傳送至隱藏迷宮第31層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 30. Teleports to hidden maze floor 31. Sells for 100G. Not tradable.",
+    "地下城35層通行証": "Dungeon 35F Pass",
+    "通關地下城第35層的証明。使用後可傳送至隱藏迷宮第36層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 35. Teleports to hidden maze floor 36. Sells for 100G. Not tradable.",
+    "地下城40層通行証": "Dungeon 40F Pass",
+    "通關地下城第40層的証明。使用後可傳送至隱藏迷宮第41層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 40. Teleports to hidden maze floor 41. Sells for 100G. Not tradable.",
+    "地下城45層通行証": "Dungeon 45F Pass",
+    "通關地下城第45層的証明。使用後可傳送至隱藏迷宮第46層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 45. Teleports to hidden maze floor 46. Sells for 100G. Not tradable.",
+    "地下城50層通行証": "Dungeon 50F Pass",
+    "通關地下城第50層的証明。使用後可傳送至隱藏迷宮第51層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 50. Teleports to hidden maze floor 51. Sells for 100G. Not tradable.",
+    "地下城55層通行証": "Dungeon 55F Pass",
+    "通關地下城第55層的証明。使用後可傳送至隱藏迷宮第56層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 55. Teleports to hidden maze floor 56. Sells for 100G. Not tradable.",
+    "地下城60層通行証": "Dungeon 60F Pass",
+    "通關地下城第60層的証明。使用後可傳送至隱藏迷宮第61層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 60. Teleports to hidden maze floor 61. Sells for 100G. Not tradable.",
+    "地下城65層通行証": "Dungeon 65F Pass",
+    "通關地下城第65層的証明。使用後可傳送至隱藏迷宮第66層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 65. Teleports to hidden maze floor 66. Sells for 100G. Not tradable.",
+    "地下城70層通行証": "Dungeon 70F Pass",
+    "通關地下城第70層的証明。使用後可傳送至隱藏迷宮第71層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 70. Teleports to hidden maze floor 71. Sells for 100G. Not tradable.",
+    "地下城75層通行証": "Dungeon 75F Pass",
+    "通關地下城第75層的証明。使用後可傳送至隱藏迷宮第76層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 75. Teleports to hidden maze floor 76. Sells for 100G. Not tradable.",
+    "地下城80層通行証": "Dungeon 80F Pass",
+    "通關地下城第80層的証明。使用後可傳送至隱藏迷宮第81層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 80. Teleports to hidden maze floor 81. Sells for 100G. Not tradable.",
+    "地下城85層通行証": "Dungeon 85F Pass",
+    "通關地下城第85層的証明。使用後可傳送至隱藏迷宮第86層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 85. Teleports to hidden maze floor 86. Sells for 100G. Not tradable.",
+    "地下城90層通行証": "Dungeon 90F Pass",
+    "通關地下城第90層的証明。使用後可傳送至隱藏迷宮第91層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 90. Teleports to hidden maze floor 91. Sells for 100G. Not tradable.",
+    "地下城95層通行証": "Dungeon 95F Pass",
+    "通關地下城第95層的証明。使用後可傳送至隱藏迷宮第96層。可賣出，收購價 100G。不可與其他玩家交易。": "Proof of clearing dungeon floor 95. Teleports to hidden maze floor 96. Sells for 100G. Not tradable.",
     "國民木杖": "National Wood Staff",
     "新人法師嘅起始武器。": "Starting weapon for novice mages.",
     "攻擊指令書（待戰）": "Attack Tome (Standby)",

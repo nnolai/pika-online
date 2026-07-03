@@ -1095,6 +1095,15 @@ export function buildSkillComputedStats(meta, level) {
     if (meta.skillKind === 'gather_ore') {
         return { mpCost: 5, gatherHint: 'map004 挖礦採集' };
     }
+    if (meta.skillKind === 'gather_thread') {
+        return { mpCost: 5, gatherHint: 'map004 採線採集' };
+    }
+    if (meta.skillKind === 'gather_fur') {
+        return { mpCost: 5, gatherHint: 'map004 獵皮採集' };
+    }
+    if (meta.skillKind === 'weapon_craft') {
+        return { craftHint: '木礦鍛造 · 開啟後選等級' };
+    }
     if (meta.skillKind === 'v2_combo') {
         return {
             mpCost,

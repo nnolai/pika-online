@@ -3195,6 +3195,11 @@ export class GameController {
                     }
                     const wasAlive = target.alive && getUnitHp(target) > 0;
                     applyHitDamage();
+                    const isHeal = opts.healAmount != null
+                        || (opts.targetHpAfter != null && !opts.damage);
+                    if (isHeal) {
+                        await this.animateTargetHpBar(target, getUnitHp(target), 360);
+                    }
                     if (!opts.missed && opts.damage > 0 && target.side === 'red') {
                         const hpBefore = getUnitHp(target) + opts.damage;
                         if (wasAlive && getUnitHp(target) <= 0 && hpBefore > 0) {

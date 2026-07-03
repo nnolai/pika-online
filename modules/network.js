@@ -34,6 +34,7 @@ export let allPlayers = {};
 
 // --- Callbacks ---
 let onChatMessage = null;
+let onChatVoiceCb = null;
 let onPlayerUpdate = null;
 let onDisconnect = null;
 let onPlayerLeft = null;
@@ -81,7 +82,7 @@ let socketConnecting = false;
 
 const SOCKET_EVENTS = [
     'connect', 'online_count', 'welcome', 'player_update', 'player_left',
-    'chat_message', 'party_update', 'party_error', 'party_map_sync',
+    'chat_message', 'chat_voice', 'party_update', 'party_error', 'party_map_sync',
     'party_encounter_start', 'battle_timeline', 'party_battle_end',
     'life_dark_ritual_ok',
     'pvp_battle_start', 'pvp_error', 'pvp_notify',
@@ -245,6 +246,12 @@ function attachSocketHandlers(sock) {
 
     sock.on('chat_message', (data) => {
         if (onChatMessage) onChatMessage(data.player, data.text);
+    });
+
+    sock.on('chat_voice', (data) => {
+        if (onChatVoiceCb && data?.player && data?.audioUrl) {
+            onChatVoiceCb(data.player, data.audioUrl, data.durationMs);
+        }
     });
 
     sock.on('party_update', (data) => {
@@ -649,6 +656,7 @@ export function getRemotePlayerInterpolation(p, now) {
 
 // --- Callback Registration ---
 export function onChat(callback) { onChatMessage = callback; }
+export function onChatVoice(callback) { onChatVoiceCb = callback; }
 export function onPlayersUpdated(callback) { onPlayerUpdate = callback; }
 export function onPlayerDisconnected(callback) { onPlayerLeft = callback; }
 export function onConnectionLost(callback) { onDisconnect = callback; }
@@ -694,6 +702,12 @@ function injectCurrentState(state) {
         state.battleBubbleEmoji = window.battleBubbleEmoji;
     } else {
         state.battleBubbleEmoji = null;
+    }
+    state.isCraftMode = !!window.isCraftMode;
+    if (window.isCraftMode) {
+        state.craftBubbleEmoji = window.craftBubbleEmoji || '🔨';
+    } else {
+        state.craftBubbleEmoji = null;
     }
 
     if (player?.positionHistory?.length && window.myCurrentParty?.leader === myId) {
@@ -743,6 +757,33 @@ export function sendMove(state) {
 export function sendChat(text) { 
     if (socket && socket.connected) { 
         socket.emit('chat', { text: text }); 
+    }
+}
+
+const VOICE_API_BASE = 'https://molai.mycloudnas.com:3001';
+
+export async function uploadVoiceChat(blob, charId, durationMs = 5000) {
+    if (!socket?.connected || !myId || !charId) {
+        return { success: false, message: '未連線' };
+    }
+    try {
+        const res = await fetch(`${VOICE_API_BASE}/chat/voice`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': blob.type || 'audio/webm',
+                'X-Socket-Id': myId,
+                'X-Char-Id': String(charId),
+                'X-Voice-Duration-Ms': String(Math.round(durationMs)),
+            },
+            body: blob,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            return { success: false, message: data.message || '語音上傳失敗' };
+        }
+        return data;
+    } catch (_err) {
+        return { success: false, message: '語音上傳失敗' };
     }
 }
 

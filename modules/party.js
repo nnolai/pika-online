@@ -11,9 +11,11 @@ import {
 import { MOVE_DURATION, PARTY_FOLLOW_DURATION } from './config.js';
 import { player, tryStepMove } from './player.js';
 import { addChatMessage } from './chat.js';
+import { map004Config } from '../maps/map004.js';
 import {
     getTrailSlot,
     getChainSlot,
+    resolveWalkableChainSlot,
     seedMemberTrailHistory,
     isBackwardWorldStep,
     getWorldTravelVector,
@@ -43,8 +45,12 @@ export async function applyPartyMapSync(payload) {
     if (!party || party.leader !== payload.leaderId) return;
 
     const map004Level = payload.mapId === 'map004' ? (payload.map004Level ?? 1) : 0;
+    const localFloor = payload.mapId === 'map004'
+        ? (window.currentMapConfig?.currentLevel ?? 1)
+        : null;
+    const floorMismatch = payload.mapId === 'map004' && localFloor !== map004Level;
     const syncKey = `${payload.mapId}:${map004Level}:${payload.gridX}:${payload.gridY}:${payload.trailHistory?.length || 0}`;
-    if (lastMapSyncKey === syncKey && player.currentMapId === payload.mapId) return;
+    if (!floorMismatch && lastMapSyncKey === syncKey && player.currentMapId === payload.mapId) return;
     lastMapSyncKey = syncKey;
 
     const chain = getPartyChain(party);
@@ -62,8 +68,12 @@ export async function applyPartyMapSync(payload) {
         lastMoveDy: payload.lastMoveDy,
     };
 
+    if (payload.mapId === 'map004' && (map004Config.currentLevel ?? 1) !== map004Level) {
+        map004Config.generateLayer(map004Level);
+    }
+
     const slot = payload.mapId === 'map004'
-        ? getChainSlot(leaderRef, myIdx, payload)
+        ? resolveWalkableChainSlot(map004Config, leaderRef, myIdx, payload)
         : getPartySlotGrid(payload.gridX, payload.gridY, myIdx, payload.face ?? 1, payload.view || 'front');
 
     const transition = window.executeMapTransition;

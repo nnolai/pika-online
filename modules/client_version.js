@@ -1,6 +1,7 @@
 const STORAGE_KEY = 'pika_client_build';
 const RELOAD_ATTEMPT_KEY = 'pika_version_reload_attempt';
 const RELOAD_BUST_PENDING_KEY = 'pika_reload_bust_pending';
+const BUILD_BUST_DONE_KEY = 'pika_build_bust_done';
 const VERSION_POLL_MS = 5 * 60 * 1000;
 const DEFAULT_API_BASE = 'https://molai.mycloudnas.com:3001';
 
@@ -102,11 +103,24 @@ async function resolveServerBuild({ appBase, allowRemote = false } = {}) {
     return null;
 }
 
+function clearVersionSessionKeys() {
+    sessionStorage.removeItem(RELOAD_BUST_PENDING_KEY);
+    sessionStorage.removeItem(RELOAD_ATTEMPT_KEY);
+}
+
 function hardReloadForBuild(serverBuild) {
     const url = new URL(window.location.href);
     url.searchParams.set('_cv', serverBuild);
     url.searchParams.set('_t', String(Date.now()));
     window.location.replace(url.toString());
+}
+
+function isNavigationReload() {
+    const nav = performance.getEntriesByType('navigation')[0];
+    if (nav && nav.type === 'reload') return true;
+    const legacy = performance.navigation;
+    if (legacy && legacy.type === legacy.TYPE_RELOAD) return true;
+    return false;
 }
 
 /** import map / 模組快取 key：硬重新整理時帶 _t 破 ES module 快取 */
@@ -128,22 +142,30 @@ export function updateClientBuildHud(serverBuild) {
 
 /**
  * 強制 URL 帶 _t，令 import map 用 build_timestamp 破 ES module 快取。
- * - 一般開頁（書籤無 _t）：補 _t
- * - Ctrl+Shift+R：換新 _t
+ * @param {boolean} buildChanged 本次 boot 前 localStorage build 與 server 唔同（只 bust 一次）
  */
-function ensureModuleCacheTimestamp(serverBuild) {
+function ensureModuleCacheTimestamp(serverBuild, buildChanged = false) {
+    if (buildChanged) {
+        clearVersionSessionKeys();
+        const bustDone = sessionStorage.getItem(BUILD_BUST_DONE_KEY);
+        if (bustDone !== serverBuild) {
+            sessionStorage.setItem(BUILD_BUST_DONE_KEY, serverBuild);
+            sessionStorage.setItem(RELOAD_BUST_PENDING_KEY, '1');
+            hardReloadForBuild(serverBuild);
+            return true;
+        }
+    }
+
     const pending = sessionStorage.getItem(RELOAD_BUST_PENDING_KEY);
     if (pending === '1') {
         sessionStorage.removeItem(RELOAD_BUST_PENDING_KEY);
         return false;
     }
 
-    const url = new URL(window.location.href);
-    const urlT = url.searchParams.get('_t');
-    const nav = performance.getEntriesByType('navigation')[0];
-    const isReload = nav && nav.type === 'reload';
+    const urlT = new URLSearchParams(window.location.search).get('_t');
+    const needsFreshTimestamp = !urlT || isNavigationReload();
 
-    if (!urlT || isReload) {
+    if (needsFreshTimestamp) {
         sessionStorage.setItem(RELOAD_BUST_PENDING_KEY, '1');
         hardReloadForBuild(serverBuild);
         return true;
@@ -151,8 +173,18 @@ function ensureModuleCacheTimestamp(serverBuild) {
     return false;
 }
 
+/** bfcache 還原舊 module graph 時強制重新載入 */
+export function installBfcacheHandler(serverBuild) {
+    const build = serverBuild || readInlineBuild() || window.__PIKA_BUILD__;
+    if (!build) return;
+    window.addEventListener('pageshow', (e) => {
+        if (e.persisted) hardReloadForBuild(build);
+    });
+}
+
 function triggerClientUpdate(serverBuild, message = '遊戲已更新，正在重新載入…') {
     showUpdateOverlay(message);
+    clearVersionSessionKeys();
     sessionStorage.setItem(RELOAD_ATTEMPT_KEY, serverBuild);
     hardReloadForBuild(serverBuild);
 }
@@ -182,9 +214,12 @@ export async function runBootVersionGate(appBase) {
         return null;
     }
 
-    if (ensureModuleCacheTimestamp(serverBuild)) return null;
-
+    const prevStored = localStorage.getItem(STORAGE_KEY);
+    const buildChanged = !!(prevStored && prevStored !== serverBuild);
     localStorage.setItem(STORAGE_KEY, serverBuild);
+
+    if (ensureModuleCacheTimestamp(serverBuild, buildChanged)) return null;
+
     sessionStorage.removeItem(RELOAD_ATTEMPT_KEY);
     window.__PIKA_BUILD__ = serverBuild;
     window.__PIKA_BUILD_GATE_DONE__ = true;

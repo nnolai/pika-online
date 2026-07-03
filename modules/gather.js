@@ -7,6 +7,8 @@ window.battleBubbleEmoji = null;
 export const GATHER_SKILL_EMOJI = {
     life_logging: '🪓',
     life_mining: '⛏️',
+    life_threading: '🧵',
+    life_fur_hunting: '🦌',
 };
 
 export function getGatherSkillEmoji(skillKey) {

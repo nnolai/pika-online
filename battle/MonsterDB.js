@@ -1522,6 +1522,60 @@ export const MonsterDB = {
       }
     ]
   },
+  "itemboss_321": {
+    "id": "031",
+    "name": "雜色獸皮掌熊",
+    "race": "野獸",
+    "attributes": {
+      "earth": 8,
+      "fire": 2
+    },
+    "bp": {
+      "v": 999,
+      "s": 999,
+      "t": 999,
+      "q": -999,
+      "m": 999
+    },
+    "skillSlot": 6,
+    "ai_commands": [
+      "defense"
+    ],
+    "drops": [
+      {
+        "itemId": 321,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "itemboss_331": {
+    "id": "010",
+    "name": "粗麻線天風織者",
+    "race": "人型",
+    "attributes": {
+      "water": 7,
+      "wind": 3
+    },
+    "bp": {
+      "v": 999,
+      "s": 999,
+      "t": 999,
+      "q": -999,
+      "m": 999
+    },
+    "skillSlot": 10,
+    "ai_commands": [
+      "defense"
+    ],
+    "drops": [
+      {
+        "itemId": 331,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
   "boss_001": {
     "id": "011",
     "name": "第五層地下城守衛",
@@ -1547,7 +1601,7 @@ export const MonsterDB = {
     ]
   },
   "boss_002": {
-    "id": "012",
+    "id": "003",
     "name": "第十層地下城守衛",
     "race": "人型",
     "attributes": {

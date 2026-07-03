@@ -10,3 +10,7 @@ Thumbs.db
 
 # 忽略本地運行的測試日誌
 *.log
+
+# 聊天語音錄音檔（只保留 folder 結構）
+uploads/voice/*
+!uploads/voice/.gitkeep

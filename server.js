@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_2_7_2026_16';
+const CLIENT_BUILD = 'ver_3_7_2026_19';
 
 const express = require('express');
 const https = require('https'); 
@@ -23,10 +23,12 @@ const { MonsterDB } = require('./pet/MonsterDB.js');
 const {
     WEAPON_ITEM_META,
     rollWeaponStats,
+    rollCraftWeaponStats,
     statsToDbColumns,
     sumWeaponBonuses,
     applyWeaponBonusesToUnit,
 } = require('./item/weapon_instance_stats.js');
+const craftCfg = require('./skill/weapon_craft_config.js');
 
 let BE = null;
 let SkillDB = null;
@@ -195,6 +197,7 @@ async function formatSkillRow(row, be, skillDb) {
             baseMp: meta.baseMp,
             skillKind: meta.skillKind,
             weaponClass: meta.weaponClass,
+            craftClass: meta.craftClass,
             mpPerLevel: meta.mpPerLevel,
             hpPerLevel: meta.hpPerLevel,
             basePct: meta.basePct,
@@ -364,6 +367,9 @@ function skillShopDetailLabel(meta) {
     if (meta.skillKey === 'life_meditate') return 'MP 0 · 冥想回魔';
     if (meta.skillKind === 'gather_wood') return 'MP 5 · map004 伐木採集';
     if (meta.skillKind === 'gather_ore') return 'MP 5 · map004 挖礦採集';
+    if (meta.skillKind === 'gather_thread') return 'MP 5 · map004 採線採集';
+    if (meta.skillKind === 'gather_fur') return 'MP 5 · map004 獵皮採集';
+    if (meta.skillKind === 'weapon_craft') return '木礦鍛造 · 開啟後選等級';
     if (meta.skillKind === 'dark_ritual') return 'MP 10 · 原地遇敵（map004）';
     if (meta.skillKind === 'mp_mastery') {
         return `被動 · MP上限 +${meta.mpPerLevel || 0}/LV · 每場戰鬥練功`;
@@ -420,6 +426,14 @@ async function dbLearnedSkillKeys(charId, query = dbAll) {
         console.warn('[Skills] learned query failed:', err.message);
         return new Set();
     }
+}
+
+function getClientIp(req) {
+    const forwarded = req.headers['x-forwarded-for'];
+    const raw = (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : null)
+        || req.socket?.remoteAddress
+        || '';
+    return raw.replace(/^::ffff:/, '').slice(0, 45);
 }
 
 const app = express();
@@ -556,11 +570,20 @@ const ITEM_STACK_META = {
     5: { maxStack: 1, name: '新手斧 LV1', iconID: 61, price: 100, stackable: false },
     6: { maxStack: 1, name: '新手短槍 LV1', iconID: 63, price: 100, stackable: false },
     7: { maxStack: 1, name: '新手弓 LV1', iconID: 149, price: 100, stackable: false },
-    8: { maxStack: 1, name: '地下城5層通行証', iconID: 430, price: 100, stackable: false },
     201: { maxStack: 100, name: '國度哥布林印証', iconID: 325, price: 10, stackable: true },
     202: { maxStack: 100, name: '妖嬈曼陀羅印証', iconID: 298, price: 10, stackable: true },
     501: { maxStack: 50, name: '紅色藥水', iconID: 18, price: 10, stackable: true },
 };
+for (let floor = 5; floor <= 95; floor += 5) {
+    const id = 7 + floor / 5;
+    ITEM_STACK_META[id] = {
+        maxStack: 1,
+        name: `地下城${floor}層通行証`,
+        iconID: 430,
+        price: 100,
+        stackable: false,
+    };
+}
 for (let petCmdId = 101; petCmdId <= 110; petCmdId++) {
     ITEM_STACK_META[petCmdId] = { maxStack: 20, stackable: true, price: 100 };
 }
@@ -897,6 +920,85 @@ async function grantShopItem(username, itemId, qty, tx) {
     return { itemId, qty: grantedQty };
 }
 
+async function grantCraftedWeapon(username, itemId, creatorName, skillLv, weaponTier, tx) {
+    const { all, run } = tx;
+    const db = loadItemDatabase();
+    const meta = db[String(itemId)] || db[itemId];
+    if (!meta || meta.type !== 'weapon') throw new Error('無效的武器產出');
+    const slot = await findEmptyBagSlot(all, username);
+    if (slot == null) throw new Error('背包已滿');
+    const maxDur = meta.durability ?? 100;
+    let cols = { atk: 0, def: 0, ext_mag: 0, ext_str: 0, ext_tgh: 0, ext_agi: 0 };
+    if (meta.statsRange) {
+        cols = statsToDbColumns(rollCraftWeaponStats(meta.statsRange, skillLv, weaponTier));
+    }
+    const creator = creatorName && String(creatorName).trim() ? String(creatorName).trim() : 'System';
+    const ins = await run(
+        `INSERT INTO Player_Inventory (username, item_id, slot_id, quantity, current_dur, max_dur, atk, def, ext_mag, ext_str, ext_tgh, ext_agi, creator_name)
+         VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [username, itemId, slot, maxDur, maxDur, cols.atk, cols.def, cols.ext_mag, cols.ext_str, cols.ext_tgh, cols.ext_agi, creator]
+    );
+    return {
+        instanceId: ins.lastID,
+        slotId: slot,
+        itemId,
+        stats: {
+            atk: cols.atk, def: cols.def, hit: cols.ext_mag, crit: cols.ext_str, ctr: cols.ext_tgh, agi: cols.ext_agi,
+        },
+        creatorName: creator,
+        name: meta.name || getItemDisplayName(itemId),
+        iconID: meta.iconID ?? getItemDisplayIconId(itemId),
+    };
+}
+
+function recipeTotalsMatch(recipe, materials) {
+    const required = {};
+    for (const m of recipe.materials) {
+        required[m.itemId] = (required[m.itemId] || 0) + m.qty;
+    }
+    const provided = {};
+    for (const m of materials) {
+        const id = parseInt(m.itemId, 10);
+        const qty = parseInt(m.qty, 10);
+        if (!id || qty <= 0) return false;
+        provided[id] = (provided[id] || 0) + qty;
+    }
+    const reqKeys = Object.keys(required);
+    if (reqKeys.length !== Object.keys(provided).length) return false;
+    return reqKeys.every((k) => provided[Number(k)] === required[k]);
+}
+
+async function consumeCraftMaterials(all, run, username, materials) {
+    for (const m of materials) {
+        const instanceId = parseInt(m.instanceId, 10);
+        const itemId = parseInt(m.itemId, 10);
+        const qty = parseInt(m.qty, 10);
+        if (!instanceId || !itemId || qty <= 0) {
+            return { success: false, message: '材料資料無效' };
+        }
+        const rows = await all(
+            'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ? FOR UPDATE',
+            [instanceId, username]
+        );
+        if (!rows.length) return { success: false, message: '找不到材料' };
+        const row = rows[0];
+        if (Number(row.item_id) !== itemId) return { success: false, message: '材料種類不符' };
+        const slotId = Number(row.slot_id);
+        if (slotId < 0 || slotId > 19) return { success: false, message: '材料必須在背包內' };
+        const have = bagStackQty(row);
+        if (have < qty) return { success: false, message: '材料數量不足' };
+        if (have <= qty) {
+            await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instanceId, username]);
+        } else {
+            await run(
+                'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
+                [qty, instanceId, username]
+            );
+        }
+    }
+    return { success: true };
+}
+
 function mergeLootGrants(grantMap, drops) {
     for (const d of drops) {
         grantMap[d.itemId] = (grantMap[d.itemId] || 0) + (d.qty ?? 1);
@@ -1102,6 +1204,12 @@ const SKILL_SEED_DESCRIPTIONS = {
     life_dark_ritual: '原地遇敵（map004）',
     life_logging: 'map004 伐木採集（每次 -5 MP，+5 技能EXP）',
     life_mining: 'map004 挖礦採集（每次 -5 MP，+5 技能EXP）',
+    life_threading: 'map004 採線採集（每次 -5 MP，+5 技能EXP）',
+    life_fur_hunting: 'map004 獵皮採集（每次 -5 MP，+5 技能EXP）',
+    life_craft_sword: '武器店鍛造劍類武器（木礦配方，+技能EXP）',
+    life_craft_axe: '武器店鍛造斧類武器（木礦配方，+技能EXP）',
+    life_craft_spear: '武器店鍛造槍類武器（木礦配方，+技能EXP）',
+    life_craft_bow: '武器店鍛造弓類武器（木礦配方，+技能EXP）',
     ml_v2_combo: 'V2 連擊：每段 70% 傷害，隨機多段',
     ml_v2_power_slash: 'V2 強力斬：高傷低命中',
     ml_v2_counter_stance: 'V2 反擊：反擊率+40%起，持續回合=技能Lv',
@@ -1177,6 +1285,13 @@ async function ensureSkillSchema() {
     } catch (err) {
         if (err.code !== 'ER_DUP_FIELDNAME') throw err;
     }
+    try {
+        await dbPromise.query(
+            'ALTER TABLE users ADD COLUMN last_ip varchar(45) DEFAULT NULL AFTER last_login'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
 }
 
 async function upsertSkillDefinition(skillKey, run = dbRun) {
@@ -1240,6 +1355,31 @@ app.use(express.json());
 
 const staticRoot = __dirname;
 
+const VOICE_DIR = path.join(staticRoot, 'uploads', 'voice');
+const VOICE_MAX_BYTES = 102400;
+const VOICE_COOLDOWN_MS = 5000;
+const VOICE_MAX_MS = 5000;
+const voiceLastUploadByChar = new Map();
+
+if (!fs.existsSync(VOICE_DIR)) {
+    fs.mkdirSync(VOICE_DIR, { recursive: true });
+}
+
+function voiceExtFromMime(mimeType) {
+    const mime = String(mimeType || '').toLowerCase();
+    if (mime.includes('mp4') || mime.includes('m4a')) return 'm4a';
+    if (mime.includes('ogg')) return 'ogg';
+    return 'webm';
+}
+
+function buildVoiceFilename(charId, mimeType) {
+    const d = new Date();
+    const pad = (n, len = 2) => String(n).padStart(len, '0');
+    const time = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_`
+        + `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${pad(d.getMilliseconds(), 3)}`;
+    return `${charId}_${time}.${voiceExtFromMime(mimeType)}`;
+}
+
 function syncClientVersionArtifacts() {
     try {
         const manifestPath = path.join(staticRoot, 'client-version.json');
@@ -1288,10 +1428,13 @@ app.get('/game_play.html', (_req, res) => {
 app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     const ext = path.extname(req.path).toLowerCase();
+    if (ext === '.webm') res.type('audio/webm');
+    else if (ext === '.m4a' || ext === '.mp4') res.type('audio/mp4');
+    else if (ext === '.ogg') res.type('audio/ogg');
     if (ext === '.html' || ext === '.js' || ext === '.css' || ext === '.json') {
         res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
         res.set('Pragma', 'no-cache');
-    } else if (['.webp', '.png', '.jpg', '.jpeg', '.gif', '.mp3', '.ogg', '.wav', '.ico'].includes(ext)) {
+    } else if (['.webp', '.png', '.jpg', '.jpeg', '.gif', '.mp3', '.ogg', '.wav', '.webm', '.m4a', '.ico'].includes(ext)) {
         res.set('Cache-Control', 'public, max-age=86400');
     }
     next();
@@ -1300,7 +1443,74 @@ app.use((req, res, next) => {
 app.use(express.static(staticRoot));
 
 // --- 🚀 API Endpoints ---
-app.post('/login', async (req, res) => { const { user, pass } = req.body; try { const rows = await dbAll('SELECT username, id as char_id FROM users WHERE username = ? AND password = ?', [user, pass]); if (rows.length > 0) { res.json({ success: true, userData: rows[0] }); } else { res.status(401).json({ success: false, message: "帳號或密碼錯誤" }); } } catch (err) { res.status(500).json({ success: false, message: "資料庫錯誤" }); } });
+app.post('/chat/voice', express.raw({
+    type: (req) => {
+        const ct = String(req.headers['content-type'] || '').toLowerCase();
+        return ct.startsWith('audio/') || ct === 'application/octet-stream';
+    },
+    limit: VOICE_MAX_BYTES,
+}), (req, res) => {
+    try {
+        const socketId = String(req.headers['x-socket-id'] || '').trim();
+        const charId = parseInt(req.headers['x-char-id'], 10);
+        if (!socketId || !charId) {
+            return res.status(400).json({ success: false, message: '參數不全' });
+        }
+
+        const sock = io.sockets.sockets.get(socketId);
+        if (!sock || Number(sock.data?.char_id) !== charId) {
+            return res.status(403).json({ success: false, message: '未授權' });
+        }
+        if (!sock.data?.name) {
+            return res.status(403).json({ success: false, message: '尚未進入遊戲' });
+        }
+
+        const now = Date.now();
+        const last = voiceLastUploadByChar.get(charId) || 0;
+        if (now - last < VOICE_COOLDOWN_MS) {
+            return res.status(429).json({ success: false, message: '請稍後再錄' });
+        }
+
+        const buf = req.body;
+        if (!Buffer.isBuffer(buf) || buf.length < 100) {
+            return res.status(400).json({ success: false, message: '檔案太細或格式錯誤' });
+        }
+
+        const mimeType = String(req.headers['content-type'] || 'audio/webm');
+        const durationMs = Math.min(VOICE_MAX_MS, Math.max(100, parseInt(req.headers['x-voice-duration-ms'], 10) || 5000));
+        const filename = buildVoiceFilename(charId, mimeType);
+        const filePath = path.join(VOICE_DIR, filename);
+        fs.writeFileSync(filePath, buf);
+        voiceLastUploadByChar.set(charId, now);
+
+        const audioUrl = `/uploads/voice/${filename}`;
+        io.emit('chat_voice', {
+            player: { ...sock.data },
+            audioUrl,
+            durationMs,
+        });
+        res.json({ success: true, audioUrl, durationMs });
+    } catch (err) {
+        console.error('[chat/voice]', err);
+        res.status(500).json({ success: false, message: '語音上傳失敗' });
+    }
+});
+
+app.post('/login', async (req, res) => {
+    const { user, pass } = req.body;
+    try {
+        const rows = await dbAll('SELECT username, id as char_id FROM users WHERE username = ? AND password = ?', [user, pass]);
+        if (rows.length > 0) {
+            const clientIp = getClientIp(req);
+            await dbRun('UPDATE users SET last_login = NOW(), last_ip = ? WHERE username = ?', [clientIp, user]);
+            res.json({ success: true, userData: rows[0] });
+        } else {
+            res.status(401).json({ success: false, message: "帳號或密碼錯誤" });
+        }
+    } catch (err) {
+        res.status(500).json({ success: false, message: "資料庫錯誤" });
+    }
+});
 app.post('/register', async (req, res) => { const { username, password } = req.body; try { if ((await dbAll('SELECT id FROM users WHERE username = ?', [username])).length > 0) return res.status(400).json({ success: false, message: "此稱號已存在" }); await dbRun('INSERT INTO users (username, password) VALUES (?, ?)', [username, password]); res.json({ success: true }); } catch (err) { res.status(500).json({ success: false, message: "伺服器錯誤" }); } });
 app.post('/check-character', async (req, res) => { const { username } = req.body; try { const rows = await dbAll('SELECT *, id as char_id FROM users WHERE username = ?', [username]); if (rows.length > 0) { const u = rows[0]; if (u && u.char_name && u.char_name !== "null") { res.json({ hasCharacter: true, character: { ...u, bp: JSON.parse(u.bp_data || '{}'), ele: JSON.parse(u.ele_data || '{}') } }); } else { res.json({ hasCharacter: false }); } } else { res.json({ hasCharacter: false }); } } catch (err) { res.status(500).json({ success: false, message: err.message }); } });
 app.post('/create-character', async (req, res) => { const { username, charData } = req.body; try { const stats = calculateCombatStats(charData.bp || {}); const r = await dbRun(`UPDATE users SET char_name = ?, skin_id = ?, bp_data = ?, ele_data = ?, level = 1, hp = ?, mp = ?, max_hp = ?, max_mp = ?, bp_points = 0 WHERE username = ? AND (char_name IS NULL OR char_name = 'null')`, [charData.name, charData.skin_id, JSON.stringify(charData.bp), JSON.stringify(charData.ele), stats.maxHp, stats.maxMp, stats.maxHp, stats.maxMp, username]); res.json({ success: r.changes > 0 }); } catch (err) { res.json({ success: false, message: err.message }); } });
@@ -2236,10 +2446,17 @@ app.post('/gather-round', async (req, res) => {
     if (!cid || !skillKey || !id) {
         return res.status(400).json({ success: false, message: '參數不全' });
     }
-    if (skillKey !== 'life_logging' && skillKey !== 'life_mining') {
+    if (skillKey !== 'life_logging' && skillKey !== 'life_mining' && skillKey !== 'life_threading' && skillKey !== 'life_fur_hunting') {
         return res.status(400).json({ success: false, message: '無效的採集技能' });
     }
-    const expectedItem = skillKey === 'life_logging' ? 301 : 311;
+    const GATHER_REWARD_MAP = {
+        life_logging: { itemId: 301, label: '伐木成功' },
+        life_mining: { itemId: 311, label: '挖礦成功' },
+        life_threading: { itemId: 331, label: '採線成功' },
+        life_fur_hunting: { itemId: 321, label: '獵皮成功' },
+    };
+    const rewardCfg = GATHER_REWARD_MAP[skillKey];
+    const expectedItem = rewardCfg.itemId;
     if (id !== expectedItem) {
         return res.status(400).json({ success: false, message: '物品與技能不符' });
     }
@@ -2275,7 +2492,7 @@ app.post('/gather-round', async (req, res) => {
             await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
             const grants = await grantStackableItems(username, [{ itemId: id, qty: grantQty }], { all, run });
             const itemName = getItemDisplayName(id);
-            const actionLabel = skillKey === 'life_logging' ? '伐木成功' : '挖礦成功';
+            const actionLabel = rewardCfg.label;
             const actualQty = grants
                 .filter((g) => g && typeof g.itemId === 'number' && g.itemId === id)
                 .reduce((sum, g) => sum + (g.qty || 0), 0);
@@ -2304,6 +2521,88 @@ app.post('/gather-round', async (req, res) => {
         res.json(result);
     } catch (err) {
         console.error('[API /gather-round]', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/craft-weapon', async (req, res) => {
+    const { charId, skillKey, weaponTier, materials } = req.body;
+    const cid = parseInt(charId, 10);
+    const tier = parseInt(weaponTier, 10);
+    if (!cid || !skillKey || !tier || tier < 1 || tier > 10) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    if (!Array.isArray(materials) || materials.length === 0) {
+        return res.status(400).json({ success: false, message: '請投入材料' });
+    }
+    const craftClass = craftCfg.getCraftClassForSkill(skillKey);
+    if (!craftClass) {
+        return res.status(400).json({ success: false, message: '無效的鍛造技能' });
+    }
+    const outputItemId = craftCfg.getCraftOutputItemId(craftClass, tier);
+    const recipe = craftCfg.getCraftRecipe(tier);
+    if (!recipeTotalsMatch(recipe, materials)) {
+        return res.status(400).json({ success: false, message: '材料配方不符' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const be = await loadBattleEngine();
+        const skillDb = await loadSkillDB();
+        const meta = skillDb.getSkillMeta(skillKey);
+        if (!meta || meta.craftClass !== craftClass) {
+            return res.status(400).json({ success: false, message: '技能與鍛造類型不符' });
+        }
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT username, char_name, hp, mp, max_hp, max_mp FROM users WHERE id = ?', [cid]);
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            const username = userRows[0].username;
+            const creatorName = userRows[0].char_name || username;
+            const skillRows = await all(
+                `SELECT ps.level, ps.exp, ps.skill_id, sd.max_level
+                 FROM Player_Skills ps
+                 JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                 WHERE ps.char_id = ? AND sd.skill_key = ?`,
+                [cid, skillKey]
+            );
+            if (!skillRows.length) return { success: false, message: '尚未學習此技能' };
+            const row = skillRows[0];
+            const skillLv = row.level || 1;
+            const mpCost = recipe.mpCost;
+            let hp = Math.max(0, Number(userRows[0].hp ?? userRows[0].max_hp));
+            let mp = Math.max(0, Number(userRows[0].mp ?? userRows[0].max_mp));
+            if (mp < mpCost) return { success: false, message: `MP 不足！需要 ${mpCost}，目前 ${mp}` };
+            const consumed = await consumeCraftMaterials(all, run, username, materials);
+            if (!consumed.success) return consumed;
+            mp -= mpCost;
+            const weapon = await grantCraftedWeapon(username, outputItemId, creatorName, skillLv, tier, { all, run });
+            const expGain = craftCfg.computeCraftSkillExp(skillLv, tier);
+            const applied = be.applySkillExpGain(
+                row.level, row.exp, expGain, row.max_level || skillDb.SKILL_MAX_LEVEL
+            );
+            await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
+                [applied.level, applied.exp, cid, row.skill_id]);
+            await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
+            const itemName = weapon.name || getItemDisplayName(outputItemId);
+            return {
+                success: true,
+                hp, mp,
+                weapon,
+                itemId: outputItemId,
+                itemName,
+                skillKey,
+                level: applied.level,
+                exp: applied.exp,
+                skillExpGained: expGain,
+                mpCost,
+                leveledUp: applied.leveledUp,
+                message: `鍛造成功！獲得 ${itemName}`,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /craft-weapon]', err);
         res.status(500).json({ success: false, message: err.message });
     }
 });
@@ -2610,6 +2909,132 @@ app.post('/update-inventory-slots', async (req, res) => {
         res.json({ success: true, message: "位置已儲存到雲端！" });
     } catch (err) {
         res.status(500).json({ success: false, message: "DB error" });
+    }
+});
+
+async function getBagSlotRow(all, username, slotId) {
+    const slot = parseInt(slotId, 10);
+    if (Number.isNaN(slot) || slot < 0 || slot > 19) return null;
+    const rows = await all(
+        'SELECT * FROM Player_Inventory WHERE username = ? AND slot_id = ?',
+        [username, slot]
+    );
+    return rows.length ? rows[0] : null;
+}
+
+function rowQuantity(row) {
+    if (!row) return 0;
+    const q = Number(row.quantity);
+    return Number.isFinite(q) && q > 0 ? q : 1;
+}
+
+app.post('/merge-inventory-stacks', async (req, res) => {
+    const { username, fromSlot, toSlot } = req.body;
+    const from = parseInt(fromSlot, 10);
+    const to = parseInt(toSlot, 10);
+    if (!username || Number.isNaN(from) || Number.isNaN(to) || from < 0 || from > 19 || to < 0 || to > 19) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    if (from === to) {
+        return res.status(400).json({ success: false, message: '無法合併到同一格' });
+    }
+    try {
+        if (await rejectIfUsernameInTrade(username, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const sourceRow = await getBagSlotRow(all, username, from);
+            const targetRow = await getBagSlotRow(all, username, to);
+            if (!sourceRow) return { success: false, message: '來源格沒有物品' };
+            if (!targetRow) return { success: false, message: '目標格沒有物品' };
+            const sourceItemId = Number(sourceRow.item_id);
+            const targetItemId = Number(targetRow.item_id);
+            if (sourceItemId !== targetItemId) {
+                return { success: false, message: '物品種類不同，無法合併' };
+            }
+            const meta = getItemStackMeta(sourceItemId);
+            if (meta.stackable === false) {
+                return { success: false, message: '此物品無法疊加' };
+            }
+            const maxStack = meta.maxStack || 99;
+            const sourceQty = rowQuantity(sourceRow);
+            const targetQty = rowQuantity(targetRow);
+            const canAdd = maxStack - targetQty;
+            const mergeQty = Math.min(sourceQty, canAdd);
+            if (mergeQty <= 0) {
+                return { success: false, message: '目標格已達堆疊上限' };
+            }
+            const newTargetQty = targetQty + mergeQty;
+            const newSourceQty = sourceQty - mergeQty;
+            await run(
+                'UPDATE Player_Inventory SET quantity = ? WHERE instance_id = ? AND username = ?',
+                [newTargetQty, targetRow.instance_id, username]
+            );
+            if (newSourceQty <= 0) {
+                await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                    [sourceRow.instance_id, username]);
+            } else {
+                await run(
+                    'UPDATE Player_Inventory SET quantity = ? WHERE instance_id = ? AND username = ?',
+                    [newSourceQty, sourceRow.instance_id, username]
+                );
+            }
+            return { success: true, fromSlot: from, toSlot: to, merged: mergeQty };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /merge-inventory-stacks]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/split-inventory-stack', async (req, res) => {
+    const { username, fromSlot, toSlot, quantity } = req.body;
+    const from = parseInt(fromSlot, 10);
+    const to = parseInt(toSlot, 10);
+    const qty = parseInt(quantity, 10);
+    if (!username || Number.isNaN(from) || Number.isNaN(to) || Number.isNaN(qty) || qty < 1) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    if (from === to) {
+        return res.status(400).json({ success: false, message: '無法分拆到同一格' });
+    }
+    try {
+        if (await rejectIfUsernameInTrade(username, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const sourceRow = await getBagSlotRow(all, username, from);
+            const targetRow = await getBagSlotRow(all, username, to);
+            if (!sourceRow) return { success: false, message: '來源格沒有物品' };
+            if (targetRow) return { success: false, message: '目標格已有物品' };
+            const itemId = Number(sourceRow.item_id);
+            const meta = getItemStackMeta(itemId);
+            if (meta.stackable === false) {
+                return { success: false, message: '此物品無法分拆' };
+            }
+            const sourceQty = rowQuantity(sourceRow);
+            if (qty > sourceQty) return { success: false, message: '數量不足' };
+            if (qty === sourceQty) {
+                await run(
+                    'UPDATE Player_Inventory SET slot_id = ? WHERE instance_id = ? AND username = ?',
+                    [to, sourceRow.instance_id, username]
+                );
+                return { success: true, fromSlot: from, toSlot: to, quantity: qty, moved: true };
+            }
+            const remaining = sourceQty - qty;
+            await run(
+                'UPDATE Player_Inventory SET quantity = ? WHERE instance_id = ? AND username = ?',
+                [remaining, sourceRow.instance_id, username]
+            );
+            await run(
+                'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity) VALUES (?, ?, ?, ?)',
+                [username, itemId, to, qty]
+            );
+            return { success: true, fromSlot: from, toSlot: to, quantity: qty, moved: false };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /split-inventory-stack]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
     }
 });
 

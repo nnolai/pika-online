@@ -335,6 +335,8 @@
 
     function renderUI(c) {
         const stats = calculateMaxStats(c.bp);
+        const maxHp = Number(c.max_hp ?? c.maxHp) || stats.maxHp;
+        const maxMp = Number(c.max_mp ?? c.maxMp) || stats.maxMp;
         document.getElementById('titleDisplay').innerText = `Lv.${c.level} Hero ${c.char_name}`;
 
         // 1. BP 顯示
@@ -352,8 +354,8 @@
 
         // 3. 狀態與元素顯示
         let statusHTML = `
-            <div class="row"><span>HP</span><span class="val-text">${c.hp || 100} / ${stats.maxHp}</span></div>
-            <div class="row" style="margin-bottom:15px;"><span>MP</span><span class="val-text">${c.mp || 50} / ${stats.maxMp}</span></div>
+            <div class="row"><span>HP</span><span class="val-text">${c.hp || 100} / ${maxHp}</span></div>
+            <div class="row" style="margin-bottom:15px;"><span>MP</span><span class="val-text">${c.mp || 50} / ${maxMp}</span></div>
             <hr style="border:0; border-top:1px dashed #8b5a2b">
         `;
         const eleNames = { earth: "Earth", water: "Water", fire: "Fire", wind: "Wind" };

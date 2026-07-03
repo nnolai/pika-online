@@ -35,31 +35,7 @@ window.ITEM_DATABASE = {
     "5": { name: "新手斧 LV1", description: "以粗鐵鍛造的入門手斧，揮砍力道十足、ATK 波動較大。無精通要求即可裝備，附帶暴擊加成，適合追求爆發的斧手。", type: "weapon", weaponClass: "axe", weaponTier: 1, stackable: false, durability: 50, iconID: 61, price: 100, statsRange: { atk: [12, 25], crit: [1, 5] } },
     "6": { name: "新手短槍 LV1", description: "木柄配鐵尖的短槍，攻守距離適中。無精通要求即可裝備，能提升反擊機率，適合喜歡以攻為守的槍手。", type: "weapon", weaponClass: "spear", weaponTier: 1, stackable: false, durability: 50, iconID: 63, price: 100, statsRange: { atk: [10, 20], ctr: [1, 5] } },
     "7": { name: "新手弓 LV1", description: "獵戶常用的輕弓，ATK 不高但靈活順手。無精通要求即可裝備，能提升敏捷，利於搶先出手與拉開距離。", type: "weapon", weaponClass: "bow", weaponTier: 1, stackable: false, durability: 50, iconID: 149, price: 100, statsRange: { atk: [5, 10], agi: [1, 5] } },
-    "8": {
-        name: "地下城5層通行証",
-        description: "通關地下城第5層的証明。使用後可傳送至隱藏迷宮第6層。可賣出，收購價 100G。不可與其他玩家交易。",
-        type: "token",
-        stackable: false,
-        maxStack: 1,
-        iconID: 430,
-        price: 100,
-        tradable: false,
-        consumeOnUse: false,
-        jumpTo: { mapId: "map004", floor: 6, x: 5, y: 5 },
-    },
-    "9": {
-        name: "地下城10層通行証",
-        description: "通關地下城第10層的証明。使用後可傳送至隱藏迷宮第11層。可賣出，收購價 100G。不可與其他玩家交易。",
-        type: "token",
-        stackable: false,
-        maxStack: 1,
-        iconID: 430,
-        price: 100,
-        tradable: false,
-        consumeOnUse: false,
-        jumpTo: { mapId: "map004", floor: 11, x: 5, y: 5 },
-    },
-    
+
     "100": {
         name: "國民木杖",
         iconID: 13, 
@@ -198,10 +174,50 @@ window.ITEM_DATABASE = {
     "318": { name: "龍晶礦石 LV8", description: "8級礦石。龍息淬煉而成的晶體礦脈，蘊含龍之力，僅供大師級工匠使用。", type: "material", subType: "ore", materialTier: 8, stackable: true, maxStack: 20, price: 80, iconID: 416 },
     "319": { name: "隕星神鐵 LV9", description: "9級礦石。天外隕星墜落形成的神鐵，質地超凡，可鍛造傳說級金屬裝備。", type: "material", subType: "ore", materialTier: 9, stackable: true, maxStack: 20, price: 90, iconID: 417 },
     "320": { name: "混沌源礦 LV10", description: "10級礦石。混沌能量凝結的究極礦脈，僅能鍛造最頂級金屬裝備。", type: "material", subType: "ore", materialTier: 10, stackable: true, maxStack: 20, price: 100, iconID: 418 },
+    "321": { name: "雜色獸皮 LV1", description: "1級毛皮。野外常見的雜色獸皮，皮質粗糙，適合製作初級皮製防具。", type: "material", subType: "fur", materialTier: 1, stackable: true, maxStack: 20, price: 10, iconID: 316 },
+    "322": { name: "灰狼毛皮 LV2", description: "2級毛皮。灰狼胸腹的柔軟毛皮，韌性尚可，可用於製作進階皮甲。", type: "material", subType: "fur", materialTier: 2, stackable: true, maxStack: 20, price: 20, iconID: 107 },
+    "323": { name: "野豬硬皮 LV3", description: "3級毛皮。厚實的野豬皮革，耐磨抗刮，是中型皮製防具的常用素材。", type: "material", subType: "fur", materialTier: 3, stackable: true, maxStack: 20, price: 30, iconID: 316 },
+    "324": { name: "棕熊厚皮 LV4", description: "4級毛皮。色澤沉穩的棕熊厚皮，保暖性佳，適合製作高品質皮甲。", type: "material", subType: "fur", materialTier: 4, stackable: true, maxStack: 20, price: 40, iconID: 107 },
+    "325": { name: "雪狐柔皮 LV5", description: "5級毛皮。極地雪狐的細軟皮革，輕盈柔韌，可用於精良皮製裝備。", type: "material", subType: "fur", materialTier: 5, stackable: true, maxStack: 20, price: 50, iconID: 316 },
+    "326": { name: "豹紋獸皮 LV6", description: "6級毛皮。帶斑紋的珍稀獸皮，韌性極佳，是進階皮甲的核心素材。", type: "material", subType: "fur", materialTier: 6, stackable: true, maxStack: 20, price: 60, iconID: 107 },
+    "327": { name: "龍鱗獸皮 LV7", description: "7級毛皮。似龍鱗紋理的稀有皮革，極難鞣製，可製作高階皮製防具。", type: "material", subType: "fur", materialTier: 7, stackable: true, maxStack: 20, price: 70, iconID: 316 },
+    "328": { name: "靈獸絨毛 LV8", description: "8級毛皮。靈獸脫落的絨毛皮革，蘊含微弱魔力，是頂級皮甲素材。", type: "material", subType: "fur", materialTier: 8, stackable: true, maxStack: 20, price: 80, iconID: 107 },
+    "329": { name: "蒼狼神皮 LV9", description: "9級毛皮。傳說蒼狼棲息之處剝落的神皮，堅韌無比，僅供大師級工匠使用。", type: "material", subType: "fur", materialTier: 9, stackable: true, maxStack: 20, price: 90, iconID: 316 },
+    "330": { name: "混沌源皮 LV10", description: "10級毛皮。混沌能量凝結的究極皮革，僅能縫製最頂級皮製防具。", type: "material", subType: "fur", materialTier: 10, stackable: true, maxStack: 20, price: 100, iconID: 107 },
+    "331": { name: "粗麻線 LV1", description: "1級線材。手工搓製的粗麻線，纖維不均，適合縫製初級布製防具。", type: "material", subType: "thread", materialTier: 1, stackable: true, maxStack: 20, price: 10, iconID: 400 },
+    "332": { name: "棉紗線 LV2", description: "2級線材。常見的棉紗紡線，手感柔和，可用於製作進階布衣。", type: "material", subType: "thread", materialTier: 2, stackable: true, maxStack: 20, price: 20, iconID: 250 },
+    "333": { name: "亞麻紡線 LV3", description: "3級線材。韌性良好的亞麻線，透氣耐用，是中型布甲的常用素材。", type: "material", subType: "thread", materialTier: 3, stackable: true, maxStack: 20, price: 30, iconID: 400 },
+    "334": { name: "絹絲線 LV4", description: "4級線材。光澤細膩的絹絲線，質地輕柔，適合縫製高品質布甲。", type: "material", subType: "thread", materialTier: 4, stackable: true, maxStack: 20, price: 40, iconID: 250 },
+    "335": { name: "銀紋絲線 LV5", description: "5級線材。帶銀色紋路的絲線，強韌亮澤，可用於精良布製裝備。", type: "material", subType: "thread", materialTier: 5, stackable: true, maxStack: 20, price: 50, iconID: 400 },
+    "336": { name: "魔紋縫線 LV6", description: "6級線材。繡有魔紋的縫紉線，韌性極高，是進階布甲的核心素材。", type: "material", subType: "thread", materialTier: 6, stackable: true, maxStack: 20, price: 60, iconID: 250 },
+    "337": { name: "龍筋紡絲 LV7", description: "7級線材。以龍筋萃取的紡絲，強韌難斷，可縫製高階布製防具。", type: "material", subType: "thread", materialTier: 7, stackable: true, maxStack: 20, price: 70, iconID: 400 },
+    "338": { name: "靈紋織線 LV8", description: "8級線材。帶天然靈紋的織線，蘊含微弱魔力，是頂級布甲素材。", type: "material", subType: "thread", materialTier: 8, stackable: true, maxStack: 20, price: 80, iconID: 250 },
+    "339": { name: "天際雲絲 LV9", description: "9級線材。天際流雲凝成的神絲，細若蛛網卻堅不可摧，僅供大師級工匠使用。", type: "material", subType: "thread", materialTier: 9, stackable: true, maxStack: 20, price: 90, iconID: 400 },
+    "340": { name: "混沌源絲 LV10", description: "10級線材。混沌能量凝結的究極絲線，僅能縫製最頂級布製防具。", type: "material", subType: "thread", materialTier: 10, stackable: true, maxStack: 20, price: 100, iconID: 250 },
 };
 
 // 🌸 確保名稱雙重掛載
 var ITEM_DATABASE = window.ITEM_DATABASE;
+
+(function registerDungeonPasses() {
+    function makeDungeonPassDef(clearedFloor) {
+        return {
+            name: '地下城' + clearedFloor + '層通行証',
+            description: '通關地下城第' + clearedFloor + '層的証明。使用後可傳送至隱藏迷宮第' + (clearedFloor + 1) + '層。可賣出，收購價 100G。不可與其他玩家交易。',
+            type: 'token',
+            stackable: false,
+            maxStack: 1,
+            iconID: 430,
+            price: 100,
+            tradable: false,
+            consumeOnUse: false,
+            jumpTo: { mapId: 'map004', floor: clearedFloor + 1, x: 5, y: 5 },
+        };
+    }
+    for (let floor = 5; floor <= 95; floor += 5) {
+        window.ITEM_DATABASE[String(7 + floor / 5)] = makeDungeonPassDef(floor);
+    }
+})();
 
 window.WEAPON_CLASS_META = {
     sword: { masteryKey: 'life_sword_mastery', masteryName: '劍術精通', attackFx: 'sword' },

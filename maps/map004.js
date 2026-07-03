@@ -14,6 +14,7 @@ import {
 import {
     getTrailSlot,
     getChainSlot,
+    resolveWalkableChainSlot,
     seedMemberTrailHistory,
     seedTrailHistory,
     sanitizeTrailHistory,
@@ -34,6 +35,9 @@ const map004PetRenderer = new PetRenderer();
 
 const MAP004_MOVE_STRAIGHT_MS = 500;
 const MAP004_MOVE_DIAG_MS = 707;
+const PARTY_ENTRY_DX = 0;
+const PARTY_ENTRY_DY = 1;
+const PARTY_SPAWN_MAX_SLOTS = 5;
 const MAP004_MIN_CATCHUP_MS = 130;
 const MAP004_MAX_CATCHUP_FACTOR = 3;
 const MAP004_IDLE_DELAY_MS = 300;
@@ -359,6 +363,42 @@ function floodReachableCells(grid, width, height, startX, startY) {
     return out;
 }
 
+function isOrthogonallyReachable(grid, width, height, startX, startY, targetX, targetY) {
+    const reachable = floodReachableCells(grid, width, height, startX, startY);
+    return reachable.some(([x, y]) => x === targetX && y === targetY);
+}
+
+function carveManhattanCorridor(grid, x0, y0, x1, y1) {
+    let x = x0;
+    let y = y0;
+    while (x !== x1) {
+        if (grid[y]) grid[y][x] = 0;
+        x += x1 > x ? 1 : -1;
+    }
+    while (y !== y1) {
+        if (grid[y]) grid[y][x] = 0;
+        y += y1 > y ? 1 : -1;
+    }
+    if (grid[y]) grid[y][x] = 0;
+}
+
+function carveWalkableRoom(grid, width, height, centerX, centerY, roomRadius = 2) {
+    for (let r = centerY - roomRadius; r <= centerY + roomRadius; r++) {
+        for (let c = centerX - roomRadius; c <= centerX + roomRadius; c++) {
+            if (r < 1 || c < 1 || r >= height - 1 || c >= width - 1) continue;
+            if (grid[r]) grid[r][c] = 0;
+        }
+    }
+}
+
+function ensureOrthogonalReachability(grid, width, height, startX, startY, targetX, targetY, roomRadius = 2) {
+    if (isOrthogonallyReachable(grid, width, height, startX, startY, targetX, targetY)) {
+        return;
+    }
+    carveManhattanCorridor(grid, startX, startY, targetX, targetY);
+    carveWalkableRoom(grid, width, height, targetX, targetY, roomRadius);
+}
+
 function assignNextLevelPortal(grid, level, width, height, originX = 3, originY = 3) {
     if (level === 5 || level === 10 || level === 11) return { gridX: -1, gridY: -1, active: false };
     const reachable = floodReachableCells(grid, width, height, originX, originY);
@@ -433,6 +473,64 @@ const GATHER_ORE_NPC = {
         '聽我一句勸——',
         '切勿用挖礦碰我！',
     ],
+};
+
+const GATHER_THREAD_NPC = {
+    monsterKey: 'itemboss_331',
+    petId: 10,
+    spriteScale: 3,
+    label: '粗麻線天風織者',
+    action: 'gather_thread_npc',
+    nameColor: '#00eeff',
+    lines: [
+        '我是迷宮裡的織者……',
+        '曾以風為梭、以水為線。',
+        '雖被水光封印在此，',
+        '動彈不得。',
+        '一齊看風景，聽海浪',
+        '一齊用採線技能！',
+        '若有耐性之人——',
+        '就可以用風來織線。',
+    ],
+};
+
+const GATHER_FUR_NPC = {
+    monsterKey: 'itemboss_321',
+    petId: 31,
+    spriteScale: 3,
+    label: '雜色獸皮掌熊',
+    action: 'gather_fur_npc',
+    nameColor: '#ffea00',
+    lines: [
+        '哼！我係這層最勁嘅熊！',
+        '一掌拍落可以碎岩。',
+        '雖被風刃困住，',
+        '仍無人敢近身。',
+        '我好勁……',
+        '但……',
+        '但唔好用獵皮技能！',
+    ],
+};
+
+const GATHER_NPC_ACTIONS = new Set([
+    'gather_wood_npc',
+    'gather_ore_npc',
+    'gather_thread_npc',
+    'gather_fur_npc',
+]);
+
+const GATHER_SKILL_BY_ACTION = {
+    gather_wood_npc: 'life_logging',
+    gather_ore_npc: 'life_mining',
+    gather_thread_npc: 'life_threading',
+    gather_fur_npc: 'life_fur_hunting',
+};
+
+const GATHER_SKILL_MAP = {
+    life_logging: { itemId: 301 },
+    life_mining: { itemId: 311 },
+    life_threading: { itemId: 331 },
+    life_fur_hunting: { itemId: 321 },
 };
 
 const FLOOR_NPC_LINE_DELAY = 2800;
@@ -512,6 +610,8 @@ export const map004Config = {
     floor10BossCleared: false,
     dailyGatherWood: null,
     dailyGatherOre: null,
+    dailyGatherThread: null,
+    dailyGatherFur: null,
     origin_point: { gridX: 3, gridY: 3 },
     encounterTiers: {
         '1': { rate: 0.06, monsters: ['monster_051'], quantity: [1, 3], level: 1 },
@@ -636,12 +736,37 @@ export const map004Config = {
         );
 
         this.ensureNodeSafety(this.origin_point.gridX, this.origin_point.gridY);
+        this.ensurePartySpawnCorridor(
+            this.origin_point.gridX,
+            this.origin_point.gridY,
+            PARTY_SPAWN_MAX_SLOTS,
+            PARTY_ENTRY_DX,
+            PARTY_ENTRY_DY
+        );
         this.ensureNodeSafety(this.treasureChest.gridX, this.treasureChest.gridY);
         if (level === 5) {
             this.ensureNodeSafety(this.floor5Guard.gridX, this.floor5Guard.gridY);
+            ensureOrthogonalReachability(
+                this.collisionMapData,
+                this.width,
+                this.height,
+                this.origin_point.gridX,
+                this.origin_point.gridY,
+                this.floor5Guard.gridX,
+                this.floor5Guard.gridY
+            );
         }
         if (level === 10) {
             this.ensureNodeSafety(this.floor10Guard.gridX, this.floor10Guard.gridY);
+            ensureOrthogonalReachability(
+                this.collisionMapData,
+                this.width,
+                this.height,
+                this.origin_point.gridX,
+                this.origin_point.gridY,
+                this.floor10Guard.gridX,
+                this.floor10Guard.gridY
+            );
         }
         const ox = this.origin_point.gridX;
         const oy = this.origin_point.gridY;
@@ -651,11 +776,23 @@ export const map004Config = {
         } else {
             this.dailyGatherWood = null;
         }
+        if (level === 2) {
+            this.dailyGatherThread = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'thread');
+            this.ensureNodeSafety(this.dailyGatherThread.gridX, this.dailyGatherThread.gridY);
+        } else {
+            this.dailyGatherThread = null;
+        }
         if (level === 3) {
             this.dailyGatherOre = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'ore');
             this.ensureNodeSafety(this.dailyGatherOre.gridX, this.dailyGatherOre.gridY);
         } else {
             this.dailyGatherOre = null;
+        }
+        if (level === 4) {
+            this.dailyGatherFur = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'fur');
+            this.ensureNodeSafety(this.dailyGatherFur.gridX, this.dailyGatherFur.gridY);
+        } else {
+            this.dailyGatherFur = null;
         }
         if (this.nextLevelPortal.active) {
             this.ensureNodeSafety(this.nextLevelPortal.gridX, this.nextLevelPortal.gridY);
@@ -686,7 +823,7 @@ export const map004Config = {
         if (window.player) {
             window.player.gridX = this.origin_point.gridX;
             window.player.gridY = this.origin_point.gridY;
-            this.seedLeaderEntryTrail(this.origin_point.gridX, this.origin_point.gridY, 0, 1);
+            this.seedLeaderEntryTrail(this.origin_point.gridX, this.origin_point.gridY, PARTY_ENTRY_DX, PARTY_ENTRY_DY);
         }
         if (typeof window.sendPlayerState === 'function' && window.player) {
             window.sendPlayerState(window.player);
@@ -1398,7 +1535,7 @@ export const map004Config = {
                     this.startFloor10GuardBattle();
                     return;
                 }
-                if (npcHit?.action === 'gather_wood_npc' || npcHit?.action === 'gather_ore_npc') {
+                if (npcHit?.action && GATHER_NPC_ACTIONS.has(npcHit.action)) {
                     this.playFloorNpcDialogue(npcHit);
                     return;
                 }
@@ -1409,14 +1546,10 @@ export const map004Config = {
                     alert('請點擊附近的採集目標');
                     return;
                 }
-                if (window.gatherSkillKey === 'life_logging' && npcHit.action === 'gather_wood_npc') {
+                const expectedSkill = GATHER_SKILL_BY_ACTION[npcHit.action];
+                if (window.gatherSkillKey === expectedSkill) {
                     setGatherTargetMode(false);
-                    this.startGatherBattle('life_logging', npcHit);
-                    return;
-                }
-                if (window.gatherSkillKey === 'life_mining' && npcHit.action === 'gather_ore_npc') {
-                    setGatherTargetMode(false);
-                    this.startGatherBattle('life_mining', npcHit);
+                    this.startGatherBattle(expectedSkill, npcHit);
                     return;
                 }
                 alert('請點擊正確的採集目標');
@@ -1524,14 +1657,15 @@ export const map004Config = {
     },
 
     getGatherTierInfo: function(skillKey, npcCfg) {
-        const isWood = skillKey === 'life_logging';
+        const gatherCfg = GATHER_SKILL_MAP[skillKey];
+        if (!gatherCfg) return null;
         return {
             rate: 0,
-            level: isWood ? 1 : 3,
+            level: 1,
             gatherBattle: true,
             fleeOnly: true,
             gatherSkillKey: skillKey,
-            gatherRewardItemId: isWood ? 301 : 311,
+            gatherRewardItemId: gatherCfg.itemId,
             gatherMpCost: 5,
             gatherSkillExp: 5,
             enemies: [{
@@ -1775,8 +1909,14 @@ export const map004Config = {
         if (this.currentLevel === 1 && this.dailyGatherWood) {
             list.push({ ...GATHER_WOOD_NPC, gridX: this.dailyGatherWood.gridX, gridY: this.dailyGatherWood.gridY });
         }
+        if (this.currentLevel === 2 && this.dailyGatherThread) {
+            list.push({ ...GATHER_THREAD_NPC, gridX: this.dailyGatherThread.gridX, gridY: this.dailyGatherThread.gridY });
+        }
         if (this.currentLevel === 3 && this.dailyGatherOre) {
             list.push({ ...GATHER_ORE_NPC, gridX: this.dailyGatherOre.gridX, gridY: this.dailyGatherOre.gridY });
+        }
+        if (this.currentLevel === 4 && this.dailyGatherFur) {
+            list.push({ ...GATHER_FUR_NPC, gridX: this.dailyGatherFur.gridX, gridY: this.dailyGatherFur.gridY });
         }
         for (const cfg of list) {
             this.spawnSingleFloorNpc(cfg);
@@ -1894,7 +2034,9 @@ export const map004Config = {
         const myIdx = Math.max(0, chain.indexOf(myId));
         const leaderGx = leader.gridX;
         const leaderGy = leader.gridY;
-        const rawTrail = payload?.trailHistory ?? leader.positionHistory?.slice(0, 5);
+        const rawTrail = payload?.trailHistory
+            ?? leader.trailHistory
+            ?? leader.positionHistory?.slice(0, 5);
         const safeTrail = sanitizeTrailHistory(leaderGx, leaderGy, rawTrail);
         const syncPayload = payload || {
             gridX: leaderGx,
@@ -1904,7 +2046,13 @@ export const map004Config = {
             lastMoveDy: leader.lastMoveDy,
         };
         if (!payload && safeTrail) syncPayload.trailHistory = safeTrail;
-        const slot = getChainSlot(leader, myIdx, syncPayload);
+        const targetLevel = leader.map004Level ?? 1;
+        if (leader.currentMapId === 'map004' && this.currentLevel !== targetLevel) {
+            this.generateLayer(targetLevel);
+        }
+        const slot = leader.currentMapId === 'map004'
+            ? resolveWalkableChainSlot(this, leader, myIdx, syncPayload)
+            : getChainSlot(leader, myIdx, syncPayload);
         this.resetPartyTrainState();
         const frontId = this.getPartyFrontPlayerId() || party.leader;
         this.three.partyTrain.frontId = frontId;
@@ -2563,6 +2711,15 @@ export const map004Config = {
 
     ensureNodeSafety: function(gx, gy) {
         if (this.collisionMapData[gy]) this.collisionMapData[gy][gx] = 0;
+    },
+
+    ensurePartySpawnCorridor: function(originGx, originGy, maxSlots, entryDx, entryDy) {
+        const hist = seedTrailHistory(originGx, originGy, entryDx, entryDy, maxSlots);
+        for (const [gx, gy] of hist) {
+            if (gy >= 0 && gy < this.height && gx >= 0 && gx < this.width) {
+                this.ensureNodeSafety(gx, gy);
+            }
+        }
     },
 
     _isSnapshotMostlyBlank: function(canvas) {

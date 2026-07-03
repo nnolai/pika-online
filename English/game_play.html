@@ -368,6 +368,26 @@
             Object.keys(shopCross).forEach(function (key) {
                 shopScope[key] = shopCross[key] + versionQuery(key);
             });
+            var mapsDir = base + '/maps/';
+            var mapsScope = scopeWithVersion(mapsDir, [
+                'map003.js', 'map004.js', 'map004_portal.js', 'map004_deep.js'
+            ]);
+            var mapsCross = {
+                '../modules/hud.js': origin + moduleDir + 'hud.js',
+                '../modules/network.js': origin + moduleDir + 'network.js',
+                '../modules/adventure_rank.js': origin + base + '/English/adventure_rank_bridge.js',
+                '../modules/party_train_visual.js': origin + moduleDir + 'party_train_visual.js',
+                '../modules/party_trail.js': origin + moduleDir + 'party_trail.js',
+                '../modules/party.js': origin + moduleDir + 'party.js',
+                '../modules/gather.js': origin + moduleDir + 'gather.js',
+                '../modules/rendering.js': origin + moduleDir + 'rendering.js',
+                '../battle/BattleEngine.js': origin + battleDir + 'BattleEngine.js',
+                '../pet/pet_renderer.js': origin + base + '/pet/pet_renderer.js'
+            };
+            Object.keys(mapsCross).forEach(function (key) {
+                var file = key.split('/').pop();
+                mapsScope[key] = mapsCross[key] + versionQuery(file);
+            });
             moduleScope['../maps/map003.js'] = origin + base + '/maps/map003.js' + versionQuery('map003.js');
             moduleScope['../maps/map004.js'] = origin + base + '/maps/map004.js' + versionQuery('map004.js');
             moduleScope['../model/player_move.js'] = origin + base + '/model/player_move.js' + versionQuery('player_move.js');
@@ -377,10 +397,12 @@
             var moduleScopeUrl = origin + moduleDir;
             var shopScopeUrl = origin + shopDir;
             var battleScopeUrl = origin + battleDir;
+            var mapsScopeUrl = origin + mapsDir;
             var scopes = {};
             scopes[moduleScopeUrl] = moduleScope;
             scopes[shopScopeUrl] = shopScope;
             scopes[battleScopeUrl] = battleScope;
+            scopes[mapsScopeUrl] = mapsScope;
             var el = document.createElement('script');
             el.type = 'importmap';
             el.textContent = JSON.stringify({ scopes: scopes });

@@ -905,6 +905,45 @@ function initBookSystem() {
                 '<div style="text-align:center; margin-top:8px; cursor:pointer; font-size:11px; font-weight:bold; color:#8a6f48;" onclick="BookSystem.close()">[ ' + _tx('關閉手冊') + ' ]</div>';
         },
 
+        loadPlayerInventoryFromServer: async function() {
+            const localData = JSON.parse(localStorage.getItem('game_user_data'));
+            const username = localData ? localData.username : null;
+            if (!username) {
+                return { success: false, message: '無法獲取用戶名，請先登入！' };
+            }
+            try {
+                const invRes = await fetch(this.API_BASE + '/get-inventory?username=' + encodeURIComponent(username));
+                if (!invRes.ok) {
+                    return { success: false, message: '伺服器回應錯誤: ' + invRes.status };
+                }
+                const dbItems = await invRes.json();
+                window.playerInventory = new Array(20).fill(null);
+                window.playerEquipment = { head: null, weapon: null, body: null, feet: null, acc1: null, acc2: null, acc3: null, acc4: null };
+                dbItems.forEach(function(item) {
+                    const slot = parseInt(item.slot_id, 10);
+                    const stats = window.WeaponInstanceStats
+                        ? window.WeaponInstanceStats.statsFromDbRow(item)
+                        : { atk: item.atk, def: item.def };
+                    const itemData = {
+                        id: item.item_id,
+                        count: item.quantity,
+                        instanceId: item.instance_id,
+                        creatorName: item.creator_name || null,
+                        stats: stats
+                    };
+                    if (slot >= 0 && slot < 20) {
+                        window.playerInventory[slot] = itemData;
+                    } else if (slot >= 21 && slot <= 28) {
+                        const eqMap = { 21:'head', 22:'weapon', 23:'body', 24:'feet', 25:'acc1', 26:'acc2', 27:'acc3', 28:'acc4' };
+                        if (eqMap[slot]) window.playerEquipment[eqMap[slot]] = itemData;
+                    }
+                });
+                return { success: true };
+            } catch (err) {
+                return { success: false, message: err.message || '載入背包失敗' };
+            }
+        },
+
         renderInventoryPage: async function() {
             this.petAnimationManager.stop();
             this.closeItemDetail();
@@ -919,61 +958,30 @@ function initBookSystem() {
                     throw new Error("無法獲取用戶名，請先登入！");
                 }
 
-                const fetches = [fetch(this.API_BASE + '/get-inventory?username=' + encodeURIComponent(username))];
-                if (charId) {
-                    fetches.push(fetch(this.API_BASE + '/get-ability/' + charId));
-                    fetches.push(fetch(this.API_BASE + '/get-skills/' + charId));
-                }
-
-                const results = await Promise.all(fetches);
-                const invRes = results[0];
-                if (!invRes.ok) {
-                    throw new Error(`伺服器回應錯誤: ${invRes.status} ${invRes.statusText}`);
-                }
-                const dbItems = await invRes.json();
-
                 this.inventoryGold = 0;
-                if (results[1]) {
+                const invLoad = await this.loadPlayerInventoryFromServer();
+                if (!invLoad.success) {
+                    throw new Error(invLoad.message || '載入背包失敗');
+                }
+
+                if (charId) {
                     try {
-                        const goldData = await results[1].json();
+                        const goldRes = await fetch(this.API_BASE + '/get-ability/' + charId);
+                        const goldData = await goldRes.json();
                         if (goldData.success && goldData.ability) {
                             this.inventoryGold = goldData.ability.gold ?? 0;
                         }
                     } catch (e) {
                         console.warn('[BookSystem] load gold failed', e);
                     }
-                }
-                if (results[2]) {
                     try {
-                        const skillData = await results[2].json();
+                        const skillRes = await fetch(this.API_BASE + '/get-skills/' + charId);
+                        const skillData = await skillRes.json();
                         if (skillData.success) window.playerSkills = skillData.skills || [];
                     } catch (e) {
                         console.warn('[BookSystem] load skills failed', e);
                     }
                 }
-
-                window.playerInventory = new Array(20).fill(null);
-                window.playerEquipment = { head: null, weapon: null, body: null, feet: null, acc1: null, acc2: null, acc3: null, acc4: null };
-                
-                dbItems.forEach(function(item) {
-                    const slot = parseInt(item.slot_id);
-                    const stats = window.WeaponInstanceStats
-                        ? window.WeaponInstanceStats.statsFromDbRow(item)
-                        : { atk: item.atk, def: item.def };
-                    const itemData = {
-                        id: item.item_id,
-                        count: item.quantity,
-                        instanceId: item.instance_id,
-                        stats: stats
-                    };
-                    
-                    if (slot >= 0 && slot < 20) {
-                        window.playerInventory[slot] = itemData;
-                    } else if (slot >= 21 && slot <= 28) {
-                        const eqMap = { 21:'head', 22:'weapon', 23:'body', 24:'feet', 25:'acc1', 26:'acc2', 27:'acc3', 28:'acc4' };
-                        if (eqMap[slot]) window.playerEquipment[eqMap[slot]] = itemData;
-                    }
-                });
 
                 const eqSlotTags = {
                     head: '頭部', acc1: '飾品一', weapon: '武器', acc3: '飾品三',
@@ -1169,7 +1177,7 @@ function initBookSystem() {
                 if (targetInvSlot && sourceType === 'inv') {
                     const endIndex = parseInt(targetInvSlot.id.replace('inv-slot-', ''), 10);
                     if (startIndex !== endIndex) {
-                        await this.swapItems(startIndex, endIndex);
+                        await this.handleInvDrop(startIndex, endIndex);
                     }
                 } else if (targetInvSlot && sourceType === 'eq') {
                     const endIndex = parseInt(targetInvSlot.id.replace('inv-slot-', ''), 10);
@@ -1204,6 +1212,199 @@ function initBookSystem() {
                 sourceType: null, startIndex: null, startEqKey: null,
                 isDragging: false, startX: 0, startY: 0, proxyEl: null, slotElem: null
             };
+        },
+
+        getStackMeta: function(itemId) {
+            const db = window.ITEM_DATABASE;
+            const dbData = db && db[String(itemId)];
+            return {
+                stackable: dbData ? dbData.stackable !== false : true,
+                maxStack: (dbData && dbData.maxStack) || 99,
+                name: dbData && dbData.name,
+            };
+        },
+
+        getItemCount: function(item) {
+            if (!item) return 0;
+            const c = Number(item.count);
+            return Number.isFinite(c) && c > 0 ? c : 1;
+        },
+
+        isStackableItem: function(item) {
+            if (!item || item.id == null) return false;
+            return this.getStackMeta(item.id).stackable;
+        },
+
+        canMergeStacks: function(itemA, itemB) {
+            if (!itemA || !itemB) return false;
+            if (Number(itemA.id) !== Number(itemB.id)) return false;
+            return this.isStackableItem(itemA);
+        },
+
+        reloadInventoryAndDraw: async function() {
+            const invLoad = await this.loadPlayerInventoryFromServer();
+            if (!invLoad.success) {
+                alert(invLoad.message || '載入背包失敗');
+                return false;
+            }
+            this.drawIcons();
+            return true;
+        },
+
+        handleInvDrop: async function(from, to) {
+            const inv = window.playerInventory || [];
+            const itemA = inv[from];
+            const itemB = inv[to];
+            if (!itemA) return;
+
+            if (!itemB) {
+                if (this.isStackableItem(itemA) && this.getItemCount(itemA) > 1) {
+                    const dbData = window.ITEM_DATABASE && window.ITEM_DATABASE[String(itemA.id)];
+                    this.showSplitStackPrompt(itemA, dbData, from, to);
+                    return;
+                }
+                await this.moveInvSlot(from, to);
+                return;
+            }
+
+            if (this.canMergeStacks(itemA, itemB)) {
+                await this.mergeStacks(from, to);
+                return;
+            }
+
+            await this.swapItems(from, to);
+        },
+
+        moveInvSlot: async function(from, to) {
+            const username = this.getUsername();
+            if (!username) return;
+            const itemA = window.playerInventory[from];
+            if (!itemA) return;
+
+            try {
+                const res = await fetch(this.API_BASE + '/update-inventory-slots', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username: username,
+                        swaps: [{ instanceId: itemA.instanceId, newSlot: to }],
+                    }),
+                });
+                const result = await res.json();
+                if (!result.success) {
+                    alert(result.message || '移動失敗');
+                    return;
+                }
+                await this.reloadInventoryAndDraw();
+            } catch (err) {
+                console.error('移動物品失敗', err);
+                alert('連線失敗');
+            }
+        },
+
+        mergeStacks: async function(from, to) {
+            const username = this.getUsername();
+            if (!username) return;
+
+            try {
+                const res = await fetch(this.API_BASE + '/merge-inventory-stacks', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: username, fromSlot: from, toSlot: to }),
+                });
+                const result = await res.json();
+                if (!result.success) {
+                    alert(result.message || '合併失敗');
+                    return;
+                }
+                await this.reloadInventoryAndDraw();
+            } catch (err) {
+                console.error('合併物品失敗', err);
+                alert('連線失敗');
+            }
+        },
+
+        showSplitStackPrompt: function(item, dbData, from, to) {
+            const name = (dbData && dbData.name) || ('物品' + item.id);
+            const maxQty = this.getItemCount(item);
+            this.splitStackContext = { from: from, to: to, item: item, maxQty: maxQty };
+
+            let overlay = document.getElementById('split-stack-overlay');
+            if (!overlay) {
+                overlay = document.createElement('div');
+                overlay.id = 'split-stack-overlay';
+                document.body.appendChild(overlay);
+            }
+
+            overlay.className = 'discard-overlay';
+            overlay.innerHTML =
+                '<div class="discard-dialog">' +
+                    '<div style="font-weight:bold;margin-bottom:6px;">分拆到空格</div>' +
+                    '<div style="color:#1a5276;font-weight:bold;">' + name + '</div>' +
+                    '<div style="margin-top:8px;font-size:11px;">移動數量（共 ' + maxQty + '）：' +
+                        '<input id="split-stack-qty-input" type="number" min="1" max="' + maxQty + '" value="1" style="width:52px;margin:0 4px;">' +
+                        '<button type="button" style="padding:2px 8px;font-size:10px;cursor:pointer;" onclick="BookSystem.setSplitStackQtyAll()">全部</button></div>' +
+                    '<div class="discard-dialog-btns">' +
+                        '<button style="background:#3498db;color:white;" onclick="BookSystem.confirmSplitStack()">確定</button>' +
+                        '<button style="background:#bdc3c7;" onclick="BookSystem.cancelSplitStack()">取消</button>' +
+                    '</div>' +
+                '</div>';
+            overlay.style.display = 'flex';
+            overlay.onclick = function(e) {
+                if (e.target === overlay) BookSystem.cancelSplitStack();
+            };
+        },
+
+        cancelSplitStack: function() {
+            this.splitStackContext = null;
+            const overlay = document.getElementById('split-stack-overlay');
+            if (overlay) overlay.style.display = 'none';
+        },
+
+        setSplitStackQtyAll: function() {
+            const ctx = this.splitStackContext;
+            if (!ctx) return;
+            const input = document.getElementById('split-stack-qty-input');
+            if (input) input.value = String(ctx.maxQty);
+        },
+
+        confirmSplitStack: async function() {
+            const ctx = this.splitStackContext;
+            if (!ctx) return;
+
+            const username = this.getUsername();
+            if (!username) return;
+
+            let qty = 1;
+            const input = document.getElementById('split-stack-qty-input');
+            if (input) {
+                qty = parseInt(input.value, 10) || 1;
+                qty = Math.max(1, Math.min(qty, ctx.maxQty));
+            }
+
+            this.cancelSplitStack();
+
+            try {
+                const res = await fetch(this.API_BASE + '/split-inventory-stack', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username: username,
+                        fromSlot: ctx.from,
+                        toSlot: ctx.to,
+                        quantity: qty,
+                    }),
+                });
+                const result = await res.json();
+                if (!result.success) {
+                    alert(result.message || '分拆失敗');
+                    return;
+                }
+                await this.reloadInventoryAndDraw();
+            } catch (err) {
+                console.error('分拆物品失敗', err);
+                alert('連線失敗');
+            }
         },
 
         swapItems: async function(from, to) {
@@ -1431,6 +1632,9 @@ function initBookSystem() {
                 '</div>' +
                 '<div class="item-detail-desc">' + (dbData.description || '沒有說明。') + '</div>' +
                 (statsText ? '<div class="item-detail-stats">' + statsText + '</div>' : '') +
+                (item.creatorName && item.creatorName !== 'System'
+                    ? '<div style="font-size:10px;color:#78281f;text-align:center;margin:4px 0;font-weight:bold;">🧬 製作者：' + item.creatorName + '</div>'
+                    : '') +
                 (actionsHTML ? '<div class="item-detail-actions">' + actionsHTML + '</div>' : '') +
                 '<div class="item-detail-close" onclick="BookSystem.closeItemDetail()">[ 關閉 ]</div>';
 
@@ -2572,6 +2776,7 @@ function initBookSystem() {
                     if (cs.meditateMp) extra = ' · 冥想 +' + cs.meditateMp + ' MP';
                     if (cs.darkRitualHint) extra = ' · ' + cs.darkRitualHint;
                     if (cs.gatherHint) extra = ' · ' + cs.gatherHint;
+                    if (cs.craftHint) extra = ' · ' + cs.craftHint;
                     if (cs.recoveryPct) extra = ' · 回復 ' + cs.recoveryPct + '%上限MP · 冷卻10分';
                     if (cs.hitPct) extra = ' · 命中 +' + cs.hitPct + '%';
                     if (cs.evadePct) extra = ' · 閃避 +' + cs.evadePct + '%';
@@ -2644,6 +2849,13 @@ function initBookSystem() {
             const cs = sk.computedStats || {};
             if (cs.counterBonusPct != null) {
                 desc = `反擊率 +${cs.counterBonusPct}% · 反擊威力 ${cs.counterPowerPct}% · 持續 ${cs.stanceDuration} 回合\n\n${desc}`;
+            }
+            if (sk.meta && sk.meta.skillKind === 'weapon_craft' && window.WeaponCraftConfig) {
+                const recipeLines = window.WeaponCraftConfig.formatRecipeDetailLines(function (id) {
+                    const d = window.ITEM_DATABASE && window.ITEM_DATABASE[String(id)];
+                    return d && d.name;
+                });
+                desc = recipeLines + '\n\n' + desc;
             }
             const existing = document.getElementById('skill-detail-overlay');
             if (existing) existing.remove();
@@ -2812,6 +3024,55 @@ function initBookSystem() {
                     if (overlay) overlay.style.display = 'none';
                 } else {
                     alert('連線未就緒');
+                }
+                return;
+            }
+            if (skillKey === 'life_threading') {
+                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
+                if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
+                if ((window.currentMapConfig?.currentLevel ?? 1) !== 2) return alert('請前往地下城第2層');
+                if (window.myCurrentParty) return alert('採集只能單人進行');
+                if ((window.player?.mp ?? 0) < 5) return alert('MP 不足，需要 5');
+                if (typeof window.setGatherTargetMode === 'function') {
+                    window.setGatherTargetMode(true, 'life_threading');
+                    alert('🧵【採線模式】請點擊粗麻線天風織者');
+                    const overlay = document.getElementById('book-overlay');
+                    if (overlay) overlay.style.display = 'none';
+                } else {
+                    alert('連線未就緒');
+                }
+                return;
+            }
+            if (skillKey === 'life_fur_hunting') {
+                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
+                if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
+                if ((window.currentMapConfig?.currentLevel ?? 1) !== 4) return alert('請前往地下城第4層');
+                if (window.myCurrentParty) return alert('採集只能單人進行');
+                if ((window.player?.mp ?? 0) < 5) return alert('MP 不足，需要 5');
+                if (typeof window.setGatherTargetMode === 'function') {
+                    window.setGatherTargetMode(true, 'life_fur_hunting');
+                    alert('🦌【獵皮模式】請點擊雜色獸皮掌熊');
+                    const overlay = document.getElementById('book-overlay');
+                    if (overlay) overlay.style.display = 'none';
+                } else {
+                    alert('連線未就緒');
+                }
+                return;
+            }
+
+            const craftSk = (this._skillsPageData || window.playerSkills || []).find(function (s) {
+                return s.skillKey === skillKey;
+            });
+            if (craftSk?.meta?.skillKind === 'weapon_craft' ||
+                skillKey === 'life_craft_sword' || skillKey === 'life_craft_axe' ||
+                skillKey === 'life_craft_spear' || skillKey === 'life_craft_bow') {
+                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
+                if (typeof this.openCraftUI === 'function') {
+                    this.openCraftUI(skillKey);
+                } else if (window.CraftUI) {
+                    window.CraftUI.open(skillKey);
+                } else {
+                    alert('鍛造介面未載入');
                 }
                 return;
             }

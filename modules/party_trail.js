@@ -153,6 +153,53 @@ export function getChainSlot(leader, chainIndex, payload = null) {
     return walkBackFrom(gx, gy, Number(backDx) || 0, Number(backDy) || 0, chainIndex);
 }
 
+function isWalkableCell(mapConfig, gx, gy) {
+    if (!mapConfig?.collisionMapData) return true;
+    const row = mapConfig.collisionMapData[gy];
+    if (!row) return false;
+    return row[gx] === 0;
+}
+
+/** 隊伍傳送落點：先 getChainSlot，牆格則沿 trail 或 BFS 找最近可走格 */
+export function resolveWalkableChainSlot(mapConfig, leader, chainIndex, payload = null) {
+    const slot = getChainSlot(leader, chainIndex, payload);
+    if (!mapConfig?.collisionMapData || isWalkableCell(mapConfig, slot.x, slot.y)) {
+        return slot;
+    }
+
+    const leaderGx = leader?.gridX ?? payload?.gridX ?? slot.x;
+    const leaderGy = leader?.gridY ?? payload?.gridY ?? slot.y;
+    const safeTrail = sanitizeTrailHistory(leaderGx, leaderGy, payload?.trailHistory)
+        ?? sanitizeTrailHistory(leaderGx, leaderGy, getHistory(leader));
+    if (safeTrail) {
+        for (let i = 1; i < safeTrail.length; i++) {
+            const [tx, ty] = safeTrail[i];
+            if (isWalkableCell(mapConfig, tx, ty)) return { x: tx, y: ty };
+        }
+    }
+
+    const width = mapConfig.width ?? 64;
+    const height = mapConfig.height ?? 64;
+    const visited = new Set([`${slot.x},${slot.y}`]);
+    const queue = [[slot.x, slot.y]];
+
+    while (queue.length > 0) {
+        const [x, y] = queue.shift();
+        if (isWalkableCell(mapConfig, x, y)) return { x, y };
+        for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+            const key = `${nx},${ny}`;
+            if (visited.has(key)) continue;
+            visited.add(key);
+            queue.push([nx, ny]);
+        }
+    }
+
+    return slot;
+}
+
 /** 入場時初始化 positionHistory 鏈 */
 export function seedTrailHistory(gx, gy, backDx, backDy, length = MAX_TRAIL) {
     const hist = [[gx, gy]];

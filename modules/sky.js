@@ -1,5 +1,8 @@
 // sky.js — BUILD:20260621g
 
+/** boot 時校驗；月相滿月閾值 0.985 = rev 2 */
+export const SKY_REVISION = 2;
+
 const SUNRISE_MIN = 6 * 60 + 30;   // 06:30 日出（東/右）
 const SUNSET_MIN  = 18 * 60 + 30;  // 18:30 日落（西/左）
 const DAWN_START  = 5 * 60 + 30;   // 05:30 黎明
@@ -607,7 +610,8 @@ function drawMoonBody(ctx, x, y, r, lunarDay, waxing) {
     const illum = getMoonIllumination(lunarDay);
     if (illum < 0.015) return;
 
-    if (illum > 0.92) {
+    // 僅農曆十五、十六（照度 ≥ ~0.978）畫滿圓；十七起走月相繪製
+    if (illum > 0.985) {
         ctx.save();
         ctx.shadowColor = 'rgba(255,252,235,0.22)';
         ctx.shadowBlur = 4;

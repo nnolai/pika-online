@@ -7,7 +7,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="pika-client-build" content="ver_2_7_2026_16">
+    <meta name="pika-client-build" content="ver_3_7_2026_19">
     <meta name="pika-api-base" content="https://molai.mycloudnas.com:3001">
     <title>Pika Online - 模組化 Mode 7 版本</title>
     <link rel="icon" href="favicon.ico">
@@ -275,23 +275,14 @@
             return j > 0 ? p.slice(0, j) : '';
         }
 
-        function readInlineBuild() {
-            var m = document.querySelector('meta[name="pika-client-build"]');
-            var b = m && m.content && m.content.trim();
-            if (b && b.indexOf('ver_') === 0) return b;
-            if (window.__PIKA_BUILD__ && String(window.__PIKA_BUILD__).indexOf('ver_') === 0) {
-                return window.__PIKA_BUILD__;
-            }
-            return null;
-        }
-
         var appBase = getAppBasePath();
-        var bootstrapBuild = readInlineBuild() || ('boot_' + Date.now());
-        var bootUrlT = new URLSearchParams(window.location.search).get('_t');
-        var cvImportV = bootstrapBuild + (bootUrlT ? '_' + bootUrlT : '_init_' + Date.now());
+        var cvImportV = 'boot_' + Date.now();
         var cvMod = await import('./modules/client_version.js?v=' + encodeURIComponent(cvImportV));
         var v = await cvMod.runBootVersionGate(appBase);
         if (!v) return;
+        if (typeof cvMod.installBfcacheHandler === 'function') {
+            cvMod.installBfcacheHandler(v);
+        }
         var moduleCacheV = (typeof cvMod.getModuleCacheVersion === 'function')
             ? (cvMod.getModuleCacheVersion(v) || v)
             : v;
@@ -301,6 +292,35 @@
             window.__PIKA_startVersionPolling = cvMod.startVersionPolling;
         }
         var shopWeaponUrl = location.origin + appBase + '/shop/weapon_shop.js?v=' + encodeURIComponent(v);
+
+        function bustModuleCache(reason) {
+            console.error('[Pika] ' + reason + ', busting module cache…');
+            var bustUrl = new URL(window.location.href);
+            bustUrl.searchParams.set('_t', String(Date.now()));
+            bustUrl.searchParams.set('_bn', String(Date.now()));
+            window.location.replace(bustUrl.toString());
+        }
+
+        async function verifySkyModule(build, base, nonce) {
+            var origin = location.origin;
+            var skyUrl = origin + base + '/modules/sky.js?v=' + encodeURIComponent(build) + '&_bn=' + encodeURIComponent(nonce);
+            var sky = await import(skyUrl);
+            if (sky.SKY_REVISION !== 2) {
+                var bustKey = 'pika_sky_bust_attempt';
+                var attempts = parseInt(sessionStorage.getItem(bustKey) || '0', 10);
+                if (attempts >= 2) {
+                    console.error('[Pika] sky.js outdated (rev=' + sky.SKY_REVISION + ') after bust — upload modules/sky.js to NAS');
+                    var st = document.getElementById('st');
+                    if (st) st.textContent = '天空模組版本過舊，請重新整理或聯絡管理員';
+                    return true;
+                }
+                sessionStorage.setItem(bustKey, String(attempts + 1));
+                bustModuleCache('sky.js outdated (rev=' + sky.SKY_REVISION + ')');
+                return false;
+            }
+            sessionStorage.removeItem('pika_sky_bust_attempt');
+            return true;
+        }
 
         (function installImportMaps(build, base, nonce) {
             var origin = location.origin;
@@ -348,6 +368,26 @@
             Object.keys(shopCross).forEach(function (key) {
                 shopScope[key] = shopCross[key] + versionQuery(key);
             });
+            var mapsDir = base + '/maps/';
+            var mapsScope = scopeWithVersion(mapsDir, [
+                'map003.js', 'map004.js', 'map004_portal.js', 'map004_deep.js'
+            ]);
+            var mapsCross = {
+                '../modules/hud.js': origin + moduleDir + 'hud.js',
+                '../modules/network.js': origin + moduleDir + 'network.js',
+                '../modules/adventure_rank.js': origin + moduleDir + 'adventure_rank.js',
+                '../modules/party_train_visual.js': origin + moduleDir + 'party_train_visual.js',
+                '../modules/party_trail.js': origin + moduleDir + 'party_trail.js',
+                '../modules/party.js': origin + moduleDir + 'party.js',
+                '../modules/gather.js': origin + moduleDir + 'gather.js',
+                '../modules/rendering.js': origin + moduleDir + 'rendering.js',
+                '../battle/BattleEngine.js': origin + battleDir + 'BattleEngine.js',
+                '../pet/pet_renderer.js': origin + base + '/pet/pet_renderer.js'
+            };
+            Object.keys(mapsCross).forEach(function (key) {
+                var file = key.split('/').pop();
+                mapsScope[key] = mapsCross[key] + versionQuery(file);
+            });
             moduleScope['../maps/map003.js'] = origin + base + '/maps/map003.js' + versionQuery('map003.js');
             moduleScope['../maps/map004.js'] = origin + base + '/maps/map004.js' + versionQuery('map004.js');
             moduleScope['../model/player_move.js'] = origin + base + '/model/player_move.js' + versionQuery('player_move.js');
@@ -356,10 +396,12 @@
             var moduleScopeUrl = origin + moduleDir;
             var shopScopeUrl = origin + shopDir;
             var battleScopeUrl = origin + battleDir;
+            var mapsScopeUrl = origin + mapsDir;
             var scopes = {};
             scopes[moduleScopeUrl] = moduleScope;
             scopes[shopScopeUrl] = shopScope;
             scopes[battleScopeUrl] = battleScope;
+            scopes[mapsScopeUrl] = mapsScope;
             var el = document.createElement('script');
             el.type = 'importmap';
             el.textContent = JSON.stringify({ scopes: scopes });
@@ -390,13 +432,6 @@
                 var st = document.getElementById('st');
                 if (st) st.textContent = '商店模組版本過舊，請重新整理或聯絡管理員';
                 return false;
-            }
-            function bustModuleCache(reason) {
-                console.error('[Pika] ' + reason + ', busting module cache…');
-                var bustUrl = new URL(window.location.href);
-                bustUrl.searchParams.set('_t', String(Date.now()));
-                bustUrl.searchParams.set('_bn', String(Date.now()));
-                window.location.replace(bustUrl.toString());
             }
             var advShop = registry['adventure_shop.js'];
             var shopRev = advShop && advShop.ADVENTURE_SHOP_REVISION;
@@ -442,6 +477,7 @@
                 ['script', 'item/weapon_instance_stats.js'],
                 ['script', 'item/item_icon.js'],
                 ['script', 'function/book.js'],
+                ['script', 'function/craft_ui.js'],
                 ['script', 'function/action.js'],
                 ['module', './battle/main.js'],
                 ['module', './battle/attack_effects.js'],
@@ -473,6 +509,8 @@
         }
 
         if (!(await preloadShopModules(moduleCacheV, appBase, bootNonce))) return;
+
+        if (!(await verifySkyModule(moduleCacheV, appBase, bootNonce))) return;
 
         await bootGameScripts();
         console.log('[Pika] build=' + v + ' cache=' + moduleCacheV + ' nonce=' + bootNonce + ' base=' + appBase + ' shop=' + shopWeaponUrl + ' detailRev=' + (window.__PIKA_SHOP_REGISTRY?.['shop_ui_shared.js']?.SHOP_DETAIL_REVISION ?? '?'));

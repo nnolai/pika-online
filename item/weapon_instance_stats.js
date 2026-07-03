@@ -38,6 +38,29 @@ function rollWeaponStats(statsRange) {
     return stats;
 }
 
+function rollCraftWeaponStats(statsRange, skillLv, weaponTier) {
+    if (!statsRange || typeof statsRange !== 'object') return {};
+    const diff = Math.max(0, (skillLv || 1) - (weaponTier || 1));
+    const bias = Math.min(1, diff * 0.1);
+    const stats = {};
+    for (const key of Object.keys(statsRange)) {
+        const statKey = key === 'attackerAgi' ? 'agi' : key;
+        const range = statsRange[key];
+        if (!Array.isArray(range) || range.length < 2) continue;
+        const min = Number(range[0]) || 0;
+        const max = Number(range[1]) || min;
+        let val;
+        if (max <= min) {
+            val = min;
+        } else {
+            const roll = bias + (1 - bias) * Math.random();
+            val = min + Math.round((max - min) * roll);
+        }
+        if (val > 0) stats[statKey] = val;
+    }
+    return stats;
+}
+
 function statsFromDbRow(row) {
     if (!row) return {};
     const stats = {};
@@ -134,6 +157,7 @@ const api = {
     WEAPON_ITEM_META,
     rollFromRange,
     rollWeaponStats,
+    rollCraftWeaponStats,
     statsFromDbRow,
     statsToDbColumns,
     sumWeaponBonuses,

@@ -183,6 +183,7 @@ CREATE TABLE `users` (
   `bp_data` text DEFAULT NULL,
   `ele_data` text DEFAULT NULL,
   `last_login` varchar(100) DEFAULT NULL,
+  `last_ip` varchar(45) DEFAULT NULL,
   `max_hp` int(11) DEFAULT 100,
   `max_mp` int(11) DEFAULT 50,
   `gold` int(11) DEFAULT 0,
