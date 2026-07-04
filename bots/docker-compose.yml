@@ -1,0 +1,12 @@
+services:
+  pika-bots:
+    build:
+      context: ..
+      dockerfile: bots/Dockerfile
+    environment:
+      SERVER_URL: ${SERVER_URL:-https://molai.mycloudnas.com:3001}
+      BOT_COUNT: ${BOT_COUNT:-50}
+      BOT_OFFSET: ${BOT_OFFSET:-1}
+      BOT_PASSWORD: ${BOT_PASSWORD:-123123}
+      NODE_TLS_REJECT_UNAUTHORIZED: "0"
+    restart: unless-stopped
