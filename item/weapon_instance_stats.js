@@ -6,6 +6,7 @@ const STAT_DB_MAP = {
     crit: 'ext_str',
     ctr: 'ext_tgh',
     agi: 'ext_agi',
+    evade: 'ext_vit',
 };
 
 const DB_STAT_KEYS = Object.entries(STAT_DB_MAP).map(([stat, col]) => ({ stat, col }));
@@ -76,12 +77,14 @@ function statsFromDbRow(row) {
 }
 
 function statsToDbColumns(stats) {
-    const cols = { atk: 0, def: 0, ext_mag: 0, ext_str: 0, ext_tgh: 0, ext_agi: 0 };
+    const cols = { atk: 0, def: 0, ext_mag: 0, ext_str: 0, ext_tgh: 0, ext_agi: 0, ext_vit: 0 };
     if (!stats) return cols;
     for (const { stat, col } of DB_STAT_KEYS) {
         if (stats[stat] != null) cols[col] = Number(stats[stat]) || 0;
     }
     if (stats.def != null) cols.def = Number(stats.def) || 0;
+    if (stats.hp != null) cols.ext_tgh = Number(stats.hp) || 0;
+    if (stats.mp != null) cols.ext_mag = Number(stats.mp) || 0;
     return cols;
 }
 
@@ -98,15 +101,55 @@ function sumWeaponBonuses(weaponRowOrStats) {
     };
 }
 
+function sumArmorBonuses(armorRowOrStats) {
+    const stats = armorRowOrStats?.stats
+        ? armorRowOrStats.stats
+        : statsFromDbRow(armorRowOrStats);
+    return {
+        def: Number(stats.def) || 0,
+        evade: Number(stats.evade) || 0,
+    };
+}
+
+function sumFeetBonuses(feetRowOrStats) {
+    const stats = feetRowOrStats?.stats
+        ? feetRowOrStats.stats
+        : statsFromDbRow(feetRowOrStats);
+    return {
+        def: Number(stats.def) || 0,
+        agi: Number(stats.agi) || 0,
+    };
+}
+
+function sumHeadBonuses(headRowOrStats) {
+    if (!headRowOrStats) return { def: 0, hp: 0, mp: 0 };
+    if (headRowOrStats.stats) {
+        return {
+            def: Number(headRowOrStats.stats.def) || 0,
+            hp: Number(headRowOrStats.stats.hp) || 0,
+            mp: Number(headRowOrStats.stats.mp) || 0,
+        };
+    }
+    return {
+        def: Number(headRowOrStats.def) || 0,
+        hp: Number(headRowOrStats.ext_tgh) || 0,
+        mp: Number(headRowOrStats.ext_mag) || 0,
+    };
+}
+
 function formatStatsRangePreview(dbData) {
     if (!dbData) return '';
     const range = dbData.statsRange || {};
     const parts = [];
     if (range.atk) parts.push('ATK ' + range.atk[0] + '–' + range.atk[1]);
+    if (range.def) parts.push('DEF ' + range.def[0] + '–' + range.def[1]);
     if (range.hit) parts.push('命中 +' + range.hit[0] + '–' + range.hit[1] + '%');
+    if (range.evade) parts.push('閃避 +' + range.evade[0] + '–' + range.evade[1] + '%');
     if (range.crit) parts.push('暴擊 +' + range.crit[0] + '–' + range.crit[1] + '%');
     if (range.ctr) parts.push('反擊 +' + range.ctr[0] + '–' + range.ctr[1] + '%');
     if (range.agi) parts.push('敏捷 +' + range.agi[0] + '–' + range.agi[1]);
+    if (range.hp) parts.push('HP +' + range.hp[0] + '–' + range.hp[1]);
+    if (range.mp) parts.push('MP +' + range.mp[0] + '–' + range.mp[1]);
     return parts.join(' · ');
 }
 
@@ -115,14 +158,19 @@ function formatRolledStats(stats, dbData) {
     const s = stats || {};
     const range = (dbData && dbData.statsRange) || {};
     const hasRolledAtk = (Number(s.atk) || 0) > 0;
+    const hasRolledDef = (Number(s.def) || 0) > 0;
 
     if (s.atk) parts.push('ATK ' + s.atk);
     else if (range.atk) parts.push('ATK ' + range.atk[0] + '–' + range.atk[1]);
 
     if (s.def) parts.push('DEF ' + s.def);
+    else if (range.def) parts.push('DEF ' + range.def[0] + '–' + range.def[1]);
 
     if (s.hit) parts.push('命中 +' + s.hit + '%');
     else if (!hasRolledAtk && range.hit) parts.push('命中 +' + range.hit[0] + '–' + range.hit[1] + '%');
+
+    if (s.evade) parts.push('閃避 +' + s.evade + '%');
+    else if (!hasRolledDef && range.evade) parts.push('閃避 +' + range.evade[0] + '–' + range.evade[1] + '%');
 
     if (s.crit) parts.push('暴擊 +' + s.crit + '%');
     else if (!hasRolledAtk && range.crit) parts.push('暴擊 +' + range.crit[0] + '–' + range.crit[1] + '%');
@@ -132,6 +180,12 @@ function formatRolledStats(stats, dbData) {
 
     if (s.agi) parts.push('敏捷 +' + s.agi);
     else if (!hasRolledAtk && range.agi) parts.push('敏捷 +' + range.agi[0] + '–' + range.agi[1]);
+
+    if (s.hp) parts.push('HP +' + s.hp);
+    else if (!hasRolledDef && range.hp) parts.push('HP +' + range.hp[0] + '–' + range.hp[1]);
+
+    if (s.mp) parts.push('MP +' + s.mp);
+    else if (!hasRolledDef && range.mp) parts.push('MP +' + range.mp[0] + '–' + range.mp[1]);
 
     return parts.join(' · ');
 }
@@ -152,6 +206,33 @@ function applyWeaponBonusesToUnit(unit, bonus) {
     return unit;
 }
 
+function applyArmorBonusesToUnit(unit, bonus) {
+    if (!unit || !bonus) return unit;
+    unit.def = (Number(unit.def) || 0) + (Number(bonus.def) || 0);
+    unit.evadeBonus = (Number(unit.evadeBonus) || 0) + (Number(bonus.evade) || 0);
+    return unit;
+}
+
+function applyFeetBonusesToUnit(unit, bonus) {
+    if (!unit || !bonus) return unit;
+    unit.def = (Number(unit.def) || 0) + (Number(bonus.def) || 0);
+    unit.agi = (Number(unit.agi) || 0) + (Number(bonus.agi) || 0);
+    return unit;
+}
+
+function applyHeadBonusesToUnit(unit, bonus) {
+    if (!unit || !bonus) return unit;
+    const hpBonus = Number(bonus.hp) || 0;
+    const mpBonus = Number(bonus.mp) || 0;
+    unit.def = (Number(unit.def) || 0) + (Number(bonus.def) || 0);
+    unit.maxHp = (Number(unit.maxHp) || Number(unit.hp) || 0) + hpBonus;
+    if (unit.hp != null) unit.hp = (Number(unit.hp) || 0) + hpBonus;
+    unit.maxMp = (Number(unit.maxMp) || Number(unit.mp) || 0) + mpBonus;
+    if (unit.mp != null) unit.mp = (Number(unit.mp) || 0) + mpBonus;
+    if (unit.curMp != null) unit.curMp = (Number(unit.curMp) || 0) + mpBonus;
+    return unit;
+}
+
 const api = {
     STAT_DB_MAP,
     WEAPON_ITEM_META,
@@ -161,7 +242,13 @@ const api = {
     statsFromDbRow,
     statsToDbColumns,
     sumWeaponBonuses,
+    sumArmorBonuses,
+    sumFeetBonuses,
+    sumHeadBonuses,
     applyWeaponBonusesToUnit,
+    applyArmorBonusesToUnit,
+    applyFeetBonusesToUnit,
+    applyHeadBonusesToUnit,
     formatStatsRangePreview,
     formatRolledStats,
     truncateText,

@@ -61,7 +61,7 @@ const INV_COLS = 5;
 const INV_SLOTS = 20;
 
 const mainOptions = [
-    { icon: '🛒', label: '買', action: 'buy', disabled: true },
+    { icon: '🛒', label: '買', action: 'buy', disabled: false },
     { icon: '💰', label: '賣', action: 'sell' },
     { icon: '📖', label: '學習技能', action: 'skill' },
     { icon: '🗑️', label: '忘記技能', action: 'forget' },

@@ -1,4 +1,4 @@
-// craft_ui.js — 武器鍛造拖放介面（內嵌 WeaponCraftConfig，與 skill/weapon_craft_config.js 同步）
+// craft_ui.js — 武器／防具製作拖放介面（內嵌 WeaponCraftConfig / ArmorCraftConfig，與 skill/*_craft_config.js 同步）
 
 (function () {
     // 內嵌鍛造配方（避免 NAS 未上傳 skill/ 子目錄時客戶端缺設定）
@@ -71,9 +71,135 @@
         };
     }
 
-    const embeddedCraftConfig = buildEmbeddedWeaponCraftConfig();
+    const embeddedWeaponCraftConfig = buildEmbeddedWeaponCraftConfig();
     if (typeof window !== 'undefined' && !window.WeaponCraftConfig) {
-        window.WeaponCraftConfig = embeddedCraftConfig;
+        window.WeaponCraftConfig = embeddedWeaponCraftConfig;
+    }
+
+    function buildEmbeddedArmorCraftConfig() {
+        const CRAFT_BASE = { body: 450, feet: 460, head: 470, mage_head: 480 };
+        const CRAFT_SKILL_MAP = {
+            life_craft_body: 'body',
+            life_craft_feet: 'feet',
+            life_craft_head: 'head',
+            life_craft_mage_head: 'mage_head',
+        };
+        function getWoodItemId(tier) { return 300 + tier; }
+        function getOreItemId(tier) { return 310 + tier; }
+        function getFurItemId(tier) { return 320 + tier; }
+        function getThreadItemId(tier) { return 330 + tier; }
+        function clampTier(tier) { return Math.max(1, Math.min(10, parseInt(tier, 10) || 1)); }
+        function labelMaterials(materials, getItemName) {
+            if (typeof getItemName === 'function') {
+                materials.forEach((m) => {
+                    m.label = getItemName(m.itemId) || ('物品' + m.itemId);
+                });
+            }
+            return materials;
+        }
+        function getBodyRecipe(t) {
+            if (t === 1) {
+                return [
+                    { itemId: getThreadItemId(1), qty: 5 },
+                    { itemId: getFurItemId(1), qty: 5 },
+                ];
+            }
+            return [
+                { itemId: getThreadItemId(t - 1), qty: 2 },
+                { itemId: getFurItemId(t - 1), qty: 2 },
+                { itemId: getThreadItemId(t), qty: 5 },
+                { itemId: getFurItemId(t), qty: 5 },
+            ];
+        }
+        function getFeetRecipe(t) {
+            if (t === 1) return getBodyRecipe(1);
+            return [
+                { itemId: getWoodItemId(t - 1), qty: 2 },
+                { itemId: getOreItemId(t - 1), qty: 2 },
+                { itemId: getThreadItemId(t), qty: 5 },
+                { itemId: getFurItemId(t), qty: 5 },
+            ];
+        }
+        function getHeadRecipe(t) {
+            if (t === 1) return getBodyRecipe(1);
+            return [
+                { itemId: getWoodItemId(t), qty: 4 },
+                { itemId: getThreadItemId(t), qty: 5 },
+                { itemId: getFurItemId(t), qty: 5 },
+            ];
+        }
+        function getMageHeadRecipe(t) {
+            if (t === 1) return getBodyRecipe(1);
+            return [
+                { itemId: getOreItemId(t), qty: 4 },
+                { itemId: getThreadItemId(t), qty: 5 },
+                { itemId: getFurItemId(t), qty: 5 },
+            ];
+        }
+        const RECIPE_BUILDERS = {
+            body: getBodyRecipe,
+            feet: getFeetRecipe,
+            head: getHeadRecipe,
+            mage_head: getMageHeadRecipe,
+        };
+        function getCraftRecipe(craftClass, tier, getItemName) {
+            const t = clampTier(tier);
+            const builder = RECIPE_BUILDERS[craftClass];
+            if (!builder) return { tier: t, materials: [], mpCost: 20 * t };
+            return { tier: t, materials: labelMaterials(builder(t), getItemName), mpCost: 20 * t };
+        }
+        function getCraftOutputItemId(craftClass, tier) {
+            const base = CRAFT_BASE[craftClass];
+            if (!base) return null;
+            return base + clampTier(tier);
+        }
+        function getCraftClassForSkill(skillKey) {
+            return CRAFT_SKILL_MAP[skillKey] || null;
+        }
+        function computeCraftSkillExp(skillLv, armorTier) {
+            const diff = (skillLv || 1) - (armorTier || 1);
+            return diff >= 0 ? Math.max(5, 20 - 5 * diff) : 5;
+        }
+        function formatRecipeSummary(recipe) {
+            if (!recipe?.materials?.length) return '';
+            const parts = recipe.materials.map((m) => (m.label || ('#' + m.itemId)) + '×' + m.qty);
+            parts.push('MP ' + recipe.mpCost);
+            return parts.join('、');
+        }
+        const EXTRAPOLATION_NOTES = {
+            body: 'LV5–10 依此類推（2×(T-1)線皮 + 5×T線 + 5×T皮，MP 20×T）',
+            feet: 'LV5–10 依此類推（2×(T-1)木礦 + 5×T線 + 5×T皮，MP 20×T）',
+            head: 'LV5–10 依此類推（4×T木 + 5×T線 + 5×T皮，MP 20×T）',
+            mage_head: 'LV5–10 依此類推（4×T礦 + 5×T線 + 5×T皮，MP 20×T）',
+        };
+        function formatRecipeDetailLines(craftClass, getItemName) {
+            const lines = [];
+            for (let t = 1; t <= 4; t++) {
+                const r = getCraftRecipe(craftClass, t, getItemName);
+                lines.push('LV' + t + '：' + formatRecipeSummary(r));
+            }
+            lines.push(EXTRAPOLATION_NOTES[craftClass] || 'LV5–10 依此類推（MP 20×T）');
+            return lines.join('\n');
+        }
+        return {
+            CRAFT_BASE,
+            CRAFT_SKILL_MAP,
+            getWoodItemId,
+            getOreItemId,
+            getFurItemId,
+            getThreadItemId,
+            getCraftRecipe,
+            getCraftOutputItemId,
+            getCraftClassForSkill,
+            computeCraftSkillExp,
+            formatRecipeSummary,
+            formatRecipeDetailLines,
+        };
+    }
+
+    const embeddedArmorCraftConfig = buildEmbeddedArmorCraftConfig();
+    if (typeof window !== 'undefined' && !window.ArmorCraftConfig) {
+        window.ArmorCraftConfig = embeddedArmorCraftConfig;
     }
 
     const STYLE_ID = 'craft-ui-styles';
@@ -115,10 +241,6 @@
         `;
     }
 
-    function getCfg() {
-        return window.WeaponCraftConfig || embeddedCraftConfig;
-    }
-
     function getClientBuildLabel() {
         try {
             const meta = document.querySelector('meta[name="pika-client-build"]');
@@ -134,11 +256,23 @@
         return (d && d.name) || ('物品' + itemId);
     }
 
+    function resolveCraftKind(skillKey) {
+        const wCfg = window.WeaponCraftConfig || embeddedWeaponCraftConfig;
+        if (wCfg.getCraftClassForSkill(skillKey)) return 'weapon';
+        const aCfg = window.ArmorCraftConfig || embeddedArmorCraftConfig;
+        if (aCfg.getCraftClassForSkill(skillKey)) return 'armor';
+        return null;
+    }
+
     function isCraftMaterial(dbData, itemId) {
         const id = Number(itemId);
         if (id >= 301 && id <= 310) return true;
         if (id >= 311 && id <= 320) return true;
-        return !!(dbData && dbData.type === 'material' && (dbData.subType === 'wood' || dbData.subType === 'ore'));
+        if (id >= 321 && id <= 330) return true;
+        if (id >= 331 && id <= 340) return true;
+        return !!(dbData && dbData.type === 'material' &&
+            (dbData.subType === 'wood' || dbData.subType === 'ore' ||
+             dbData.subType === 'fur' || dbData.subType === 'thread'));
     }
 
     const CraftUI = {
@@ -146,16 +280,50 @@
         skillKey: null,
         skillName: '',
         skillLv: 1,
+        craftKind: 'weapon',
         tier: 1,
         slots: [],
         drag: null,
         _dragJustEnded: false,
 
+        getCfg: function () {
+            if (this.craftKind === 'armor') {
+                return window.ArmorCraftConfig || embeddedArmorCraftConfig;
+            }
+            return window.WeaponCraftConfig || embeddedWeaponCraftConfig;
+        },
+
+        getCraftClass: function () {
+            return this.getCfg().getCraftClassForSkill(this.skillKey);
+        },
+
+        refreshSkillLevel: function () {
+            const sk = (window.playerSkills || []).find((s) => s.skillKey === this.skillKey)
+                || (BookSystem._skillsPageData || []).find((s) => s.skillKey === this.skillKey);
+            if (sk) this.skillLv = sk.level || 1;
+        },
+
+        getMaxCraftTier: function () {
+            return Math.min(10, Math.max(1, this.skillLv || 1));
+        },
+
+        buildRecipe: function () {
+            const cfg = this.getCfg();
+            const craftClass = this.getCraftClass();
+            if (this.craftKind === 'armor') {
+                return cfg.getCraftRecipe(craftClass, this.tier, getItemName);
+            }
+            return cfg.getCraftRecipe(this.tier, getItemName);
+        },
+
         open: async function (skillKey) {
-            const cfg = getCfg();
-            if (!cfg) return alert('鍛造設定載入失敗，請重新整理（build ' + getClientBuildLabel() + '）');
+            const craftKind = resolveCraftKind(skillKey);
+            if (!craftKind) return alert('未知的製作技能');
+            this.craftKind = craftKind;
+            const cfg = this.getCfg();
+            if (!cfg) return alert('製作設定載入失敗，請重新整理（build ' + getClientBuildLabel() + '）');
             const craftClass = cfg.getCraftClassForSkill(skillKey);
-            if (!craftClass) return alert('未知的鍛造技能');
+            if (!craftClass) return alert('未知的製作技能');
 
             const sk = (window.playerSkills || []).find((s) => s.skillKey === skillKey)
                 || (BookSystem._skillsPageData || []).find((s) => s.skillKey === skillKey);
@@ -206,8 +374,7 @@
         },
 
         initSlots: function () {
-            const cfg = getCfg();
-            const recipe = cfg.getCraftRecipe(this.tier, getItemName);
+            const recipe = this.buildRecipe();
             this.slots = recipe.materials.map((m) => ({
                 itemId: m.itemId,
                 qty: m.qty,
@@ -217,12 +384,12 @@
         },
 
         getRecipe: function () {
-            return getCfg().getCraftRecipe(this.tier, getItemName);
+            return this.buildRecipe();
         },
 
         getOutputItemId: function () {
-            const craftClass = getCfg().getCraftClassForSkill(this.skillKey);
-            return getCfg().getCraftOutputItemId(craftClass, this.tier);
+            const craftClass = this.getCraftClass();
+            return this.getCfg().getCraftOutputItemId(craftClass, this.tier);
         },
 
         getMaterialInvEntries: function () {
@@ -255,6 +422,12 @@
         },
 
         getCraftBlockReason: function () {
+            this.refreshSkillLevel();
+            const maxTier = this.getMaxCraftTier();
+            if (this.tier > maxTier) {
+                const targetLabel = this.craftKind === 'armor' ? '裝備' : '武器';
+                return '製作技能需達 LV' + this.tier + ' 才能製作 LV' + this.tier + ' ' + targetLabel;
+            }
             const recipe = this.getRecipe();
             const curMp = this.getPlayerMp();
             if (!this.materialsReady()) return '請放滿所需材料';
@@ -270,7 +443,10 @@
 
         render: function () {
             if (!this.overlay) return;
-            const cfg = getCfg();
+            this.refreshSkillLevel();
+            const maxTier = this.getMaxCraftTier();
+            if (this.tier > maxTier) this.tier = maxTier;
+            const cfg = this.getCfg();
             const recipe = this.getRecipe();
             const outputId = this.getOutputItemId();
             const outDb = window.ITEM_DATABASE && window.ITEM_DATABASE[String(outputId)];
@@ -283,9 +459,12 @@
             const maxMp = Math.max(0, Number(window.player?.maxMp ?? curMp));
             const mpOk = curMp >= recipe.mpCost;
             const mpLineClass = mpOk ? '' : ' craft-mp-warn';
+            const tierLabel = this.craftKind === 'armor' ? '選擇裝備等級' : '選擇武器等級';
+            const defaultTarget = this.craftKind === 'armor' ? ('裝備 LV' + this.tier) : ('武器 LV' + this.tier);
+            const emptyInvMsg = '背包沒有木／礦／皮／線材料';
 
             let tierBtns = '';
-            for (let t = 1; t <= 10; t++) {
+            for (let t = 1; t <= maxTier; t++) {
                 tierBtns += '<button type="button" class="craft-tier-btn' + (t === this.tier ? ' active' : '') +
                     '" data-tier="' + t + '">LV' + t + '</button>';
             }
@@ -304,16 +483,16 @@
             this.getMaterialInvEntries().forEach((ent) => {
                 invHtml += '<div class="craft-inv-slot" data-inv="' + ent.index + '" id="craft-inv-' + ent.index + '"></div>';
             });
-            if (!invHtml) invHtml = '<div style="grid-column:1/-1;text-align:center;padding:8px;color:#666;">背包沒有木／礦材料</div>';
+            if (!invHtml) invHtml = '<div style="grid-column:1/-1;text-align:center;padding:8px;color:#666;">' + emptyInvMsg + '</div>';
 
             this.overlay.innerHTML =
                 '<div class="craft-panel" onclick="event.stopPropagation()">' +
                     '<div class="craft-title">🔨 ' + this.skillName + ' <span style="font-size:12px;">Lv.' + this.skillLv + '</span></div>' +
-                    '<div style="text-align:center;font-size:10px;color:#5d4037;">選擇武器等級</div>' +
+                    '<div style="text-align:center;font-size:10px;color:#5d4037;">' + tierLabel + '</div>' +
                     '<div class="craft-tier-row">' + tierBtns + '</div>' +
                     '<div class="craft-mat-row">' + matSlots + '</div>' +
                     '<div class="craft-preview">' +
-                        '<div><b>目標：</b>' + (outDb?.name || ('武器 LV' + this.tier)) + '</div>' +
+                        '<div><b>目標：</b>' + (outDb?.name || defaultTarget) + '</div>' +
                         (previewStats ? '<div>' + previewStats + '</div>' : '') +
                         '<div><b>需要：</b>' + needLine + '</div>' +
                         '<div class="' + mpLineClass.trim() + '"><b>MP：</b>' + curMp + '/' + maxMp +
@@ -548,24 +727,25 @@
                 }));
             const submitBtn = this.overlay && this.overlay.querySelector('#craft-submit-btn');
             if (submitBtn) submitBtn.disabled = true;
+            const endpoint = this.craftKind === 'armor' ? '/craft-armor' : '/craft-weapon';
+            const tierField = this.craftKind === 'armor' ? 'armorTier' : 'weaponTier';
+            const failMsg = this.craftKind === 'armor' ? '製作失敗' : '鍛造失敗';
+            const okMsg = this.craftKind === 'armor' ? '製作成功' : '鍛造成功';
             try {
-                const res = await fetch(BookSystem.API_BASE + '/craft-weapon', {
+                const body = { charId, skillKey: this.skillKey, materials };
+                body[tierField] = this.tier;
+                const res = await fetch(BookSystem.API_BASE + endpoint, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        charId,
-                        skillKey: this.skillKey,
-                        weaponTier: this.tier,
-                        materials,
-                    }),
+                    body: JSON.stringify(body),
                 });
                 const data = await res.json();
-                if (!data.success) return alert(data.message || '鍛造失敗');
+                if (!data.success) return alert(data.message || failMsg);
                 if (window.player) {
                     window.player.hp = data.hp;
                     window.player.mp = data.mp;
                 }
-                alert(data.message || '鍛造成功');
+                alert(data.message || okMsg);
                 if (typeof BookSystem.renderInventoryPage === 'function') {
                     await BookSystem.renderInventoryPage();
                 }

@@ -157,6 +157,40 @@ function getEquippedWeaponBattleBonus() {
     };
 }
 
+function getEquippedArmorBattleBonus() {
+    const w = window.WeaponInstanceStats;
+    const eq = window.playerEquipment?.body;
+    if (!eq) return { def: 0, evade: 0 };
+    if (w?.sumArmorBonuses) return w.sumArmorBonuses(eq);
+    return {
+        def: Number(eq.stats?.def) || 0,
+        evade: Number(eq.stats?.evade) || 0,
+    };
+}
+
+function getEquippedFeetBattleBonus() {
+    const w = window.WeaponInstanceStats;
+    const eq = window.playerEquipment?.feet;
+    if (!eq) return { def: 0, agi: 0 };
+    if (w?.sumFeetBonuses) return w.sumFeetBonuses(eq);
+    return {
+        def: Number(eq.stats?.def) || 0,
+        agi: Number(eq.stats?.agi) || 0,
+    };
+}
+
+function getEquippedHeadBattleBonus() {
+    const w = window.WeaponInstanceStats;
+    const eq = window.playerEquipment?.head;
+    if (!eq) return { def: 0, hp: 0, mp: 0 };
+    if (w?.sumHeadBonuses) return w.sumHeadBonuses(eq);
+    return {
+        def: Number(eq.stats?.def) || 0,
+        hp: Number(eq.stats?.hp) || 0,
+        mp: Number(eq.stats?.mp) || 0,
+    };
+}
+
 function applyWeaponBonusesToBattleUnit(unit, bonus) {
     if (!unit || !bonus) return unit;
     unit.atk = (Number(unit.atk) || 0) + (Number(bonus.atk) || 0);
@@ -164,6 +198,33 @@ function applyWeaponBonusesToBattleUnit(unit, bonus) {
     unit.hitBonus = (Number(unit.hitBonus) || 0) + (Number(bonus.hit) || 0);
     unit.critBonus = (Number(unit.critBonus) || 0) + (Number(bonus.crit) || 0);
     unit.ctrBonus = (Number(unit.ctrBonus) || 0) + (Number(bonus.ctr) || 0);
+    return unit;
+}
+
+function applyArmorBonusesToBattleUnit(unit, bonus) {
+    if (!unit || !bonus) return unit;
+    unit.def = (Number(unit.def) || 0) + (Number(bonus.def) || 0);
+    unit.evadeBonus = (Number(unit.evadeBonus) || 0) + (Number(bonus.evade) || 0);
+    return unit;
+}
+
+function applyFeetBonusesToBattleUnit(unit, bonus) {
+    if (!unit || !bonus) return unit;
+    unit.def = (Number(unit.def) || 0) + (Number(bonus.def) || 0);
+    unit.agi = (Number(unit.agi) || 0) + (Number(bonus.agi) || 0);
+    return unit;
+}
+
+function applyHeadBonusesToBattleUnit(unit, bonus) {
+    if (!unit || !bonus) return unit;
+    const hpBonus = Number(bonus.hp) || 0;
+    const mpBonus = Number(bonus.mp) || 0;
+    unit.def = (Number(unit.def) || 0) + (Number(bonus.def) || 0);
+    unit.maxHp = (Number(unit.maxHp) || 0) + hpBonus;
+    unit.hp = (Number(unit.hp) || 0) + hpBonus;
+    unit.maxMp = (Number(unit.maxMp) || 0) + mpBonus;
+    unit.mp = (Number(unit.mp) || 0) + mpBonus;
+    unit.curMp = (Number(unit.curMp) || 0) + mpBonus;
     return unit;
 }
 
@@ -742,6 +803,9 @@ export class GameController {
         const masterySkills = this.playerSkills?.length ? this.playerSkills : (window.playerSkills || []);
         const heroStats = this.engine.calcHeroStats(pBP, masterySkills);
         const localWeaponBonus = getEquippedWeaponBattleBonus();
+        const localArmorBonus = getEquippedArmorBattleBonus();
+        const localFeetBonus = getEquippedFeetBattleBonus();
+        const localHeadBonus = getEquippedHeadBattleBonus();
 
         if (this.partyBattle && Array.isArray(this.tierInfo?.units) && this.tierInfo.units.length > 0) {
             this.tierInfo.units.forEach(ud => {
@@ -803,7 +867,12 @@ export class GameController {
                     attributes: normalizeHeroEle(member?.ele || (index === 0 ? rawData.ele || window.player?.ele : null)),
                     socketId: member?.socketId || (index === 0 ? this.partyLeaderId || window.myId : null),
                 };
-                if (index === 0) applyWeaponBonusesToBattleUnit(unit, localWeaponBonus);
+                if (index === 0) {
+                    applyWeaponBonusesToBattleUnit(unit, localWeaponBonus);
+                    applyArmorBonusesToBattleUnit(unit, localArmorBonus);
+                    applyFeetBonusesToBattleUnit(unit, localFeetBonus);
+                    applyHeadBonusesToBattleUnit(unit, localHeadBonus);
+                }
                 applyRefinementBonusesToUnit(unit, memberSkills);
                 this.initUnitPos3D(unit, true);
                 this.units.push(unit);
@@ -820,6 +889,9 @@ export class GameController {
                 socketId: window.myId || null,
             };
             applyWeaponBonusesToBattleUnit(unit, localWeaponBonus);
+            applyArmorBonusesToBattleUnit(unit, localArmorBonus);
+            applyFeetBonusesToBattleUnit(unit, localFeetBonus);
+            applyHeadBonusesToBattleUnit(unit, localHeadBonus);
             applyRefinementBonusesToUnit(unit, masterySkills);
             this.initUnitPos3D(unit, true);
             this.units.push(unit);

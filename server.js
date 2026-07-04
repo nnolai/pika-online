@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_4_7_2026_27';
+const CLIENT_BUILD = 'ver_4_7_2026_28';
 
 const express = require('express');
 const https = require('https'); 
@@ -29,6 +29,7 @@ const {
     applyWeaponBonusesToUnit,
 } = require('./item/weapon_instance_stats.js');
 const craftCfg = require('./skill/weapon_craft_config.js');
+const armorCraftCfg = require('./skill/armor_craft_config.js');
 
 let BE = null;
 let SkillDB = null;
@@ -102,13 +103,50 @@ async function fetchMasteryHpBonus(charId, txDb = null) {
     return sum;
 }
 
+async function fetchMasteryArmorBonuses(charId, txDb = null) {
+    if (!charId) return { def: 0, hp: 0 };
+    const be = await loadBattleEngine();
+    const skillDb = await loadSkillDB();
+    const rows = await loadCharSkillRows(charId, txDb);
+    let def = 0;
+    let hp = 0;
+    for (const row of rows) {
+        const meta = skillDb.getSkillMeta(row.skill_key);
+        if (meta?.skillKind === 'armor_mastery') {
+            def += be.computeArmorMasteryDefBonus(row.level || 1, meta.defPerLevel);
+            hp += be.computeArmorMasteryHpBonus(row.level || 1, meta.hpPerLevel);
+        }
+    }
+    return { def, hp };
+}
+
+async function resolveHasEquippedArmor(username, txDb = null) {
+    if (!username) return false;
+    const query = txDb?.all || dbAll;
+    const rows = await query(
+        'SELECT item_id FROM Player_Inventory WHERE username = ? AND slot_id IN (21, 23, 24)',
+        [username]
+    );
+    if (!rows?.length) return false;
+    const db = loadItemDatabase();
+    for (const row of rows) {
+        const meta = db[String(row.item_id)] || db[row.item_id];
+        if (meta?.type === 'armor') return true;
+    }
+    return false;
+}
+
 async function resolveCharPersistentStats(charId, bp, storedHp, storedMp, txDb = null) {
     const be = await loadBattleEngine();
     const masteryHpBonus = await fetchMasteryHpBonus(charId, txDb);
+    const armorBonuses = await fetchMasteryArmorBonuses(charId, txDb);
     const masteryMpBonus = await fetchMasteryMpBonus(charId, txDb);
     const skills = charId ? await formatCharSkills(charId, txDb) : [];
     const effectiveBp = be.applyBpRefinementToBP(bp, skills);
-    return be.resolvePersistentStats(effectiveBp, storedHp, storedMp, { hp: masteryHpBonus, mp: masteryMpBonus });
+    return be.resolvePersistentStats(effectiveBp, storedHp, storedMp, {
+        hp: masteryHpBonus + armorBonuses.hp,
+        mp: masteryMpBonus,
+    });
 }
 
 async function enrichPartyUnitsMasteryAtk(partyUnits) {
@@ -117,10 +155,15 @@ async function enrichPartyUnitsMasteryAtk(partyUnits) {
             unit.masteryAtkBonus = await fetchMasteryAtkBonus(unit.char_id);
             unit.masteryMpBonus = await fetchMasteryMpBonus(unit.char_id);
             unit.masteryHpBonus = await fetchMasteryHpBonus(unit.char_id);
+            const armorBonuses = await fetchMasteryArmorBonuses(unit.char_id);
+            unit.masteryArmorDefBonus = armorBonuses.def;
+            unit.masteryArmorHpBonus = armorBonuses.hp;
         } else {
             unit.masteryAtkBonus = 0;
             unit.masteryMpBonus = 0;
             unit.masteryHpBonus = 0;
+            unit.masteryArmorDefBonus = 0;
+            unit.masteryArmorHpBonus = 0;
         }
     }
     return partyUnits;
@@ -200,6 +243,7 @@ async function formatSkillRow(row, be, skillDb) {
             craftClass: meta.craftClass,
             mpPerLevel: meta.mpPerLevel,
             hpPerLevel: meta.hpPerLevel,
+            defPerLevel: meta.defPerLevel,
             basePct: meta.basePct,
             pctPerLevel: meta.pctPerLevel,
             bpStat: meta.bpStat,
@@ -284,7 +328,7 @@ async function grantMasteryBattleExpForKey(charId, masteryKey, tx) {
     };
 }
 
-async function applyMasteryBattleExp(charId, weaponClass, tx) {
+async function applyMasteryBattleExp(charId, weaponClass, tx, username = null) {
     if (!charId) return [];
     const skillDb = await loadSkillDB();
     const reports = [];
@@ -300,6 +344,10 @@ async function applyMasteryBattleExp(charId, weaponClass, tx) {
     const statKeys = skillDb.STAT_MASTERY_BATTLE_EXP_KEYS || ['life_magic_mastery', 'life_stamina_mastery'];
     for (const masteryKey of statKeys) {
         const report = await grantMasteryBattleExpForKey(charId, masteryKey, tx);
+        if (report) reports.push(report);
+    }
+    if (username && await resolveHasEquippedArmor(username, tx)) {
+        const report = await grantMasteryBattleExpForKey(charId, 'life_armor_mastery', tx);
         if (report) reports.push(report);
     }
     return reports;
@@ -392,6 +440,7 @@ function skillShopDetailLabel(meta) {
     if (meta.skillKind === 'gather_thread') return 'MP 5 · map004 採線採集';
     if (meta.skillKind === 'gather_fur') return 'MP 5 · map004 獵皮採集';
     if (meta.skillKind === 'weapon_craft') return '木礦鍛造 · 開啟後選等級';
+    if (meta.skillKind === 'armor_craft') return '線皮製作 · 開啟後選等級';
     if (meta.skillKind === 'dark_ritual') return 'MP 10 · 原地遇敵（map004）';
     if (meta.skillKind === 'mp_mastery') {
         return `被動 · MP上限 +${meta.mpPerLevel || 0}/LV · 每場戰鬥練功`;
@@ -526,16 +575,33 @@ const calculateCombatStats = (bp) => {
 };
 
 // ❤️【寵物AI系統】生成 AI 指令集的輔助函式
-function generateAndShuffleAICommands() {
-    let commands = [
-        ...Array(8).fill('attack'), ...Array(4).fill('defense'), ...Array(2).fill('standby'),
-        ...Array(2).fill('force_attack'), ...Array(2).fill('force_defense'), ...Array(2).fill('force_standby')
-    ];
-    for (let i = commands.length - 1; i > 0; i--) {
+function shuffleAiCommands(commands) {
+    const out = [...commands];
+    for (let i = out.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [commands[i], commands[j]] = [commands[j], commands[i]];
+        [out[i], out[j]] = [out[j], out[i]];
     }
-    return commands;
+    return out;
+}
+
+function generateAndShuffleAICommands() {
+    return shuffleAiCommands([
+        ...Array(8).fill('attack'), ...Array(4).fill('defense'), ...Array(2).fill('standby'),
+        ...Array(2).fill('force_attack'), ...Array(2).fill('force_defense'), ...Array(2).fill('force_standby'),
+    ]);
+}
+
+function generateMonsterPetAICommands(monsterId) {
+    if (monsterId === 'monster_056') {
+        return shuffleAiCommands([
+            ...Array(8).fill('attack'),
+            ...Array(4).fill('defense'),
+            ...Array(4).fill('skill_ml_v2_magic_earth_lv1'),
+            ...Array(2).fill('force_attack'),
+            ...Array(2).fill('force_defense'),
+        ]);
+    }
+    return generateAndShuffleAICommands();
 }
 
 // 🛠️ MySQL 查詢封裝（mysql2 pool，唔支援 SQLite）
@@ -608,6 +674,10 @@ for (let floor = 5; floor <= 95; floor += 5) {
 }
 for (let petCmdId = 101; petCmdId <= 110; petCmdId++) {
     ITEM_STACK_META[petCmdId] = { maxStack: 20, stackable: true, price: 100 };
+}
+for (let armorId = 451; armorId <= 490; armorId++) {
+    const tier = armorId - 450;
+    ITEM_STACK_META[armorId] = { maxStack: 1, stackable: false, price: tier * 50 };
 }
 
 let cachedItemDatabase = null;
@@ -684,6 +754,14 @@ const ITEM_SHOP_BUY_PRICES = {
     108: 100,
     109: 100,
     110: 100,
+    301: 20,
+    302: 40,
+    311: 20,
+    312: 40,
+    321: 20,
+    322: 40,
+    331: 20,
+    332: 40,
 };
 
 const ITEM_USE_EFFECTS = {
@@ -698,6 +776,12 @@ const QUEST_TZ_OFFSET_MIN = 8 * 60;
 const GUARD_WATER_QUEST_KEYS = new Set(['guard_north', 'guard_east', 'guard_south']);
 const GUARD_WATER_REWARD = 100;
 const GUARD_WATER_ITEM_ID = 3;
+const VILLAGE_CHIEF_QUEST_KEY = 'village_chief_starter';
+const VILLAGE_CHIEF_PERIOD = 'lifetime';
+const VILLAGE_CHIEF_PET = 'monster_056';
+const VILLAGE_CHIEF_ITEMS = [27, 28, 29, 30];
+const VILLAGE_CHIEF_MAX_PETS = 5;
+const VILLAGE_CHIEF_REQUIRED_BAG = 4;
 
 const ADVENTURE_RANK_LABELS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS'];
 const ADVENTURE_RANK_THRESHOLDS = [0, 800, 4000, 20000, 100000, 500000, 2500000, 12500000];
@@ -892,6 +976,31 @@ async function findEmptyBagSlot(all, username) {
     return null;
 }
 
+async function countEmptyBagSlots(all, username) {
+    const invRows = await all('SELECT slot_id FROM Player_Inventory WHERE username = ?', [username]);
+    const used = new Set(invRows.map(r => Number(r.slot_id)));
+    let empty = 0;
+    for (let s = 0; s < 20; s++) {
+        if (!used.has(s)) empty++;
+    }
+    return empty;
+}
+
+async function countPlayerPets(all, charId) {
+    const rows = await all('SELECT COUNT(*) AS cnt FROM Player_Pets WHERE owner_id = ?', [charId]);
+    return Number(rows[0]?.cnt) || 0;
+}
+
+function evaluateVillageChiefClaim(petCount, emptyBagSlots, completed) {
+    if (completed) return { canClaim: false, reason: null };
+    const petFull = petCount >= VILLAGE_CHIEF_MAX_PETS;
+    const bagFull = emptyBagSlots < VILLAGE_CHIEF_REQUIRED_BAG;
+    if (petFull && bagFull) return { canClaim: false, reason: 'both_full' };
+    if (petFull) return { canClaim: false, reason: 'pet_full' };
+    if (bagFull) return { canClaim: false, reason: 'bag_full' };
+    return { canClaim: true, reason: null };
+}
+
 async function grantShopItem(username, itemId, qty, tx) {
     const { all, run } = tx;
     const meta = getItemStackMeta(itemId);
@@ -927,15 +1036,17 @@ async function grantShopItem(username, itemId, qty, tx) {
     for (let i = 0; i < remaining; i++) {
         const slot = await findEmptyBagSlot(all, username);
         if (slot == null) throw new Error('背包已滿');
+        const itemDef = getItemDef(itemId);
         const weaponMeta = WEAPON_ITEM_META[itemId];
-        const maxDur = weaponMeta?.durability ?? (itemId === 2 ? 120 : 100);
-        let cols = { atk: 0, def: 0, ext_mag: 0, ext_str: 0, ext_tgh: 0, ext_agi: 0 };
-        if (weaponMeta?.statsRange) {
-            cols = statsToDbColumns(rollWeaponStats(weaponMeta.statsRange));
+        const maxDur = itemDef?.durability ?? weaponMeta?.durability ?? (itemId === 2 ? 120 : 100);
+        let cols = { atk: 0, def: 0, ext_mag: 0, ext_str: 0, ext_tgh: 0, ext_agi: 0, ext_vit: 0 };
+        const statsRange = itemDef?.statsRange ?? weaponMeta?.statsRange;
+        if (statsRange) {
+            cols = statsToDbColumns(rollWeaponStats(statsRange));
         }
         await run(
-            'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity, current_dur, max_dur, atk, def, ext_mag, ext_str, ext_tgh, ext_agi) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [username, itemId, slot, maxDur, maxDur, cols.atk, cols.def, cols.ext_mag, cols.ext_str, cols.ext_tgh, cols.ext_agi]
+            'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity, current_dur, max_dur, atk, def, ext_mag, ext_str, ext_tgh, ext_agi, ext_vit) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [username, itemId, slot, maxDur, maxDur, cols.atk, cols.def, cols.ext_mag, cols.ext_str, cols.ext_tgh, cols.ext_agi, cols.ext_vit]
         );
         grantedQty++;
     }
@@ -966,6 +1077,41 @@ async function grantCraftedWeapon(username, itemId, creatorName, skillLv, weapon
         itemId,
         stats: {
             atk: cols.atk, def: cols.def, hit: cols.ext_mag, crit: cols.ext_str, ctr: cols.ext_tgh, agi: cols.ext_agi,
+        },
+        creatorName: creator,
+        name: meta.name || getItemDisplayName(itemId),
+        iconID: meta.iconID ?? getItemDisplayIconId(itemId),
+    };
+}
+
+async function grantCraftedArmor(username, itemId, creatorName, skillLv, armorTier, tx) {
+    const { all, run } = tx;
+    const db = loadItemDatabase();
+    const meta = db[String(itemId)] || db[itemId];
+    if (!meta || meta.type !== 'armor') throw new Error('無效的防具產出');
+    const slot = await findEmptyBagSlot(all, username);
+    if (slot == null) throw new Error('背包已滿');
+    const maxDur = meta.durability ?? 100;
+    let cols = { atk: 0, def: 0, ext_mag: 0, ext_str: 0, ext_tgh: 0, ext_agi: 0, ext_vit: 0 };
+    if (meta.statsRange) {
+        cols = statsToDbColumns(rollCraftWeaponStats(meta.statsRange, skillLv, armorTier));
+    }
+    const creator = creatorName && String(creatorName).trim() ? String(creatorName).trim() : 'System';
+    const ins = await run(
+        `INSERT INTO Player_Inventory (username, item_id, slot_id, quantity, current_dur, max_dur, atk, def, ext_mag, ext_str, ext_tgh, ext_agi, ext_vit, creator_name)
+         VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [username, itemId, slot, maxDur, maxDur, cols.atk, cols.def, cols.ext_mag, cols.ext_str, cols.ext_tgh, cols.ext_agi, cols.ext_vit, creator]
+    );
+    return {
+        instanceId: ins.lastID,
+        slotId: slot,
+        itemId,
+        stats: {
+            def: cols.def,
+            evade: cols.ext_vit,
+            agi: cols.ext_agi,
+            hp: cols.ext_tgh,
+            mp: cols.ext_mag,
         },
         creatorName: creator,
         name: meta.name || getItemDisplayName(itemId),
@@ -1252,6 +1398,7 @@ const SKILL_SEED_DESCRIPTIONS = {
     life_magic_mastery: '被動：MP上限 +150/LV',
     life_mp_recovery: '每10分鐘回復自身10%上限MP，每升Lv +4%',
     life_stamina_mastery: '被動：HP上限 +70/LV',
+    life_armor_mastery: '被動：DEF +5/LV、HP上限 +30/LV；穿戴防具戰鬥練功',
 };
 
 async function ensureSkillSchema() {
@@ -1355,26 +1502,45 @@ async function ensureSkillDefinitionsSeed() {
 }
 
 // 🐾 給予玩家寵物系統
-async function givePetToPlayer(ownerId, monsterId, creatorName, petName = null) {
+async function givePetToPlayerTx(ownerId, monsterId, creatorName, tx, petName = null) {
     const monsterTemplate = MonsterDB[monsterId];
-    if (!monsterTemplate) return { success: false, error: "Invalid monsterId." };
+    if (!monsterTemplate) return { success: false, error: 'Invalid monsterId.' };
 
     const baseGrowth = monsterTemplate.bp;
-    const droppedGrowthRates = { vit: Math.max(0, (baseGrowth.v || 0) - 5), str: Math.max(0, (baseGrowth.s || 0) - 5), tgh: Math.max(0, (baseGrowth.t || 0) - 5), agi: Math.max(0, (baseGrowth.q || 0) - 5), mag: Math.max(0, (baseGrowth.m || 0) - 5) };
-    const absoluteBP_lvl1 = { vit: 8, str: 8, tgh: 8, agi: 8, mag: 8 }; 
+    const droppedGrowthRates = {
+        vit: Math.max(0, (baseGrowth.v || 0) - 5),
+        str: Math.max(0, (baseGrowth.s || 0) - 5),
+        tgh: Math.max(0, (baseGrowth.t || 0) - 5),
+        agi: Math.max(0, (baseGrowth.q || 0) - 5),
+        mag: Math.max(0, (baseGrowth.m || 0) - 5),
+    };
+    const absoluteBP_lvl1 = { vit: 8, str: 8, tgh: 8, agi: 8, mag: 8 };
     const initialStats = calculateCombatStats(absoluteBP_lvl1);
     const finalPetName = petName || monsterTemplate.name;
-    const aiCommands = generateAndShuffleAICommands();
-
+    const aiCommands = generateMonsterPetAICommands(monsterId);
     const sql = `INSERT INTO Player_Pets (owner_id, monster_id, pet_name, creator_name, level, hp, mp, exp, bp, is_active, ai_commands) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`;
+
     try {
-        const result = await dbRun(sql, [ownerId, monsterId, finalPetName, creatorName, 1, initialStats.maxHp, initialStats.maxMp, 0, JSON.stringify(droppedGrowthRates), JSON.stringify(aiCommands)]);
-        console.log(`[PetSystem] Gave pet ${monsterId} to owner ${ownerId}. ID: ${result.lastID}`);
+        const result = await tx.run(sql, [
+            ownerId, monsterId, finalPetName, creatorName, 1,
+            initialStats.maxHp, initialStats.maxMp, 0,
+            JSON.stringify(droppedGrowthRates), JSON.stringify(aiCommands),
+        ]);
         return { success: true, petId: result.lastID };
     } catch (error) {
-        console.error(`[PetSystem] Failed to give pet:`, error);
+        console.error('[PetSystem] Failed to give pet:', error);
         return { success: false, error: error.message };
     }
+}
+
+async function givePetToPlayer(ownerId, monsterId, creatorName, petName = null) {
+    const result = await givePetToPlayerTx(ownerId, monsterId, creatorName, {
+        run: dbRun,
+    }, petName);
+    if (result.success) {
+        console.log(`[PetSystem] Gave pet ${monsterId} to owner ${ownerId}. ID: ${result.petId}`);
+    }
+    return result;
 }
 
 app.use(cors());
@@ -1609,7 +1775,7 @@ app.post('/update-battle-result', async (req, res) => {
             }
             if (!fled) {
                 const weaponClass = equippedWeaponClass || await resolveEquippedWeaponClassFromDb(username, { all, run });
-                const masteryReport = await applyMasteryBattleExp(charId, weaponClass, { all, run });
+                const masteryReport = await applyMasteryBattleExp(charId, weaponClass, { all, run }, username);
                 if (masteryReport.length) skillExpReport = skillExpReport.concat(masteryReport);
             }
 
@@ -1779,6 +1945,9 @@ app.post('/shop-buy', async (req, res) => {
     const { charId, username, itemId, price, quantity } = req.body;
     const id = parseInt(itemId, 10);
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
+    if (id >= 400 && id <= 500) {
+        return res.status(400).json({ success: false, message: '此裝備需自行製作，無法購買' });
+    }
     const expectedPrice = ITEM_SHOP_BUY_PRICES[id];
     if (!charId || !username || !id || expectedPrice == null) {
         return res.status(400).json({ success: false, message: '參數不全或商品不存在' });
@@ -1896,6 +2065,112 @@ app.post('/guard-water-deliver', async (req, res) => {
     } catch (err) {
         console.error('[API /guard-water-deliver]', err);
         res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.get('/village-chief-gift-status', async (req, res) => {
+    const charId = parseInt(req.query.charId, 10);
+    const { username } = req.query;
+    if (!charId || !username) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const userRows = await dbAll('SELECT id FROM users WHERE id = ? AND username = ?', [charId, username]);
+        if (userRows.length === 0) {
+            return res.status(404).json({ success: false, message: '找不到角色' });
+        }
+        const doneRows = await dbAll(
+            'SELECT id FROM Player_Daily_Quests WHERE char_id = ? AND quest_key = ? AND period_key = ?',
+            [charId, VILLAGE_CHIEF_QUEST_KEY, VILLAGE_CHIEF_PERIOD]
+        );
+        const completed = doneRows.length > 0;
+        const petCount = await countPlayerPets(
+            (sql, params) => dbAll(sql, params),
+            charId
+        );
+        const emptyBagSlots = await countEmptyBagSlots(
+            (sql, params) => dbAll(sql, params),
+            username
+        );
+        const claim = evaluateVillageChiefClaim(petCount, emptyBagSlots, completed);
+        res.json({
+            success: true,
+            completed,
+            petCount,
+            emptyBagSlots,
+            canClaim: claim.canClaim,
+            reason: claim.reason,
+        });
+    } catch (err) {
+        console.error('[API /village-chief-gift-status]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/village-chief-gift-claim', async (req, res) => {
+    const { charId, username } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || !username) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id FROM users WHERE id = ? AND username = ?', [cid, username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+
+            const doneRows = await all(
+                'SELECT id FROM Player_Daily_Quests WHERE char_id = ? AND quest_key = ? AND period_key = ?',
+                [cid, VILLAGE_CHIEF_QUEST_KEY, VILLAGE_CHIEF_PERIOD]
+            );
+            if (doneRows.length > 0) {
+                return { success: false, message: '你已經領取過村長的初心者禮包了' };
+            }
+
+            const petCount = await countPlayerPets(all, cid);
+            const emptyBagSlots = await countEmptyBagSlots(all, username);
+            const claim = evaluateVillageChiefClaim(petCount, emptyBagSlots, false);
+            if (!claim.canClaim) {
+                const messages = {
+                    pet_full: '寵物欄已滿（最多 5 隻），清出空位再來領取',
+                    bag_full: '背包空位不足（需要 4 格），整理後再來領取',
+                    both_full: '寵物欄同背包都滿了，整理後再來領取',
+                };
+                return { success: false, message: messages[claim.reason] || '無法領取禮包' };
+            }
+
+            const petResult = await givePetToPlayerTx(cid, VILLAGE_CHIEF_PET, username, { all, run });
+            if (!petResult.success) {
+                return { success: false, message: petResult.error || '無法發放寵物' };
+            }
+
+            for (const itemId of VILLAGE_CHIEF_ITEMS) {
+                await grantShopItem(username, itemId, 1, { all, run });
+            }
+
+            await run(
+                'INSERT INTO Player_Daily_Quests (char_id, quest_key, period_key) VALUES (?, ?, ?)',
+                [cid, VILLAGE_CHIEF_QUEST_KEY, VILLAGE_CHIEF_PERIOD]
+            );
+
+            return {
+                success: true,
+                petId: petResult.petId,
+                items: VILLAGE_CHIEF_ITEMS,
+            };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /village-chief-gift-claim]', err);
+        const msg = err.message || 'DB error';
+        if (msg.includes('背包已滿')) {
+            return res.status(400).json({ success: false, message: '背包空位不足（需要 4 格），整理後再來領取' });
+        }
+        res.status(500).json({ success: false, message: msg });
     }
 });
 
@@ -2596,6 +2871,9 @@ app.post('/craft-weapon', async (req, res) => {
             if (!skillRows.length) return { success: false, message: '尚未學習此技能' };
             const row = skillRows[0];
             const skillLv = row.level || 1;
+            if (tier > skillLv) {
+                return { success: false, message: `製作技能需達 LV${tier} 才能製作 LV${tier} 武器` };
+            }
             const mpCost = recipe.mpCost;
             let hp = Math.max(0, Number(userRows[0].hp ?? userRows[0].max_hp));
             let mp = Math.max(0, Number(userRows[0].mp ?? userRows[0].max_mp));
@@ -2632,6 +2910,91 @@ app.post('/craft-weapon', async (req, res) => {
         res.json(result);
     } catch (err) {
         console.error('[API /craft-weapon]', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/craft-armor', async (req, res) => {
+    const { charId, skillKey, armorTier, materials } = req.body;
+    const cid = parseInt(charId, 10);
+    const tier = parseInt(armorTier, 10);
+    if (!cid || !skillKey || !tier || tier < 1 || tier > 10) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    if (!Array.isArray(materials) || materials.length === 0) {
+        return res.status(400).json({ success: false, message: '請投入材料' });
+    }
+    const craftClass = armorCraftCfg.getCraftClassForSkill(skillKey);
+    if (!craftClass) {
+        return res.status(400).json({ success: false, message: '無效的製作技能' });
+    }
+    const outputItemId = armorCraftCfg.getCraftOutputItemId(craftClass, tier);
+    const recipe = armorCraftCfg.getCraftRecipe(craftClass, tier);
+    if (!recipeTotalsMatch(recipe, materials)) {
+        return res.status(400).json({ success: false, message: '材料配方不符' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const be = await loadBattleEngine();
+        const skillDb = await loadSkillDB();
+        const meta = skillDb.getSkillMeta(skillKey);
+        if (!meta || meta.skillKind !== 'armor_craft' || meta.craftClass !== craftClass) {
+            return res.status(400).json({ success: false, message: '技能與製作類型不符' });
+        }
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT username, char_name, hp, mp, max_hp, max_mp FROM users WHERE id = ?', [cid]);
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            const username = userRows[0].username;
+            const creatorName = userRows[0].char_name || username;
+            const skillRows = await all(
+                `SELECT ps.level, ps.exp, ps.skill_id, sd.max_level
+                 FROM Player_Skills ps
+                 JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                 WHERE ps.char_id = ? AND sd.skill_key = ?`,
+                [cid, skillKey]
+            );
+            if (!skillRows.length) return { success: false, message: '尚未學習此技能' };
+            const row = skillRows[0];
+            const skillLv = row.level || 1;
+            if (tier > skillLv) {
+                return { success: false, message: `製作技能需達 LV${tier} 才能製作 LV${tier} 裝備` };
+            }
+            const mpCost = recipe.mpCost;
+            let hp = Math.max(0, Number(userRows[0].hp ?? userRows[0].max_hp));
+            let mp = Math.max(0, Number(userRows[0].mp ?? userRows[0].max_mp));
+            if (mp < mpCost) return { success: false, message: `MP 不足！需要 ${mpCost}，目前 ${mp}` };
+            const consumed = await consumeCraftMaterials(all, run, username, materials);
+            if (!consumed.success) return consumed;
+            mp -= mpCost;
+            const armor = await grantCraftedArmor(username, outputItemId, creatorName, skillLv, tier, { all, run });
+            const expGain = armorCraftCfg.computeCraftSkillExp(skillLv, tier);
+            const applied = be.applySkillExpGain(
+                row.level, row.exp, expGain, row.max_level || skillDb.SKILL_MAX_LEVEL
+            );
+            await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
+                [applied.level, applied.exp, cid, row.skill_id]);
+            await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
+            const itemName = armor.name || getItemDisplayName(outputItemId);
+            return {
+                success: true,
+                hp, mp,
+                armor,
+                itemId: outputItemId,
+                itemName,
+                skillKey,
+                level: applied.level,
+                exp: applied.exp,
+                skillExpGained: expGain,
+                mpCost,
+                leveledUp: applied.leveledUp,
+                message: `製作成功！獲得 ${itemName}`,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /craft-armor]', err);
         res.status(500).json({ success: false, message: err.message });
     }
 });
@@ -3644,7 +4007,8 @@ function buildTeamPvpInitialUnits(blueMetas, redMetas, be) {
             : {
                 atk: meta.masteryAtkBonus ?? sumMasteryAtkFromSkills(meta.skills),
                 mp: meta.masteryMpBonus ?? sumMpMasteryFromSkills(meta.skills),
-                hp: meta.masteryHpBonus ?? sumHpMasteryFromSkills(meta.skills),
+                hp: (meta.masteryHpBonus ?? sumHpMasteryFromSkills(meta.skills)) + (meta.masteryArmorHpBonus ?? 0),
+                def: meta.masteryArmorDefBonus ?? 0,
             };
         const stats = engine.calcHeroStats(meta.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 }, masteryInput);
         const effectiveMaxHp = Math.max(stats.hp, Number(meta.max_hp) || 0);
@@ -3953,7 +4317,8 @@ function buildInitialUnits(partyUnits, enemies, be) {
             : {
                 atk: member.masteryAtkBonus ?? sumMasteryAtkFromSkills(member.skills),
                 mp: member.masteryMpBonus ?? sumMpMasteryFromSkills(member.skills),
-                hp: member.masteryHpBonus ?? sumHpMasteryFromSkills(member.skills),
+                hp: (member.masteryHpBonus ?? sumHpMasteryFromSkills(member.skills)) + (member.masteryArmorHpBonus ?? 0),
+                def: member.masteryArmorDefBonus ?? 0,
             };
         const stats = engine.calcHeroStats(member.bp || { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 }, masteryInput);
         const effectiveMaxHp = Math.max(stats.hp, Number(member.max_hp) || 0);
@@ -4864,7 +5229,7 @@ async function settlePartyBattleExp(session, win) {
                     if (charId) {
                         const weaponClass = meta.equippedWeaponClass
                             || await resolveEquippedWeaponClassFromDb(username, { all, run });
-                        const masteryReport = await applyMasteryBattleExp(charId, weaponClass, { all, run });
+                        const masteryReport = await applyMasteryBattleExp(charId, weaponClass, { all, run }, username);
                         if (masteryReport.length) skillExpReport = skillExpReport.concat(masteryReport);
                     }
 

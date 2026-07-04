@@ -89,6 +89,7 @@ console.log('  game_play.html');
 console.log('  function/craft_ui.js');
 console.log('  function/book.js');
 console.log('  skill/weapon_craft_config.js  (server only; optional on NAS static)');
+console.log('  skill/armor_craft_config.js   (server only; optional on NAS static)');
 console.log('  modules/client_version.js');
 console.log('  modules/chat.js');
 console.log('  modules/game.js');

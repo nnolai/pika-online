@@ -548,6 +548,7 @@ const MonsterDB = {
     attributes: { earth: 8, water: 2 },
     bp: { v: 25, s: 15, t: 20, q: 15, m: 45 },
     skillSlot: 8,
+    // 預設 AI（server generateMonsterPetAICommands）：40%攻擊 20%防禦 20%落石魔法Lv1 10%強攻 10%強防
     drops: [{ itemId: 256, rate: 1.0, qty: 1 }],
   },
   "itemboss_301": {

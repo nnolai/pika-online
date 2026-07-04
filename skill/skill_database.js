@@ -6,6 +6,8 @@ export const MASTERY_BATTLE_EXP = 10;
 export const MASTERY_ATK_PER_LEVEL = 20;
 export const MAGIC_MASTERY_MP_PER_LEVEL = 150;
 export const STAMINA_MASTERY_HP_PER_LEVEL = 70;
+export const ARMOR_MASTERY_DEF_PER_LEVEL = 5;
+export const ARMOR_MASTERY_HP_PER_LEVEL = 30;
 export const REFINEMENT_BASE_PCT = 10;
 export const REFINEMENT_PCT_PER_LEVEL = 5;
 export const BP_REFINEMENT_PER_LEVEL = 5;
@@ -126,6 +128,30 @@ export const SKILL_CATALOG = {
         skillKind: 'weapon_craft', craftClass: 'bow',
         description: '武器店學習。拖入木／礦原料鍛造弓類武器（431–440）。LVn 需：5×n級木 + 5×n級礦 +（n≥2 時）2×(n-1)級木礦 + 20n MP。技能越高，鍛造下級武器越接近屬性上限。',
     },
+    life_craft_body: {
+        skillKey: 'life_craft_body', name: '防具制作', category: 'life', subCategory: 'craft',
+        baseMp: 0, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'armor_craft', craftClass: 'body',
+        description: '防具店學習。拖入線／皮原料製作防具（451–460）。LV1：5×1級線 + 5×1級皮；LVn≥2：2×(n-1)級線皮 + 5×n級線 + 5×n級皮 + 20n MP。技能越高，製作下級防具越接近屬性上限。',
+    },
+    life_craft_feet: {
+        skillKey: 'life_craft_feet', name: '鞋子制作', category: 'life', subCategory: 'craft',
+        baseMp: 0, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'armor_craft', craftClass: 'feet',
+        description: '防具店學習。拖入木／礦／線／皮原料製作鞋子（461–470）。LV1：5×1級線 + 5×1級皮；LVn≥2：2×(n-1)級木礦 + 5×n級線 + 5×n級皮 + 20n MP。技能越高，製作下級鞋子越接近屬性上限。',
+    },
+    life_craft_head: {
+        skillKey: 'life_craft_head', name: '頭盔制作', category: 'life', subCategory: 'craft',
+        baseMp: 0, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'armor_craft', craftClass: 'head',
+        description: '防具店學習。拖入木／線／皮原料製作頭盔（471–480）。LV1：5×1級線 + 5×1級皮；LVn≥2：4×n級木 + 5×n級線 + 5×n級皮 + 20n MP。技能越高，製作下級頭盔越接近屬性上限。',
+    },
+    life_craft_mage_head: {
+        skillKey: 'life_craft_mage_head', name: '法帽制作', category: 'life', subCategory: 'craft',
+        baseMp: 0, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'armor_craft', craftClass: 'mage_head',
+        description: '防具店學習。拖入礦／線／皮原料製作法帽（481–490）。LV1：5×1級線 + 5×1級皮；LVn≥2：4×n級礦 + 5×n級線 + 5×n級皮 + 20n MP。技能越高，製作下級法帽越接近屬性上限。',
+    },
     ml_v2_combo: {
         skillKey: 'ml_v2_combo', name: '連擊', category: 'battle', subCategory: 'physical',
         baseMp: 5, mpPerLevel: 5, powerMult: 0.7, isMagic: false, isHeal: false, effectId: 'ml_v2_combo',
@@ -233,6 +259,14 @@ export const SKILL_CATALOG = {
         baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
         skillKind: 'hp_mastery', hpPerLevel: STAMINA_MASTERY_HP_PER_LEVEL,
         description: '被動。HP 上限 +70／Lv；每場戰鬥結算 +10 技能 EXP。',
+    },
+    life_armor_mastery: {
+        skillKey: 'life_armor_mastery', name: '防具精通', category: 'life', subCategory: 'mastery',
+        baseMp: 0, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'armor_mastery',
+        defPerLevel: ARMOR_MASTERY_DEF_PER_LEVEL,
+        hpPerLevel: ARMOR_MASTERY_HP_PER_LEVEL,
+        description: '被動。DEF +5／Lv、HP上限 +30／Lv。需防具精通達 LVn 才可佩戴 LVn 防具（452–490，LV1 無要求）。戰鬥中穿戴任一件防具（身／鞋／頭）每場 +10 技能 EXP。',
     },
     life_hit_refinement: {
         skillKey: 'life_hit_refinement', name: '命中精修', category: 'life', subCategory: 'refinement',
@@ -350,14 +384,19 @@ export const ITEM_SHOP_SKILL_KEYS = ['life_appraise'];
 /** 寵物店：單體治療 */
 export const PET_SHOP_SKILL_KEYS = ['ml_recover'];
 
-/** 防具店：體力精通、五維精修 */
+/** 防具店：體力精通、防具精通、五維精修、製作 */
 export const ARMOR_SHOP_SKILL_KEYS = [
     'life_stamina_mastery',
+    'life_armor_mastery',
     'life_vit_refinement',
     'life_str_refinement',
     'life_tgh_refinement',
     'life_agi_refinement',
     'life_mag_refinement',
+    'life_craft_body',
+    'life_craft_feet',
+    'life_craft_head',
+    'life_craft_mage_head',
 ];
 
 /** 雜貨店：冥想 */

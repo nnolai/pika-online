@@ -1,6 +1,6 @@
 // rendering.js — BUILD:20260621i
 
-import { CAMERA, HERO_SCALE, NPC_SPRITE_SCALE, npcs, GRID_SIZE, WORLD_SIZE, MOVE_DURATION, MAX_PLAYER_PETS } from './config.js';
+import { CAMERA, HERO_SCALE, NPC_SPRITE_SCALE, npcs, GRID_SIZE, WORLD_SIZE, MOVE_DURATION } from './config.js';
 import { drawNpcSprite } from '../npc/npc_icon.js';
 import { player } from './player.js';
 import {
@@ -400,8 +400,6 @@ export function pickNpcAtCanvas(clientX, clientY) {
     return bestNpc;
 }
 
-const PET_API_BASE = 'https://molai.mycloudnas.com:3001';
-
 function showNpcBubble(npc, text) {
     npc.msg = text;
     npc.msgTime = Date.now();
@@ -460,17 +458,6 @@ export function playNpcLines(npc, lines, { onComplete, lineDelay = NPC_LINE_DELA
     npcTalkTimers.set(npc, timers);
 }
 
-async function getPlayerPetCount() {
-    const charId = player.char_id
-        || JSON.parse(localStorage.getItem('game_user_data') || '{}').char_id;
-    if (!charId) return null;
-    const res = await fetch(`${PET_API_BASE}/get-pets/${charId}`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (!data.success || !Array.isArray(data.pets)) return null;
-    return data.pets.length;
-}
-
 export async function handleNpcClick(npc) {
     if (!npc) return;
     if (!beginNpcTalk(npc)) return;
@@ -493,35 +480,14 @@ export async function handleNpcClick(npc) {
             return;
         }
 
-        if (npc.action === 'random_pet') {
-            try {
-                const petCount = await getPlayerPetCount();
-                if (petCount === null) {
-                    playNpcLines(npc, ['讀取寵物資料失敗，稍後再試']);
-                    return;
-                }
-                if (petCount >= MAX_PLAYER_PETS) {
-                    playNpcLines(npc, ['你身上寵物太多了,清空後再來找我']);
-                    return;
-                }
-            } catch {
-                playNpcLines(npc, ['讀取寵物資料失敗，稍後再試']);
-                return;
-            }
+        if (npc.action === 'village_chief_gift') {
+            const { handleVillageChiefClick } = await import('./village_chief_gift.js');
+            await handleVillageChiefClick(npc);
+            return;
         }
 
         const lines = npc.lines || [];
-        playNpcLines(npc, lines, {
-            onComplete: npc.action === 'random_pet' ? async () => {
-                const idx = Math.floor(Math.random() * 55) + 1;
-                const monsterId = `monster_${String(idx).padStart(3, '0')}`;
-                window._npcGiftPending = monsterId;
-                const { sendChat } = await import('./network.js');
-                const { addChatMessage } = await import('./chat.js');
-                sendChat(`/getpet ${monsterId}`);
-                addChatMessage({ name: '系統' }, '獲得1lv 隨機寵物');
-            } : undefined,
-        });
+        playNpcLines(npc, lines);
     } catch {
         endNpcTalk(npc);
     }

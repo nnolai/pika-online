@@ -649,11 +649,28 @@ function initBookSystem() {
                 if (sk.meta && sk.meta.skillKind === 'hp_mastery') {
                     const perLv = sk.meta.hpPerLevel || (sk.skillKey === 'life_stamina_mastery' ? 70 : 0);
                     sum += perLv * (sk.level || 1);
-                } else if (sk.computedStats && sk.computedStats.hpBonus) {
+                } else if (sk.computedStats && sk.computedStats.hpBonus && sk.meta?.skillKind === 'hp_mastery') {
                     sum += sk.computedStats.hpBonus;
                 }
             });
             return sum;
+        },
+
+        getMasteryArmorBonuses: function() {
+            let def = 0;
+            let hp = 0;
+            (window.playerSkills || []).forEach(function(sk) {
+                if (sk.meta && sk.meta.skillKind === 'armor_mastery') {
+                    const defPerLv = sk.meta.defPerLevel || (sk.skillKey === 'life_armor_mastery' ? 5 : 0);
+                    const hpPerLv = sk.meta.hpPerLevel || (sk.skillKey === 'life_armor_mastery' ? 30 : 0);
+                    def += defPerLv * (sk.level || 1);
+                    hp += hpPerLv * (sk.level || 1);
+                } else if (sk.computedStats && sk.meta?.skillKind === 'armor_mastery') {
+                    if (sk.computedStats.defBonus) def += sk.computedStats.defBonus;
+                    if (sk.computedStats.hpBonus) hp += sk.computedStats.hpBonus;
+                }
+            });
+            return { def, hp };
         },
 
         getBpRefinementBonuses: function() {
@@ -739,6 +756,40 @@ function initBookSystem() {
             };
         },
 
+        getEquippedArmorBonuses: function() {
+            const w = window.WeaponInstanceStats;
+            const eq = window.playerEquipment && window.playerEquipment.body;
+            if (!eq) return { def: 0, evade: 0 };
+            if (w && w.sumArmorBonuses) return w.sumArmorBonuses(eq);
+            return {
+                def: Number(eq.stats && eq.stats.def) || 0,
+                evade: Number(eq.stats && eq.stats.evade) || 0,
+            };
+        },
+
+        getEquippedFeetBonuses: function() {
+            const w = window.WeaponInstanceStats;
+            const eq = window.playerEquipment && window.playerEquipment.feet;
+            if (!eq) return { def: 0, agi: 0 };
+            if (w && w.sumFeetBonuses) return w.sumFeetBonuses(eq);
+            return {
+                def: Number(eq.stats && eq.stats.def) || 0,
+                agi: Number(eq.stats && eq.stats.agi) || 0,
+            };
+        },
+
+        getEquippedHeadBonuses: function() {
+            const w = window.WeaponInstanceStats;
+            const eq = window.playerEquipment && window.playerEquipment.head;
+            if (!eq) return { def: 0, hp: 0, mp: 0 };
+            if (w && w.sumHeadBonuses) return w.sumHeadBonuses(eq);
+            return {
+                def: Number(eq.stats && eq.stats.def) || 0,
+                hp: Number(eq.stats && eq.stats.hp) || 0,
+                mp: Number(eq.stats && eq.stats.mp) || 0,
+            };
+        },
+
         calculateCombatStats: function(bp) {
             const bpRef = this.getBpRefinementBonuses();
             const v = (bp.vit || 0) + (bpRef.vit || 0);
@@ -748,18 +799,22 @@ function initBookSystem() {
             const m = (bp.mag || 0) + (bpRef.mag || 0);
             const f = Math.floor;
             const weapon = this.getEquippedWeaponBonuses();
+            const armor = this.getEquippedArmorBonuses();
+            const feet = this.getEquippedFeetBonuses();
+            const head = this.getEquippedHeadBonuses();
+            const armorMastery = this.getMasteryArmorBonuses();
             const baseMaxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
-            const maxHp = baseMaxHp + this.getMasteryHpBonus();
+            const maxHp = baseMaxHp + this.getMasteryHpBonus() + head.hp + armorMastery.hp;
             const baseMaxMp = f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20);
-            const maxMp = baseMaxMp + this.getMasteryMpBonus();
+            const maxMp = baseMaxMp + this.getMasteryMpBonus() + head.mp;
             const baseAtk = f(20 + v + s * 3 + t * 0.5 + a * 0.5 + m * 1.5);
             const atk = baseAtk + this.getMasteryAtkBonus() + weapon.atk;
-            const def = f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75);
-            const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75) + weapon.agi;
+            const def = f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75) + armor.def + feet.def + head.def + armorMastery.def;
+            const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75) + weapon.agi + feet.agi;
             const minDmg = Math.max(1, f(atk * 0.1));
             const refAgi = 40;
             const hitRefBonus = this.getRefinementHitBonus();
-            const evadeRefBonus = this.getRefinementEvadeBonus();
+            const evadeRefBonus = this.getRefinementEvadeBonus() + armor.evade;
             const hitVsRef = Math.min(95, this.calcPhysicalHitRate(agi, refAgi) + weapon.hit + hitRefBonus);
             const beHitVsRef = Math.max(5, Math.min(95, this.calcPhysicalHitRate(refAgi, agi) - evadeRefBonus));
             const critRate = this.computeBookCritRate({ critBonus: weapon.crit + this.getRefinementCritBonus() });
@@ -777,6 +832,9 @@ function initBookSystem() {
                 critRate,
                 counterRate,
                 weaponBonus: weapon,
+                armorBonus: armor,
+                feetBonus: feet,
+                headBonus: head,
             };
         },
 
@@ -963,9 +1021,25 @@ function initBookSystem() {
                 window.playerEquipment = { head: null, weapon: null, body: null, feet: null, acc1: null, acc2: null, acc3: null, acc4: null };
                 dbItems.forEach(function(item) {
                     const slot = parseInt(item.slot_id, 10);
-                    const stats = window.WeaponInstanceStats
+                    let stats = window.WeaponInstanceStats
                         ? window.WeaponInstanceStats.statsFromDbRow(item)
                         : { atk: item.atk, def: item.def };
+                    if (slot === 21) {
+                        const itemDef = typeof window.getItemInfo === 'function'
+                            ? window.getItemInfo(String(item.item_id))
+                            : null;
+                        if (itemDef && itemDef.statsRange && itemDef.statsRange.mp) {
+                            stats = {
+                                def: Number(item.def) || 0,
+                                mp: Number(item.ext_mag) || 0,
+                            };
+                        } else {
+                            stats = {
+                                def: Number(item.def) || 0,
+                                hp: Number(item.ext_tgh) || 0,
+                            };
+                        }
+                    }
                     const itemData = {
                         id: item.item_id,
                         count: item.quantity,
@@ -1546,7 +1620,11 @@ function initBookSystem() {
         getExpectedEqKeyForItem: function(dbData) {
             if (!dbData) return null;
             if (dbData.type === 'acc') return null;
-            if (dbData.type === 'armor') return 'body';
+            if (dbData.type === 'armor') {
+                if (dbData.subType === 'feet') return 'feet';
+                if (dbData.subType === 'head' || dbData.subType === 'mage_head') return 'head';
+                return 'body';
+            }
             const map = { weapon: 'weapon', head: 'head', body: 'body', feet: 'feet' };
             return map[dbData.type] || null;
         },
@@ -1567,7 +1645,11 @@ function initBookSystem() {
                 if (!eq.acc3) return 'acc3';
                 return 'acc4';
             }
-            if (dbData.type === 'armor') return 'body';
+            if (dbData.type === 'armor') {
+                if (dbData.subType === 'feet') return 'feet';
+                if (dbData.subType === 'head' || dbData.subType === 'mage_head') return 'head';
+                return 'body';
+            }
             const map = { weapon: 'weapon', head: 'head', body: 'body', feet: 'feet' };
             return map[dbData.type] || null;
         },
@@ -1594,7 +1676,9 @@ function initBookSystem() {
             if (have >= req.level) return { ok: true };
             const meta = window.WEAPON_CLASS_META;
             let name = req.skillKey;
-            if (meta) {
+            if (req.skillKey === 'life_stamina_mastery') name = '體力精通';
+            else if (req.skillKey === 'life_armor_mastery') name = '防具精通';
+            else if (meta) {
                 for (const k in meta) {
                     if (meta[k].masteryKey === req.skillKey) { name = meta[k].masteryName; break; }
                 }
@@ -1612,6 +1696,8 @@ function initBookSystem() {
             if (stats.atk) parts.push('ATK ' + stats.atk);
             else if (range.atk) parts.push('ATK ' + range.atk[0] + '–' + range.atk[1]);
             if (stats.def) parts.push('DEF ' + stats.def);
+            else if (range.def) parts.push('DEF ' + range.def[0] + '–' + range.def[1]);
+            if (range.evade) parts.push('閃避 +' + range.evade[0] + '–' + range.evade[1] + '%');
             if (stats.matk) parts.push('MATK ' + stats.matk);
             if (range.hit) parts.push('命中 +' + range.hit[0] + '–' + range.hit[1] + '%');
             if (range.crit) parts.push('暴擊 +' + range.crit[0] + '–' + range.crit[1] + '%');
@@ -2805,9 +2891,10 @@ function initBookSystem() {
                     const prog = sk.expProgress || {};
                     const pct = Math.round(prog.percent || 0);
                     let extra = '';
-                    if (cs.atkBonus) extra = ' · 攻擊 +' + cs.atkBonus;
-                    if (cs.mpBonus) extra = ' · MP上限 +' + cs.mpBonus;
-                    if (cs.hpBonus) extra = ' · HP上限 +' + cs.hpBonus;
+                    if (cs.atkBonus) extra += ' · 攻擊 +' + cs.atkBonus;
+                    if (cs.mpBonus) extra += ' · MP上限 +' + cs.mpBonus;
+                    if (cs.hpBonus) extra += ' · HP上限 +' + cs.hpBonus;
+                    if (cs.defBonus) extra += ' · 防禦 +' + cs.defBonus;
                     if (cs.appraiseMaxLvl) extra = ' · 可鑑 Lv' + cs.appraiseMaxLvl;
                     if (cs.meditateMp) extra = ' · 冥想 +' + cs.meditateMp + ' MP';
                     if (cs.darkRitualHint) extra = ' · ' + cs.darkRitualHint;
@@ -2829,14 +2916,16 @@ function initBookSystem() {
                         const secs = remainSec % 60;
                         extra += ' · 冷卻中 ' + mins + '分' + secs + '秒';
                     }
-                    const refinementKinds = ['weapon_mastery', 'mp_mastery', 'hp_mastery', 'hit_refinement', 'evade_refinement', 'crit_refinement', 'ctr_refinement', 'bp_refinement'];
+                    const refinementKinds = ['weapon_mastery', 'mp_mastery', 'hp_mastery', 'armor_mastery', 'hit_refinement', 'evade_refinement', 'crit_refinement', 'ctr_refinement', 'bp_refinement'];
                     const isPassiveMastery = sk.meta && refinementKinds.indexOf(sk.meta.skillKind) >= 0;
                     const useBtn = isPassiveMastery ? '' :
                         '<button class="add-btn" style="width:auto;padding:0 8px;height:22px;line-height:22px;font-size:12px;" onclick="event.stopPropagation();BookSystem.useLifeSkill(\'' + sk.skillKey + '\', event)">使用</button>';
                     const battleExpKinds = ['mp_mastery', 'hp_mastery', 'hit_refinement', 'evade_refinement', 'crit_refinement', 'ctr_refinement', 'bp_refinement'];
                     const masteryPractice = sk.meta && sk.meta.skillKind === 'weapon_mastery'
                         ? ' · 裝備同類武器戰鬥練功'
-                        : (sk.meta && battleExpKinds.indexOf(sk.meta.skillKind) >= 0 ? ' · 每場戰鬥練功' : '');
+                        : (sk.meta && sk.meta.skillKind === 'armor_mastery'
+                            ? ' · 穿戴防具戰鬥練功'
+                            : (sk.meta && battleExpKinds.indexOf(sk.meta.skillKind) >= 0 ? ' · 每場戰鬥練功' : ''));
                     const metaLine = isPassiveMastery
                         ? ('被動' + extra + masteryPractice + ' · EXP ' + (prog.current ?? 0) + '/' + (prog.span ?? 0))
                         : ('MP ' + mp + extra + ' · EXP ' + (prog.current ?? 0) + '/' + (prog.span ?? 0));
@@ -2888,6 +2977,14 @@ function initBookSystem() {
             }
             if (sk.meta && sk.meta.skillKind === 'weapon_craft' && window.WeaponCraftConfig) {
                 const recipeLines = window.WeaponCraftConfig.formatRecipeDetailLines(function (id) {
+                    const d = window.ITEM_DATABASE && window.ITEM_DATABASE[String(id)];
+                    return d && d.name;
+                });
+                desc = recipeLines + '\n\n' + desc;
+            }
+            if (sk.meta && sk.meta.skillKind === 'armor_craft' && window.ArmorCraftConfig) {
+                const craftClass = sk.meta.craftClass || window.ArmorCraftConfig.getCraftClassForSkill(skillKey);
+                const recipeLines = window.ArmorCraftConfig.formatRecipeDetailLines(craftClass, function (id) {
                     const d = window.ITEM_DATABASE && window.ITEM_DATABASE[String(id)];
                     return d && d.name;
                 });
@@ -3100,8 +3197,11 @@ function initBookSystem() {
                 return s.skillKey === skillKey;
             });
             if (craftSk?.meta?.skillKind === 'weapon_craft' ||
+                craftSk?.meta?.skillKind === 'armor_craft' ||
                 skillKey === 'life_craft_sword' || skillKey === 'life_craft_axe' ||
-                skillKey === 'life_craft_spear' || skillKey === 'life_craft_bow') {
+                skillKey === 'life_craft_spear' || skillKey === 'life_craft_bow' ||
+                skillKey === 'life_craft_body' || skillKey === 'life_craft_feet' ||
+                skillKey === 'life_craft_head' || skillKey === 'life_craft_mage_head') {
                 if (window.isBattling || window.isInTrade) return alert('目前無法使用');
                 if (typeof this.openCraftUI === 'function') {
                     this.openCraftUI(skillKey);

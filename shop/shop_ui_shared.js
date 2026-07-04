@@ -169,7 +169,9 @@ export function buildShopItemStatSegments(info) {
         segments.push({ text, color: SHOP_STAT_COLORS[key] || SHOP_THEME.inkSoft });
     };
     if (range.atk) push('atk', `ATK ${range.atk[0]}–${range.atk[1]}`);
+    if (range.def) push('def', `DEF ${range.def[0]}–${range.def[1]}`);
     if (range.hit) push('hit', `命中 +${range.hit[0]}–${range.hit[1]}%`);
+    if (range.evade) push('evade', `閃避 +${range.evade[0]}–${range.evade[1]}%`);
     if (range.crit) push('crit', `暴擊 +${range.crit[0]}–${range.crit[1]}%`);
     if (range.ctr) push('ctr', `反擊 +${range.ctr[0]}–${range.ctr[1]}%`);
     if (range.agi) push('agi', `敏捷 +${range.agi[0]}–${range.agi[1]}`);

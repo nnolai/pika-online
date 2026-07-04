@@ -1192,6 +1192,12 @@ window.PIKA_EN = {
       "descFrom": "被動。HP 上限 +70／Lv；每場戰鬥結算 +10 技能 EXP。",
       "description": "Passive. Max HP +70 per level. +10 skill EXP per battle."
     },
+    "life_armor_mastery": {
+      "from": "防具精通",
+      "name": "Armor Mastery",
+      "descFrom": "被動。DEF +5／Lv、HP 上限 +30／Lv。需防具精通達 LVn 才可佩戴 LVn 防具。穿戴任一件防具（身／鞋／頭）每場 +10 技能 EXP。",
+      "description": "Passive. DEF +5 and max HP +30 per level. Wear armor (body/feet/head) in battle for +10 skill EXP."
+    },
     "life_hit_refinement": {
       "from": "命中精修",
       "name": "Hit Refinement",

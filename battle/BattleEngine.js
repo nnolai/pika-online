@@ -1138,6 +1138,44 @@ export function sumHpMasteryFromSkills(skills) {
     return sum;
 }
 
+export function isArmorMasterySkill(skillKey, meta = null) {
+    if (meta?.skillKind === 'armor_mastery') return true;
+    return skillKey === 'life_armor_mastery';
+}
+
+export function resolveArmorMasteryDefPerLevel(skillKey, meta = null) {
+    if (meta?.defPerLevel) return meta.defPerLevel;
+    if (skillKey === 'life_armor_mastery') return ARMOR_MASTERY_DEF_PER_LEVEL;
+    return 0;
+}
+
+export function resolveArmorMasteryHpPerLevel(skillKey, meta = null) {
+    if (meta?.hpPerLevel) return meta.hpPerLevel;
+    if (skillKey === 'life_armor_mastery') return ARMOR_MASTERY_HP_PER_LEVEL;
+    return 0;
+}
+
+export function computeArmorMasteryDefBonus(level, defPerLevel) {
+    return Math.max(0, defPerLevel || 0) * Math.max(1, level || 1);
+}
+
+export function computeArmorMasteryHpBonus(level, hpPerLevel) {
+    return Math.max(0, hpPerLevel || 0) * Math.max(1, level || 1);
+}
+
+export function sumArmorMasteryFromSkills(skills) {
+    let def = 0;
+    let hp = 0;
+    for (const sk of skills || []) {
+        const key = sk.skillKey || sk.skill_key;
+        if (!isArmorMasterySkill(key, sk.meta)) continue;
+        const lv = sk.level || 1;
+        def += computeArmorMasteryDefBonus(lv, resolveArmorMasteryDefPerLevel(key, sk.meta));
+        hp += computeArmorMasteryHpBonus(lv, resolveArmorMasteryHpPerLevel(key, sk.meta));
+    }
+    return { def, hp };
+}
+
 export function sumMpMasteryFromSkills(skills) {
     let sum = 0;
     for (const sk of skills || []) {
@@ -1265,6 +1303,8 @@ export function computeV2MagicDamage(level, attackElement = null, targetAttribut
 export const MASTERY_ATK_PER_LEVEL = 20;
 export const MAGIC_MASTERY_MP_PER_LEVEL = 150;
 export const STAMINA_MASTERY_HP_PER_LEVEL = 70;
+export const ARMOR_MASTERY_DEF_PER_LEVEL = 5;
+export const ARMOR_MASTERY_HP_PER_LEVEL = 30;
 export const MP_RECOVERY_BASE_PCT = 10;
 export const MP_RECOVERY_PCT_PER_LEVEL = 4;
 export const MP_RECOVERY_COOLDOWN_MS = 10 * 60 * 1000;
@@ -1379,9 +1419,12 @@ export function calcHeroStatsFromBP(bp, masteryBonuses = 0) {
         ? (masteryBonuses.mp || 0) : 0;
     const hpBonus = typeof masteryBonuses === 'object' && masteryBonuses !== null && !Array.isArray(masteryBonuses)
         ? (masteryBonuses.hp || 0) : 0;
+    const defBonus = typeof masteryBonuses === 'object' && masteryBonuses !== null && !Array.isArray(masteryBonuses)
+        ? (masteryBonuses.def || 0) : 0;
     if (atkBonus > 0) stats.atk += atkBonus;
     if (mpBonus > 0) stats.mp += mpBonus;
     if (hpBonus > 0) stats.hp += hpBonus;
+    if (defBonus > 0) stats.def += defBonus;
     return stats;
 }
 
@@ -1399,6 +1442,16 @@ export function buildSkillComputedStats(meta, level) {
     if (meta.skillKind === 'hp_mastery') {
         const hpPerLevel = resolveHpMasteryPerLevel(meta.skillKey, meta);
         return { hpBonus: computeHpMasteryBonus(lv, hpPerLevel), hpPerLevel };
+    }
+    if (meta.skillKind === 'armor_mastery') {
+        const defPerLevel = resolveArmorMasteryDefPerLevel(meta.skillKey, meta);
+        const hpPerLevel = resolveArmorMasteryHpPerLevel(meta.skillKey, meta);
+        return {
+            defBonus: computeArmorMasteryDefBonus(lv, defPerLevel),
+            hpBonus: computeArmorMasteryHpBonus(lv, hpPerLevel),
+            defPerLevel,
+            hpPerLevel,
+        };
     }
     if (meta.skillKind === 'hit_refinement') {
         const pct = computeRefinementPctBonus(lv, meta.basePct, meta.pctPerLevel);
@@ -1444,6 +1497,9 @@ export function buildSkillComputedStats(meta, level) {
     }
     if (meta.skillKind === 'weapon_craft') {
         return { craftHint: '木礦鍛造 · 開啟後選等級' };
+    }
+    if (meta.skillKind === 'armor_craft') {
+        return { craftHint: '線皮製作 · 開啟後選等級' };
     }
     if (meta.skillKind === 'v2_combo') {
         return {
@@ -1535,10 +1591,12 @@ export class BattleEngine {
     calcHeroStats(bp, skillsOrMasteryBonus) {
         if (Array.isArray(skillsOrMasteryBonus)) {
             const effectiveBp = applyBpRefinementToBP(bp, skillsOrMasteryBonus);
+            const armorMastery = sumArmorMasteryFromSkills(skillsOrMasteryBonus);
             return calcHeroStatsFromBP(effectiveBp, {
                 atk: sumMasteryAtkFromSkills(skillsOrMasteryBonus),
                 mp: sumMpMasteryFromSkills(skillsOrMasteryBonus),
-                hp: sumHpMasteryFromSkills(skillsOrMasteryBonus),
+                hp: sumHpMasteryFromSkills(skillsOrMasteryBonus) + armorMastery.hp,
+                def: armorMastery.def,
             });
         }
         if (typeof skillsOrMasteryBonus === 'number') {
