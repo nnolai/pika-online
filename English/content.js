@@ -1634,6 +1634,25 @@ window.PIKA_EN = {
     "南門守衛丫軍": {
       "id": "Guard Jun (South)",
       "lines": []
+    },
+    "組隊解說員": {
+      "id": "Party Guide",
+      "lines": [
+        "Hey! Want to party up?",
+        "Let me explain first~",
+        "[Last Hit] Each monster's EXP",
+        "goes only to whoever lands the final blow — not shared!",
+        "Split roles in your party~",
+        "One focuses on last hits, others can support!",
+        "[Party Bonus] After winning,",
+        "every hero and pet gets an extra bonus!",
+        "Solo +10%, 2 players +15%, 3 +20%,",
+        "4 +25%, 5 players up to +30%!",
+        "Bonus is based on total kill EXP~",
+        "Rounded to the nearest integer!",
+        "More friends = faster leveling~",
+        "Go adventure together!"
+      ]
     }
   },
   "serverMessages": {

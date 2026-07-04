@@ -764,6 +764,30 @@ function drawMode7Map(targetCtx, camX, camY, now = performance.now()) {
     targetCtx.imageSmoothingEnabled = false;
 }
 
+const REMOTE_WALK_IDLE_HOLD_MS = 150;
+const remoteWalkAnimState = new Map();
+
+function resolveRemoteWalkAnim(p, visuallyMoving) {
+    if (!p?.id) return !!visuallyMoving;
+    const now = Date.now();
+    let state = remoteWalkAnimState.get(p.id);
+    if (!state) {
+        state = { active: false, holdUntil: 0 };
+        remoteWalkAnimState.set(p.id, state);
+    }
+    if (visuallyMoving) {
+        state.active = true;
+        state.holdUntil = 0;
+        return true;
+    }
+    if (state.active) {
+        if (!state.holdUntil) state.holdUntil = now + REMOTE_WALK_IDLE_HOLD_MS;
+        if (now < state.holdUntil) return true;
+        state.active = false;
+    }
+    return false;
+}
+
 function getPlayerRenderPosition(p, now, gridSize, isMe) {
     const half = gridSize / 2;
     if (isMe) return { x: p.pixelX, y: p.pixelY, moving: !!p.isMoving };
@@ -776,7 +800,7 @@ function getPlayerRenderPosition(p, now, gridSize, isMe) {
             if (chainPos) {
                 const lagSteps = Math.abs(chainPos.gx - (p._trainVisual?.gx ?? chainPos.gx))
                     + Math.abs(chainPos.gy - (p._trainVisual?.gy ?? chainPos.gy));
-                if (lagSteps > 2) {
+                if (lagSteps > 4) {
                     p._trainVisual = tickPartyTrainVisual(
                         p._trainVisual,
                         chainPos.gx,
@@ -808,20 +832,28 @@ function getPlayerRenderPosition(p, now, gridSize, isMe) {
     const interp = getRemotePlayerInterpolation(p, now);
     if (interp) {
         const { fromX, fromY, toX, toY, prog } = interp;
+        const x = (fromX * gridSize + half) + (toX - fromX) * gridSize * prog;
+        const y = (fromY * gridSize + half) + (toY - fromY) * gridSize * prog;
+        p._lastVisualX = x;
+        p._lastVisualY = y;
         return {
-            x: (fromX * gridSize + half) + (toX - fromX) * gridSize * prog,
-            y: (fromY * gridSize + half) + (toY - fromY) * gridSize * prog,
+            x,
+            y,
             moving: isRemotePlayerVisuallyMoving(p, now)
         };
     }
-    if (p.isMoving && p.targetGridX != null && p.targetGridY != null) {
+    if (p._lastVisualX != null && p._lastVisualY != null) {
         return {
-            x: p.targetGridX * gridSize + half,
-            y: p.targetGridY * gridSize + half,
+            x: p._lastVisualX,
+            y: p._lastVisualY,
             moving: isRemotePlayerVisuallyMoving(p, now)
         };
     }
-    return { x: p.gridX * gridSize + half, y: p.gridY * gridSize + half, moving: isRemotePlayerVisuallyMoving(p, now) };
+    const x = p.gridX * gridSize + half;
+    const y = p.gridY * gridSize + half;
+    p._lastVisualX = x;
+    p._lastVisualY = y;
+    return { x, y, moving: isRemotePlayerVisuallyMoving(p, now) };
 }
 
 function getPetRenderPosition(p, now, gridSize, isMe) {
@@ -906,11 +938,18 @@ function drawBattleStatusBubble(targetCtx, dH, advTitle = '', label = '⚔️') 
     targetCtx.fillText(label, 0, by + bh / 2);
 }
 
-function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '', isBattling = false, battleBubbleEmoji = '⚔️', isCraftMode = false, craftBubbleEmoji = '🔨') {
+function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '', isBattling = false, battleBubbleEmoji = '⚔️', isCraftMode = false, craftBubbleEmoji = '🔨', playerRef = null) {
     let now = Date.now();
     
-    const idleGrace = isOtherPlayer ? REMOTE_IDLE_DELAY_MS : 200;
-    let isWalking = moving || (now - lastMoveTime < idleGrace); 
+    let isWalking;
+    if (isOtherPlayer && playerRef) {
+        isWalking = resolveRemoteWalkAnim(playerRef, moving);
+    } else if (isOtherPlayer) {
+        isWalking = moving;
+    } else {
+        const idleGrace = 200;
+        isWalking = moving || (now - lastMoveTime < idleGrace);
+    }
 
     let curV = directionRows[view] ? view : "down-right";
     let dirConfig = directionRows[curV];
@@ -1156,7 +1195,8 @@ export function renderLoop(timestamp, renderOptions = {}) {
                     !!ent.p.isBattling,
                     ent.p.battleBubbleEmoji || '⚔️',
                     craftMode,
-                    craftEmoji
+                    craftEmoji,
+                    ent.isMe ? null : ent.p
                 );
             } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                 try {
@@ -1324,7 +1364,8 @@ export function renderLoop(timestamp, renderOptions = {}) {
                         !!ent.p.isBattling,
                         ent.p.battleBubbleEmoji || '⚔️',
                         craftMode,
-                        craftEmoji
+                        craftEmoji,
+                        ent.isMe ? null : ent.p
                     );
                  } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                      try {

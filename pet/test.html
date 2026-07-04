@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>寵物屬性上色測試 — Pika Online</title>
+    <style>
+        body {
+            background-color: #0b0b0d;
+            color: #e0e0e0;
+            font-family: 'Segoe UI', sans-serif;
+            margin: 0;
+            min-height: 100vh;
+            user-select: none;
+        }
+
+        #preloader {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: #0b0b0d;
+            z-index: 100;
+        }
+
+        .game-title {
+            font-size: 24px;
+            color: #00d2ff;
+            font-weight: bold;
+            letter-spacing: 3px;
+            margin-bottom: 5px;
+            text-shadow: 0 0 10px rgba(0, 210, 255, 0.5);
+        }
+
+        .game-subtitle {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 30px;
+            letter-spacing: 1px;
+        }
+
+        .progress-border {
+            border: 2px solid #444;
+            padding: 3px;
+            background-color: #151518;
+            width: 350px;
+        }
+
+        .progress-bar {
+            height: 16px;
+            width: 0%;
+            background: linear-gradient(90deg, #005f73 0%, #00d2ff 100%);
+            box-shadow: 0 0 8px rgba(0, 210, 255, 0.8);
+            transition: width 0.1s linear;
+        }
+
+        .status-text {
+            margin-top: 12px;
+            font-size: 13px;
+            color: #aaa;
+            display: flex;
+            justify-content: space-between;
+            width: 350px;
+        }
+
+        #app {
+            display: none;
+            flex-direction: column;
+            min-height: 100vh;
+        }
+
+        header {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            background: #1a1a1f;
+            border-bottom: 1px solid #333;
+            padding: 16px 20px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+        }
+
+        header h1 {
+            margin: 0 0 4px;
+            font-size: 18px;
+            color: #00d2ff;
+        }
+
+        header p {
+            margin: 0 0 14px;
+            font-size: 12px;
+            color: #777;
+        }
+
+        .panel-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: flex-end;
+        }
+
+        .control-block {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .label-text {
+            color: #aaa;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .radio-group {
+            display: flex;
+            gap: 8px;
+        }
+
+        .radio-label {
+            cursor: pointer;
+            text-align: center;
+            background: #25252b;
+            padding: 8px 14px;
+            border: 1px solid #444;
+            font-size: 13px;
+            font-weight: bold;
+            color: #fff;
+        }
+
+        .radio-label.active {
+            border-color: #ff9900;
+            color: #ff9900;
+        }
+
+        select, button {
+            background-color: #333;
+            color: #00d2ff;
+            border: 1px solid #555;
+            padding: 8px 12px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            outline: none;
+        }
+
+        select:hover, button:hover {
+            background-color: #444;
+            border-color: #00d2ff;
+        }
+
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 220px;
+        }
+
+        input[type="range"] {
+            flex-grow: 1;
+            cursor: pointer;
+        }
+
+        #scaleVal {
+            color: #00d2ff;
+            font-weight: bold;
+            width: 48px;
+            text-align: right;
+        }
+
+        .info-tag {
+            margin-top: 10px;
+            font-size: 12px;
+            color: #666;
+        }
+
+        #grid {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px 20px 40px;
+        }
+
+        .monster-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 14px;
+            padding: 10px 12px;
+            background: #151518;
+            border: 1px solid #2a2a30;
+            border-radius: 6px;
+        }
+
+        .monster-info {
+            width: 160px;
+            flex-shrink: 0;
+        }
+
+        .monster-id {
+            font-size: 11px;
+            color: #888;
+            margin-bottom: 2px;
+        }
+
+        .monster-name {
+            font-size: 14px;
+            font-weight: bold;
+            color: #00d2ff;
+        }
+
+        .variant-cells {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .variant-cell {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .variant-label {
+            font-size: 11px;
+            font-weight: bold;
+        }
+
+        .variant-label.original { color: #ccc; }
+        .variant-label.earth { color: #5cb85c; }
+        .variant-label.water { color: #5bc0de; }
+        .variant-label.fire { color: #d9534f; }
+        .variant-label.wind { color: #f0e68c; }
+
+        .variant-cell canvas {
+            display: block;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            background:
+                linear-gradient(45deg, #1a1a1f 25%, transparent 25%),
+                linear-gradient(-45deg, #1a1a1f 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #1a1a1f 75%),
+                linear-gradient(-45deg, transparent 75%, #1a1a1f 75%);
+            background-size: 12px 12px;
+            background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+            background-color: #0d0d10;
+            border: 1px solid #333;
+        }
+    </style>
+</head>
+<body>
+
+<div id="preloader">
+    <div class="game-title">PET ELEMENT TINT TEST</div>
+    <div class="game-subtitle">原色 + 地 / 水 / 火 / 風 — Pika Online</div>
+    <div class="progress-border">
+        <div class="progress-bar" id="progressBar"></div>
+    </div>
+    <div class="status-text">
+        <span id="loadStage">正在下載魔力神獸...</span>
+        <span id="loadPercent">0%</span>
+    </div>
+</div>
+
+<div id="app">
+    <header>
+        <h1>寵物屬性上色預覽</h1>
+        <p>每隻 monster 顯示原色 + 4 屬性變體（共 56 隻）</p>
+        <div class="panel-controls">
+            <div class="control-block">
+                <div class="label-text">動作狀態 (Space 切換)：</div>
+                <div class="radio-group">
+                    <div class="radio-label active" id="btnIdle">Idle (4 FPS)</div>
+                    <div class="radio-label" id="btnRun">Run (8 FPS)</div>
+                </div>
+            </div>
+            <div class="control-block">
+                <div class="label-text">放大倍數：</div>
+                <div class="slider-container">
+                    <input type="range" id="scaleRange" min="0.5" max="3.0" step="0.25" value="1.0">
+                    <span id="scaleVal">1.0x</span>
+                </div>
+            </div>
+            <div class="control-block">
+                <div class="label-text">跳至寵物：</div>
+                <select id="jumpSelect"></select>
+            </div>
+        </div>
+        <div class="info-tag">快捷鍵：Space 切換 Idle / Run</div>
+    </header>
+    <div id="grid"></div>
+</div>
+
+<script type="module">
+import { MonsterDB } from '../battle/MonsterDB.js';
+import {
+    PetTintCache,
+    PET_FRAME_CONFIG,
+    ELEMENT_KEYS,
+    ELEMENT_LABELS,
+} from './pet_element_tint.js';
+
+const TOTAL_PETS = 56;
+const manifest = [
+    { id: 'idle', src: 'pet_idle.webp' },
+    { id: 'run', src: 'pet_run.webp' },
+];
+
+const progressBar = document.getElementById('progressBar');
+const loadPercent = document.getElementById('loadPercent');
+const loadStage = document.getElementById('loadStage');
+const preloader = document.getElementById('preloader');
+const app = document.getElementById('app');
+const grid = document.getElementById('grid');
+const btnIdle = document.getElementById('btnIdle');
+const btnRun = document.getElementById('btnRun');
+const scaleRange = document.getElementById('scaleRange');
+const scaleVal = document.getElementById('scaleVal');
+const jumpSelect = document.getElementById('jumpSelect');
+
+const imagesLoaded = {};
+const tintCache = new PetTintCache();
+const cellRefs = [];
+
+let currentSheet = 'idle';
+let currentFrame = 0;
+let lastTime = 0;
+let fps = 4;
+let scale = 1.0;
+
+function getMonsterMeta(index) {
+    const key = `monster_${String(index + 1).padStart(3, '0')}`;
+    const entry = MonsterDB[key];
+    return {
+        key,
+        name: entry?.name || `寵物 ${index + 1}`,
+    };
+}
+
+function setProgress(percent, stage) {
+    progressBar.style.width = `${percent}%`;
+    loadPercent.textContent = `${percent}%`;
+    if (stage) loadStage.textContent = stage;
+}
+
+function loadImages() {
+    return new Promise((resolve) => {
+        let loaded = 0;
+        const total = manifest.length;
+
+        manifest.forEach((asset) => {
+            const img = new Image();
+            img.onload = () => {
+                imagesLoaded[asset.id] = img;
+                loaded++;
+                setProgress(Math.floor((loaded / total) * 40), `正在載入：${asset.id}... (${loaded}/${total})`);
+                if (loaded === total) resolve();
+            };
+            img.onerror = () => {
+                loaded++;
+                if (loaded === total) resolve();
+            };
+            img.src = asset.src;
+        });
+    });
+}
+
+function buildGrid() {
+    const { fW, fH } = PET_FRAME_CONFIG;
+    const canvasW = Math.round(fW * scale);
+    const canvasH = Math.round(fH * scale);
+
+    for (let row = 0; row < TOTAL_PETS; row++) {
+        const meta = getMonsterMeta(row);
+        const rowEl = document.createElement('div');
+        rowEl.className = 'monster-row';
+        rowEl.id = `monster-row-${row}`;
+
+        const info = document.createElement('div');
+        info.className = 'monster-info';
+        info.innerHTML = `
+            <div class="monster-id">${meta.key}</div>
+            <div class="monster-name">${meta.name}</div>
+        `;
+        rowEl.appendChild(info);
+
+        const cellsWrap = document.createElement('div');
+        cellsWrap.className = 'variant-cells';
+
+        const rowCells = { row, canvases: {} };
+
+        for (const elementKey of ELEMENT_KEYS) {
+            const cell = document.createElement('div');
+            cell.className = 'variant-cell';
+
+            const label = document.createElement('div');
+            label.className = `variant-label ${elementKey}`;
+            label.textContent = ELEMENT_LABELS[elementKey];
+            cell.appendChild(label);
+
+            const canvas = document.createElement('canvas');
+            canvas.width = canvasW;
+            canvas.height = canvasH;
+            cell.appendChild(canvas);
+
+            cellsWrap.appendChild(cell);
+            rowCells.canvases[elementKey] = canvas;
+        }
+
+        rowEl.appendChild(cellsWrap);
+        grid.appendChild(rowEl);
+        cellRefs.push(rowCells);
+
+        const opt = document.createElement('option');
+        opt.value = String(row);
+        opt.textContent = `${meta.key} ${meta.name}`;
+        jumpSelect.appendChild(opt);
+    }
+}
+
+function buildTintCacheAsync() {
+    return new Promise((resolve) => {
+        setProgress(40, '正在生成屬性上色快取...');
+        requestAnimationFrame(() => {
+            tintCache.build(
+                imagesLoaded.idle,
+                imagesLoaded.run,
+                TOTAL_PETS,
+                (done, total) => {
+                    const pct = 40 + Math.floor((done / total) * 55);
+                    setProgress(pct, `上色快取 ${done}/${total}`);
+                }
+            );
+            setProgress(100, '完成');
+            resolve();
+        });
+    });
+}
+
+function showApp() {
+    preloader.style.transition = 'opacity 0.3s';
+    preloader.style.opacity = '0';
+    setTimeout(() => {
+        preloader.style.display = 'none';
+        app.style.display = 'flex';
+        requestAnimationFrame(gameLoop);
+    }, 300);
+}
+
+function setMode(sheetKey, targetFps) {
+    currentSheet = sheetKey;
+    fps = targetFps;
+    currentFrame = 0;
+    btnIdle.classList.toggle('active', sheetKey === 'idle');
+    btnRun.classList.toggle('active', sheetKey === 'run');
+}
+
+function resizeCanvases() {
+    const { fW, fH } = PET_FRAME_CONFIG;
+    const canvasW = Math.round(fW * scale);
+    const canvasH = Math.round(fH * scale);
+    for (const rowCells of cellRefs) {
+        for (const canvas of Object.values(rowCells.canvases)) {
+            canvas.width = canvasW;
+            canvas.height = canvasH;
+        }
+    }
+}
+
+function drawAllCells() {
+    for (const rowCells of cellRefs) {
+        for (const elementKey of ELEMENT_KEYS) {
+            const canvas = rowCells.canvases[elementKey];
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            tintCache.drawFrame(
+                ctx,
+                currentSheet,
+                rowCells.row,
+                elementKey,
+                currentFrame,
+                0,
+                0,
+                scale
+            );
+        }
+    }
+}
+
+function gameLoop(timestamp) {
+    const deltaTime = timestamp - lastTime;
+    const interval = 1000 / fps;
+
+    if (deltaTime > interval) {
+        lastTime = timestamp - (deltaTime % interval);
+        drawAllCells();
+        currentFrame = (currentFrame + 1) % PET_FRAME_CONFIG.totalFrames;
+    }
+
+    requestAnimationFrame(gameLoop);
+}
+
+btnIdle.onclick = () => setMode('idle', 4);
+btnRun.onclick = () => setMode('run', 8);
+
+scaleRange.addEventListener('input', (e) => {
+    scale = parseFloat(e.target.value);
+    scaleVal.textContent = `${scale.toFixed(2)}x`;
+    resizeCanvases();
+    drawAllCells();
+});
+
+jumpSelect.addEventListener('change', (e) => {
+    const row = document.getElementById(`monster-row-${e.target.value}`);
+    if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
+window.addEventListener('keydown', (e) => {
+    if (e.key === ' ') {
+        if (currentSheet === 'idle') btnRun.click();
+        else btnIdle.click();
+        e.preventDefault();
+    }
+});
+
+async function init() {
+    buildGrid();
+    await loadImages();
+    await buildTintCacheAsync();
+    showApp();
+}
+
+init();
+</script>
+
+</body>
+</html>

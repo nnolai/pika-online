@@ -450,6 +450,36 @@ export function sumKillExpForSessionKills(session, killerUnitId) {
     return sumKillExpForKills(session.kills, killerUnitId, resolveLevel);
 }
 
+const PARTY_BONUS_RATES = { 1: 0.10, 2: 0.15, 3: 0.20, 4: 0.25, 5: 0.30 };
+
+export function getPartyBonusRate(partySize) {
+    const size = Math.min(5, Math.max(1, Math.floor(partySize) || 1));
+    return PARTY_BONUS_RATES[size] ?? 0.10;
+}
+
+export function calcPartyBonusExp(totalKillExp, partySize) {
+    if (!totalKillExp || totalKillExp <= 0) return 0;
+    return Math.round(totalKillExp * getPartyBonusRate(partySize));
+}
+
+export function sumTotalKillExpForKills(kills, resolveLevel) {
+    if (!kills?.length) return 0;
+    const getLevel = resolveLevel || ((k) => k.victimLevel ?? 1);
+    let total = 0;
+    for (const k of kills) {
+        total += calcKillExpForMonsterLevel(getLevel(k));
+    }
+    return total;
+}
+
+export function sumTotalSessionKillExp(session) {
+    const resolveLevel = (k) => {
+        const victim = session.unitState?.find(u => u.unitId === k.victimUnitId);
+        return victim?.level ?? victim?.battleData?.level ?? k.victimLevel ?? 1;
+    };
+    return sumTotalKillExpForKills(session.kills, resolveLevel);
+}
+
 function levelUpBracketMultiplier(level) {
     if (level <= 20) return 1.2;
     if (level <= 40) return 1.1;

@@ -9,6 +9,9 @@ import { MonsterDB } from './MonsterDB.js';
 import {
     BattleEngine,
     sumKillExpForKills,
+    sumTotalKillExpForKills,
+    calcPartyBonusExp,
+    getPartyBonusRate,
     applyMeleePhysicalHit,
     applyDamageToUnit,
     setUnitHp,
@@ -204,6 +207,7 @@ export class GameController {
         this.lootVfxPlayed = new Set();
         this.lootGrantedFromServer = null;
         this._heroLeveledUp = false;
+        this._petLeveledUp = false;
         this.partyBattleEnded = false;
         this.pendingBattleEnd = false;
         this.endPayload = null;
@@ -356,7 +360,9 @@ export class GameController {
                 pointer-events: auto;
             }
             .battle-result-panel {
-                width: 280px;
+                width: 320px;
+                max-height: 80vh;
+                overflow-y: auto;
                 padding: 14px 16px 12px;
                 border: 2px solid #cca93a;
                 border-radius: 8px;
@@ -377,7 +383,69 @@ export class GameController {
             .battle-result-divider {
                 height: 1px;
                 background: linear-gradient(to right, transparent, #cca93a, transparent);
-                margin: 8px 0;
+                margin: 10px 0;
+            }
+            .br-section {
+                text-align: left;
+                margin-bottom: 8px;
+                padding-left: 8px;
+                border-left: 3px solid #cca93a;
+            }
+            .br-section-title {
+                font-size: 13px;
+                font-weight: bold;
+                color: #ebd068;
+                margin-bottom: 4px;
+            }
+            .br-section-name {
+                font-size: 12px;
+                color: #c9b896;
+                margin-bottom: 4px;
+            }
+            .br-row {
+                display: flex;
+                align-items: baseline;
+                justify-content: space-between;
+                gap: 8px;
+                font-size: 12px;
+                line-height: 1.7;
+                padding: 0 2px;
+            }
+            .br-row-label { color: #a89878; flex-shrink: 0; }
+            .br-row-value { color: #7fff7f; font-weight: bold; text-align: right; }
+            .br-row-note { color: #8a7a62; font-size: 11px; margin-left: 4px; }
+            .br-total-row {
+                display: flex;
+                justify-content: space-between;
+                align-items: baseline;
+                margin-top: 4px;
+                padding-top: 4px;
+                border-top: 1px dashed rgba(204,169,58,0.4);
+                font-size: 13px;
+                font-weight: bold;
+            }
+            .br-total-row .br-row-label { color: #f5deb3; }
+            .br-total-row .br-row-value { color: #ebd068; font-size: 14px; }
+            .br-levelup {
+                color: #7fff7f;
+                font-size: 12px;
+                font-weight: bold;
+                text-align: center;
+                margin-top: 6px;
+                text-shadow: 0 0 6px rgba(127,255,127,0.5);
+            }
+            .br-empty {
+                color: #8a7a62;
+                font-size: 12px;
+                text-align: left;
+                padding: 2px 2px 2px 11px;
+            }
+            .br-loot-text {
+                font-size: 12px;
+                line-height: 1.6;
+                color: #f5deb3;
+                padding: 0 2px;
+                word-break: break-word;
             }
             .battle-result-line {
                 font-size: 13px;
@@ -386,7 +454,6 @@ export class GameController {
                 padding: 0 4px;
             }
             .battle-result-line.muted { color: #8a7a62; font-size: 12px; }
-            .battle-result-levelup { color: #7fff7f; font-size: 12px; margin-top: 4px; }
             #battle-result-confirm-btn {
                 margin-top: 12px;
                 width: 120px;
@@ -615,6 +682,7 @@ export class GameController {
         this.lootVfxPlayed = new Set();
         this.lootGrantedFromServer = null;
         this._heroLeveledUp = false;
+        this._petLeveledUp = false;
         this.partyBattle = !!this.tierInfo?.partyBattle;
         this.pvpBattle = !!this.tierInfo?.pvpBattle;
         this.partyLeaderId = this.tierInfo?.partyLeaderId || null;
@@ -1860,21 +1928,28 @@ export class GameController {
             const mine = Array.isArray(this.endPayload.settlements)
                 ? this.endPayload.settlements.find(s => s.socketId === window.myId)
                 : null;
+            const killExp = mine?.killExp ?? Math.max(0, (mine?.heroExp || 0) - (mine?.healCharExp || 0) - (mine?.partyBonusExp || 0));
+            const petKillExp = mine?.petKillExp ?? Math.max(0, (mine?.petExp || 0) - (mine?.partyBonusExp || 0));
             return {
                 win: !!this.endPayload.win,
                 heroName,
                 petName,
                 heroExp: mine?.heroExp || 0,
-                killExp: Math.max(0, (mine?.heroExp || 0) - (mine?.healCharExp || 0)),
+                killExp,
                 healCharExp: mine?.healCharExp || 0,
                 recoverUses: mine?.recoverUses || 0,
+                partyBonusExp: mine?.partyBonusExp || 0,
+                partySize: mine?.partySize || 1,
+                partyBonusRate: mine?.partyBonusRate ?? getPartyBonusRate(mine?.partySize || 1),
                 petExp: mine?.petExp || 0,
+                petKillExp,
                 heroKills: mine?.heroKills || 0,
                 petKills: mine?.petKills || 0,
                 heroLeveledUp: !!mine?.leveledUp,
                 petLeveledUp: !!mine?.petLeveledUp,
                 lootItems: this.formatBattleLootItems(mine?.lootItems || []),
                 skillExpReport: mine?.skillExpReport || [],
+                hasPet: !!(activePet?.pet_id || mine?.petId),
             };
         }
 
@@ -1894,19 +1969,27 @@ export class GameController {
         const recoverUses = this.skillUseCounts?.ml_recover || 0;
         const charLevel = window.player?.level ?? playerUnit?.level ?? 1;
         const healCharExp = computeRecoverCharExp(charLevel, recoverUses);
+        const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
+        const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
+        const petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit?.id, resolveVictimLevel) : 0;
         return {
             win: !!win,
             heroName,
             petName,
-            heroExp: killExp + healCharExp,
+            heroExp: killExp + healCharExp + partyBonusExp,
             killExp,
             healCharExp,
             recoverUses,
-            petExp: win ? sumKillExpForKills(this.killLog, myPetUnit?.id, resolveVictimLevel) : 0,
+            partyBonusExp,
+            partySize: 1,
+            partyBonusRate: getPartyBonusRate(1),
+            petExp: petKillExp + partyBonusExp,
+            petKillExp,
             heroKills,
             petKills,
             heroLeveledUp: !!this._heroLeveledUp,
-            petLeveledUp: false,
+            petLeveledUp: !!this._petLeveledUp,
+            hasPet: !!(activePet?.pet_id && myPetUnit),
             lootItems: this.formatBattleLootItems(
                 this.lootGrantedFromServer || this.battleLoot
             ),
@@ -1914,33 +1997,105 @@ export class GameController {
         };
     }
 
+    _buildExpRow(label, value, note = '') {
+        const noteHtml = note ? `<span class="br-row-note">${note}</span>` : '';
+        return `<div class="br-row"><span class="br-row-label">${label}</span><span><span class="br-row-value">+${value}</span>${noteHtml}</span></div>`;
+    }
+
+    _partyBonusLabel(summary) {
+        const rate = Math.round((summary.partyBonusRate ?? getPartyBonusRate(summary.partySize || 1)) * 100);
+        if ((summary.partySize || 1) <= 1) return `單人加成 (${rate}%)`;
+        return `組隊加成 (${summary.partySize}人 ${rate}%)`;
+    }
+
+    _buildExpUnitSection({ sectionLabel, name, rows, total, leveledUp, showWhenLose = false }) {
+        if (!rows.length && !showWhenLose) return '';
+        const rowHtml = rows.map(r => this._buildExpRow(r.label, r.value, r.note || '')).join('');
+        const totalHtml = total > 0 || showWhenLose
+            ? `<div class="br-total-row"><span class="br-row-label">合計</span><span class="br-row-value">+${total} EXP</span></div>`
+            : '';
+        const levelHtml = leveledUp ? '<div class="br-levelup">★ 升級了！</div>' : '';
+        return `<div class="br-section">
+            <div class="br-section-title">${sectionLabel}</div>
+            <div class="br-section-name">${name}</div>
+            ${rowHtml}
+            ${totalHtml}
+            ${levelHtml}
+        </div>`;
+    }
+
+    _buildBattleResultHtml(summary) {
+        if (summary.pvpBattle) {
+            return '<div class="br-empty">切磋結束（不結算 HP/MP/EXP）</div>';
+        }
+        if (!summary.win) {
+            return `<div class="br-empty">${summary.heroName} — 本次無 EXP 結算</div>`;
+        }
+
+        const heroRows = [];
+        if (summary.killExp > 0) heroRows.push({ label: '尾刀擊殺', value: summary.killExp, note: `(${summary.heroKills} 擊)` });
+        if (summary.healCharExp > 0) heroRows.push({ label: '單體治療', value: summary.healCharExp, note: `(${summary.recoverUses || 0} 次)` });
+        if (summary.partyBonusExp > 0) heroRows.push({ label: this._partyBonusLabel(summary), value: summary.partyBonusExp });
+
+        const heroSection = this._buildExpUnitSection({
+            sectionLabel: '角色',
+            name: summary.heroName,
+            rows: heroRows,
+            total: summary.heroExp || 0,
+            leveledUp: summary.heroLeveledUp,
+            showWhenLose: summary.win,
+        });
+
+        let petSection = '';
+        const hasPet = summary.hasPet ?? !!(this.tierInfo?.pet || window.player?.active_pet);
+        if (hasPet) {
+            const petRows = [];
+            if ((summary.petKillExp ?? 0) > 0) petRows.push({ label: '尾刀擊殺', value: summary.petKillExp, note: `(${summary.petKills} 擊)` });
+            if (summary.partyBonusExp > 0) petRows.push({ label: this._partyBonusLabel(summary), value: summary.partyBonusExp });
+            petSection = this._buildExpUnitSection({
+                sectionLabel: '寵物',
+                name: summary.petName,
+                rows: petRows,
+                total: summary.petExp || 0,
+                leveledUp: summary.petLeveledUp,
+                showWhenLose: summary.win,
+            });
+        }
+
+        const lootSection = this._buildLootResultHtml(summary.lootItems, summary.win);
+        const skillSection = this._buildSkillExpResultHtml(summary.skillExpReport);
+
+        return [heroSection, petSection, lootSection, skillSection].filter(Boolean).join('');
+    }
+
     _buildSkillExpResultHtml(skillExpReport) {
         const rows = skillExpReport || [];
         if (!rows.length) {
-            return '<div class="battle-result-line muted">技能 EXP：無</div>';
+            return `<div class="br-section"><div class="br-section-title">技能 EXP</div><div class="br-empty">無</div></div>`;
         }
-        return rows.map(r => {
+        const rowHtml = rows.map(r => {
             const prog = r.expProgress;
             const progText = prog && r.level < 10
-                ? `（${prog.current}/${prog.span} 升 Lv${r.level + 1}）`
+                ? ` (${prog.current}/${prog.span} → Lv${r.level + 1})`
                 : '';
-            const up = r.leveledUp ? ' ★升級' : '';
-            return `<div class="battle-result-line">${r.name} Lv${r.level} +${r.gained} EXP${up}${progText}</div>`;
+            const up = r.leveledUp ? ' ★' : '';
+            return `<div class="br-row"><span class="br-row-label">${r.name} Lv${r.level}</span><span><span class="br-row-value">+${r.gained}</span><span class="br-row-note">${up}${progText}</span></span></div>`;
         }).join('');
+        return `<div class="br-section"><div class="br-section-title">技能 EXP</div>${rowHtml}</div>`;
     }
 
     _buildLootResultHtml(lootItems, win) {
         if (!win) return '';
         const items = lootItems || [];
         if (!items.length) {
-            return '<div class="battle-result-line muted">獲得物品：無</div>';
+            return `<div class="br-section"><div class="br-section-title">掉落</div><div class="br-empty">無</div></div>`;
         }
         const text = items.map(i => {
             const id = Number(i.itemId ?? i.id ?? 0);
             const name = resolveLootDisplayName(id, i.name);
             return `${name} ×${i.qty}`;
         }).join('、');
-        return `<div class="battle-result-line">獲得物品：${text}</div>`;
+        return `<div class="br-section"><div class="br-section-title">掉落</div><div class="br-loot-text">${text}</div></div>`;
     }
 
     showBattleResultOverlay(summary) {
@@ -1957,50 +2112,13 @@ export class GameController {
                 ? (summary.win ? '切磋勝利！' : '切磋落敗')
                 : (summary.win ? '勝利！' : '戰敗');
 
-            let heroLine;
-            let petLine = '';
-            let levelLines = [];
-            let lootLine = '';
-            let skillExpHtml = '';
-
-            if (summary.pvpBattle) {
-                heroLine = summary.win
-                    ? `切磋結束（不結算 HP/MP/EXP）`
-                    : `切磋結束（不結算 HP/MP/EXP）`;
-            } else {
-                const killExp = summary.killExp || 0;
-                const healCharExp = summary.healCharExp || 0;
-                const recoverUses = summary.recoverUses || 0;
-                if (summary.win && killExp > 0) {
-                    heroLine = `角色 ${summary.heroName}　+${killExp} EXP（${summary.heroKills} 擊殺）`;
-                } else if (killExp > 0 || healCharExp > 0) {
-                    heroLine = `角色 ${summary.heroName}　+${killExp + healCharExp} EXP`;
-                } else {
-                    heroLine = summary.win ? `角色 ${summary.heroName}　+0 EXP` : `角色 ${summary.heroName}`;
-                }
-                const hasPet = !!(this.tierInfo?.pet || window.player?.active_pet);
-                petLine = hasPet && summary.win && summary.petExp > 0
-                    ? `寵物 ${summary.petName}　+${summary.petExp} EXP（${summary.petKills} 擊殺）`
-                    : hasPet && summary.win ? `寵物 ${summary.petName}　+0 EXP` : '';
-                if (summary.heroLeveledUp) levelLines.push('<div class="battle-result-levelup">角色升級了！</div>');
-                if (summary.petLeveledUp) levelLines.push('<div class="battle-result-levelup">寵物升級了！</div>');
-                lootLine = this._buildLootResultHtml(summary.lootItems, summary.win);
-                skillExpHtml = this._buildSkillExpResultHtml(summary.skillExpReport);
-                if (healCharExp > 0) {
-                    levelLines.push(`<div class="battle-result-line">單體治療　+${healCharExp} 人物 EXP（${recoverUses} 次）</div>`);
-                }
-            }
+            const bodyHtml = this._buildBattleResultHtml(summary);
 
             overlay.innerHTML = `
                 <div class="battle-result-panel">
                     <div class="battle-result-title${titleClass}">【 ${titleText} 】</div>
                     <div class="battle-result-divider"></div>
-                    <div class="battle-result-line">${heroLine}</div>
-                    ${petLine ? `<div class="battle-result-line">${petLine}</div>` : ''}
-                    ${levelLines.join('')}
-                    ${summary.pvpBattle ? '' : '<div class="battle-result-divider"></div>'}
-                    ${lootLine}
-                    ${skillExpHtml}
+                    ${bodyHtml}
                     <button id="battle-result-confirm-btn" type="button">確定</button>
                 </div>
             `;
@@ -3381,29 +3499,34 @@ export class GameController {
     }
 
     resolveChatPlayerUnit(playerData) {
-        const sid = playerData?.id;
-        const heroes = this.units.filter(u => u.side === 'blue' && u.isHero);
+        if (!playerData) return null;
+        const sid = playerData.id;
+        const heroes = this.units.filter(u => u.isHero);
         if (!heroes.length) return null;
 
         if (sid) {
-            const bySocket = heroes.find(u => u.socketId === sid || u.id === `player-${sid}`);
+            const bySocket = heroes.find(u =>
+                u.socketId === sid
+                || u.id === `player-${sid}`
+                || (u.id === 'player-opponent' && u.socketId === sid)
+            );
             if (bySocket) return bySocket;
-            if (sid === window.myId || sid === this.partyLeaderId) {
-                const leader = heroes.find(u => u.id === 'player-main');
-                if (leader) return leader;
+
+            if (sid === window.myId) {
+                const mine = heroes.find(u =>
+                    u.side === 'blue'
+                    && (u.socketId === sid || u.id === 'player-main' || u.id === `player-${sid}`)
+                );
+                if (mine) return mine;
             }
         }
 
-        const name = playerData?.name || playerData?.char_name;
+        const name = playerData.name || playerData.char_name;
         if (name) {
-            const byName = heroes.find(u => u.name === name);
-            if (byName) return byName;
+            const byName = heroes.filter(u => u.name === name);
+            if (byName.length === 1) return byName[0];
         }
 
-        if (heroes.length === 1) return heroes[0];
-        if (sid === window.myId || playerData?.id === window.myId) {
-            return heroes.find(u => u.id === 'player-main') || heroes[0];
-        }
         return null;
     }
 
@@ -3529,7 +3652,9 @@ export class GameController {
                 const recoverUses = this.skillUseCounts?.ml_recover || 0;
                 const charLevel = window.player?.level ?? playerUnit.level ?? 1;
                 const healCharExp = computeRecoverCharExp(charLevel, recoverUses);
-                const heroExp = killExp + healCharExp;
+                const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
+                const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
+                const heroExp = killExp + healCharExp + partyBonusExp;
                 const kills = win
                     ? this.killLog.filter(k => k.monsterKey).map(k => ({ monsterKey: k.monsterKey }))
                     : [];
@@ -3572,6 +3697,7 @@ export class GameController {
                         const parts = [];
                         if (killExp > 0) parts.push(`擊殺 +${killExp}`);
                         if (healCharExp > 0) parts.push(`單體治療 +${healCharExp}（${recoverUses} 次）`);
+                        if (partyBonusExp > 0) parts.push(`單人加成 +${partyBonusExp}`);
                         console.log(`[戰鬥結算] 角色 +${heroExp} EXP（${parts.join('、')}）`);
                     }
                 } catch (e) {
@@ -3592,7 +3718,10 @@ export class GameController {
                     const victim = this.units.find(u => u.id === k.victimId);
                     return victim?.level ?? 1;
                 };
-                const petExp = win ? sumKillExpForKills(this.killLog, myPetUnit.id, resolveVictimLevel) : 0;
+                const petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit.id, resolveVictimLevel) : 0;
+                const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
+                const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
+                const petExp = petKillExp + partyBonusExp;
                 if (charId) {
                     try {
                         const resp = await fetch('https://molai.mycloudnas.com:3001/update-pet-battle-result', {
@@ -3608,6 +3737,7 @@ export class GameController {
                         });
                         const data = await resp.json();
                         if (data.success) {
+                            if (data.leveledUp) this._petLeveledUp = true;
                             if (finalHp <= 0 || data.autoRest) {
                                 if (typeof window.updateMyPlayerPet === 'function') {
                                     window.updateMyPlayerPet(null);
@@ -3620,7 +3750,12 @@ export class GameController {
                                 if (data.mp != null) window.player.active_pet.mp = data.mp;
                             }
                         }
-                        if (petExp > 0) console.log(`[戰鬥結算] 寵物 +${petExp} EXP（${petKills} 擊殺）`);
+                        if (petExp > 0) {
+                            const parts = [];
+                            if (petKillExp > 0) parts.push(`擊殺 +${petKillExp}`);
+                            if (partyBonusExp > 0) parts.push(`單人加成 +${partyBonusExp}`);
+                            console.log(`[戰鬥結算] 寵物 +${petExp} EXP（${parts.join('、')}）`);
+                        }
                     } catch (e) {
                         console.error('寵物結算失敗:', e);
                     }

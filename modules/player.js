@@ -13,7 +13,12 @@ function shouldShowPetLocal() {
 function isPartyMember() {
     const party = window.myCurrentParty;
     return !!(party && party.leader && party.leader !== window.myId);
-} 
+}
+
+let _moveSeqCounter = 0;
+function nextMoveSeq() {
+    return ++_moveSeqCounter;
+}
 
 export let player = {
     name: "Hero",
@@ -111,6 +116,7 @@ export function snapPlayerToGrid(gx, gy) {
         currentView: player.currentView,
         view: player.currentView,
         lastMoveTime: Date.now(),
+        moveSeq: nextMoveSeq(),
     });
 }
 
@@ -169,6 +175,7 @@ export function tryStepMove(dx, dy, timestamp, opts = {}) {
         targetGridX: newTargetX,
         targetGridY: newTargetY,
         moveStartTime: timestamp,
+        moveSeq: nextMoveSeq(),
         face: player.face,
         currentView: player.currentView,
         view: player.currentView,
@@ -348,6 +355,7 @@ export function interpolatePlayerPosition(timestamp) {
             currentView: player.currentView,
             view: player.currentView,
             lastMoveTime: player.lastMoveTime,
+            moveSeq: nextMoveSeq(),
         });
 
         const fromParty = player._fromPartyFollow;

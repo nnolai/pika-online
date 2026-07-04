@@ -57,11 +57,27 @@ export const skinWebPMap = {
 
 // --- NPC 資料 ---
 export const npcs = [
-    { id: "村長", gx: 27, gy: 25, color: "#ff9800", msg: "", msgTime: 0, action: "random_pet", lines: ["皮卡村仲係公測階段呀～", "隨便送隻寵物你試下啦！"] },
+    { id: "村長", gx: 27, gy: 23, icon_id: 24, flipX: true, color: "#e91e63", msg: "", msgTime: 0, action: "random_pet", lines: ["皮卡村仲係公測階段呀～", "隨便送隻寵物你試下啦！"] },
     { id: "神秘商人", gx: 23, gy: 24, color: "#9c27b0", msg: "", msgTime: 0, lines: ["想買啲稀有道具嗎？"] },
     { id: "教練", gx: 25, gy: 21, color: "#4caf50", msg: "", msgTime: 0, lines: ["你想學習亂射技能嗎？(答 yes)"] },
     { id: "賣井水的丫蒙", gx: 34, gy: 22, icon_id: 55, flipX: true, color: "#0288d1", msg: "", msgTime: 0, action: "well_shop", lines: ["要買啲犘拉村井水嗎？每樽 5G～"] },
     { id: "北門守衛丫義", gx: 26, gy: 2, icon_id: 3, flipX: true, color: "#546e7a", msg: "", msgTime: 0, action: "guard_water", questKey: "guard_north" },
     { id: "東門守衛丫勇", gx: 48, gy: 24, icon_id: 3, flipX: true, color: "#455a64", msg: "", msgTime: 0, action: "guard_water", questKey: "guard_east" },
-    { id: "南門守衛丫軍", gx: 1, gy: 47, icon_id: 3, flipX: false, color: "#607d8b", msg: "", msgTime: 0, action: "guard_water", questKey: "guard_south" }
+    { id: "南門守衛丫軍", gx: 1, gy: 47, icon_id: 3, flipX: false, color: "#607d8b", msg: "", msgTime: 0, action: "guard_water", questKey: "guard_south" },
+    { id: "組隊解說員", gx: 29, gy: 24, icon_id: 69, flipX: true, color: "#e91e63", msg: "", msgTime: 0, lines: [
+        "喂！想組隊打怪？",
+        "聽我講清楚先～",
+        "【尾刀機制】每隻怪嘅 EXP，",
+        "只會俾最後一擊嘅角色或寵物，唔係平均分！",
+        "所以隊友要分工～",
+        "有人專尾刀，有人打輔助都得！",
+        "【組隊加成】打贏之後，",
+        "所有參戰角色同寵物都會額外獲得加成！",
+        "1 人 10%，2 人 15%，3 人 20%，",
+        "4 人 25%，5 人最高 30%！",
+        "加成按全場擊殺 EXP 總和計～",
+        "四捨五入至整數！",
+        "人越多升級越快～",
+        "快啲搵朋友一齊冒險啦！"
+    ] }
 ];

@@ -89,6 +89,149 @@ const SOCKET_EVENTS = [
     'friend_message', 'friend_added', 'disconnect', 'error',
 ];
 
+function getRemoteMoveDuration(p, fromX, fromY, toX, toY) {
+    if (p?.currentMapId === 'map004') {
+        return p._moveDuration3D || getMap004MoveDuration(fromX, fromY, toX, toY);
+    }
+    return MOVE_DURATION;
+}
+
+function resolveLocalMoveStartTime(target, oldP, serverMoveStartTime) {
+    if (serverMoveStartTime == null || !Number.isFinite(serverMoveStartTime)) {
+        return performance.now();
+    }
+    let offset = oldP?._moveClockOffset;
+    if (offset == null || !Number.isFinite(offset)) {
+        offset = performance.now() - serverMoveStartTime;
+    } else {
+        const observed = performance.now() - serverMoveStartTime;
+        offset = offset * 0.9 + observed * 0.1;
+    }
+    target._moveClockOffset = offset;
+    return serverMoveStartTime + offset;
+}
+
+function clearRemoteInterpFields(p) {
+    delete p._interpFromX;
+    delete p._interpFromY;
+    delete p._interpToX;
+    delete p._interpToY;
+    delete p._moveDuration3D;
+}
+
+function remoteWasVisuallyActive(oldP, now) {
+    if (!oldP) return false;
+    if (oldP.isMoving || oldP._visualMoving) return true;
+    const moveStart = oldP.localMoveStartTime || 0;
+    if (moveStart <= 0) return false;
+    const fromX = oldP._visualMoving ? oldP._interpFromX : oldP.gridX;
+    const fromY = oldP._visualMoving ? oldP._interpFromY : oldP.gridY;
+    const toX = oldP._visualMoving ? oldP._interpToX : oldP.targetGridX;
+    const toY = oldP._visualMoving ? oldP._interpToY : oldP.targetGridY;
+    if (toX == null || toY == null) return false;
+    const duration = getRemoteMoveDuration(oldP, fromX, fromY, toX, toY);
+    return (now - moveStart) / duration < 1;
+}
+
+export function getRemotePlayerVisualGrid(p, now = performance.now()) {
+    if (!p) return { x: 0, y: 0 };
+    const interp = getRemotePlayerInterpolation(p, now);
+    if (interp) {
+        return {
+            x: interp.fromX + (interp.toX - interp.fromX) * interp.prog,
+            y: interp.fromY + (interp.toY - interp.fromY) * interp.prog,
+        };
+    }
+    return { x: p.gridX ?? 0, y: p.gridY ?? 0 };
+}
+
+function beginRemoteMoveInterpolation(incomingPlayer, oldP, fromX, fromY, toX, toY, serverMoveStartTime) {
+    const sameCell = fromX === toX && fromY === toY;
+    if (sameCell) {
+        incomingPlayer._visualMoving = false;
+        clearRemoteInterpFields(incomingPlayer);
+    } else {
+        incomingPlayer._visualMoving = true;
+        incomingPlayer._interpFromX = fromX;
+        incomingPlayer._interpFromY = fromY;
+        incomingPlayer._interpToX = toX;
+        incomingPlayer._interpToY = toY;
+        if (incomingPlayer.currentMapId === 'map004') {
+            incomingPlayer._moveDuration3D = getMap004MoveDuration(fromX, fromY, toX, toY);
+        }
+    }
+    incomingPlayer.localMoveStartTime = resolveLocalMoveStartTime(incomingPlayer, oldP, serverMoveStartTime);
+}
+
+function setupNewRemoteMove(incomingPlayer, oldP) {
+    const now = performance.now();
+    const toX = incomingPlayer.targetGridX ?? incomingPlayer.gridX;
+    const toY = incomingPlayer.targetGridY ?? incomingPlayer.gridY;
+    let fromX = incomingPlayer.gridX;
+    let fromY = incomingPlayer.gridY;
+
+    if (remoteWasVisuallyActive(oldP, now)) {
+        const visual = getRemotePlayerVisualGrid(oldP, now);
+        fromX = visual.x;
+        fromY = visual.y;
+    }
+
+    beginRemoteMoveInterpolation(
+        incomingPlayer,
+        oldP,
+        fromX,
+        fromY,
+        toX,
+        toY,
+        incomingPlayer.moveStartTime
+    );
+
+    if (incomingPlayer.currentMapId === 'map004') {
+        const mdx = toX - incomingPlayer.gridX;
+        const mdy = toY - incomingPlayer.gridY;
+        if (mdx !== 0 || mdy !== 0) {
+            const stepView = viewFromGridDelta(mdx, mdy, incomingPlayer.face || oldP?.face || 1);
+            incomingPlayer.currentView = stepView.currentView;
+            incomingPlayer.face = stepView.face;
+        }
+    }
+}
+
+function setupRemoteStopSlide(incomingPlayer, oldP) {
+    const now = performance.now();
+    const finalX = incomingPlayer.gridX;
+    const finalY = incomingPlayer.gridY;
+    const visual = oldP ? getRemotePlayerVisualGrid(oldP, now) : { x: finalX, y: finalY };
+    const dist = Math.abs(visual.x - finalX) + Math.abs(visual.y - finalY);
+
+    if (dist < 0.05) {
+        incomingPlayer._visualMoving = false;
+        incomingPlayer.localMoveStartTime = 0;
+        clearRemoteInterpFields(incomingPlayer);
+        return;
+    }
+
+    beginRemoteMoveInterpolation(incomingPlayer, oldP, visual.x, visual.y, finalX, finalY, null);
+}
+
+function preserveMovementStateFromOld(incomingPlayer, oldP) {
+    incomingPlayer.localMoveStartTime = oldP.localMoveStartTime;
+    incomingPlayer._visualMoving = oldP._visualMoving;
+    incomingPlayer._moveClockOffset = oldP._moveClockOffset;
+    incomingPlayer._lastMoveSeq = oldP._lastMoveSeq;
+    incomingPlayer.gridX = oldP.gridX;
+    incomingPlayer.gridY = oldP.gridY;
+    incomingPlayer.targetGridX = oldP.targetGridX;
+    incomingPlayer.targetGridY = oldP.targetGridY;
+    incomingPlayer.isMoving = oldP.isMoving;
+    incomingPlayer.moveStartTime = oldP.moveStartTime;
+    incomingPlayer._moveDuration3D = oldP._moveDuration3D;
+    if (oldP._interpFromX !== undefined) incomingPlayer._interpFromX = oldP._interpFromX;
+    if (oldP._interpFromY !== undefined) incomingPlayer._interpFromY = oldP._interpFromY;
+    if (oldP._interpToX !== undefined) incomingPlayer._interpToX = oldP._interpToX;
+    if (oldP._interpToY !== undefined) incomingPlayer._interpToY = oldP._interpToY;
+}
+
 function attachSocketHandlers(sock) {
     SOCKET_EVENTS.forEach((evt) => sock.off(evt));
 
@@ -137,66 +280,42 @@ function attachSocketHandlers(sock) {
             incomingPlayer._clientReceivedAt = Date.now();
             ensurePlayerPositionHistory(incomingPlayer, oldP);
 
-            if (incomingPlayer.isMoving) {
-                const isNewMove = !oldP || !oldP.isMoving ||
-                    oldP.targetGridX !== incomingPlayer.targetGridX ||
-                    oldP.targetGridY !== incomingPlayer.targetGridY;
+            const incomingSeq = incomingPlayer.moveSeq;
+            const lastSeq = oldP?._lastMoveSeq ?? 0;
+            const isStaleMovePacket = incomingSeq != null && incomingSeq > 0 && incomingSeq <= lastSeq;
 
-                if (isNewMove) {
-                    incomingPlayer.localMoveStartTime = performance.now();
-                    incomingPlayer._visualMoving = false;
-                    delete incomingPlayer._interpFromX;
-                    delete incomingPlayer._interpFromY;
-                    delete incomingPlayer._interpToX;
-                    delete incomingPlayer._interpToY;
-                    if (incomingPlayer.currentMapId === 'map004') {
-                        incomingPlayer._moveDuration3D = getMap004MoveDuration(
-                            incomingPlayer.gridX,
-                            incomingPlayer.gridY,
-                            incomingPlayer.targetGridX,
-                            incomingPlayer.targetGridY
-                        );
-                        const mdx = (incomingPlayer.targetGridX ?? incomingPlayer.gridX) - incomingPlayer.gridX;
-                        const mdy = (incomingPlayer.targetGridY ?? incomingPlayer.gridY) - incomingPlayer.gridY;
-                        if (mdx !== 0 || mdy !== 0) {
-                            const stepView = viewFromGridDelta(mdx, mdy, incomingPlayer.face || oldP?.face || 1);
-                            incomingPlayer.currentView = stepView.currentView;
-                            incomingPlayer.face = stepView.face;
+            if (isStaleMovePacket && oldP) {
+                preserveMovementStateFromOld(incomingPlayer, oldP);
+            } else {
+                if (incomingSeq != null && incomingSeq > 0) {
+                    incomingPlayer._lastMoveSeq = incomingSeq;
+                } else if (oldP?._lastMoveSeq != null) {
+                    incomingPlayer._lastMoveSeq = oldP._lastMoveSeq;
+                }
+
+                if (incomingPlayer.isMoving) {
+                    const isNewMove = !oldP || !oldP.isMoving ||
+                        oldP.targetGridX !== incomingPlayer.targetGridX ||
+                        oldP.targetGridY !== incomingPlayer.targetGridY;
+
+                    if (isNewMove) {
+                        setupNewRemoteMove(incomingPlayer, oldP);
+                    } else if (oldP?.localMoveStartTime) {
+                        incomingPlayer.localMoveStartTime = oldP.localMoveStartTime;
+                        incomingPlayer._moveClockOffset = oldP._moveClockOffset;
+                        incomingPlayer._visualMoving = oldP._visualMoving;
+                        if (oldP._interpFromX !== undefined) incomingPlayer._interpFromX = oldP._interpFromX;
+                        if (oldP._interpFromY !== undefined) incomingPlayer._interpFromY = oldP._interpFromY;
+                        if (oldP._interpToX !== undefined) incomingPlayer._interpToX = oldP._interpToX;
+                        if (oldP._interpToY !== undefined) incomingPlayer._interpToY = oldP._interpToY;
+                        if (incomingPlayer.currentMapId === 'map004' && oldP._moveDuration3D) {
+                            incomingPlayer._moveDuration3D = oldP._moveDuration3D;
                         }
                     }
-                }
-                 else if (oldP && oldP.localMoveStartTime) {
-                    incomingPlayer.localMoveStartTime = oldP.localMoveStartTime;
-                    if (incomingPlayer.currentMapId === 'map004' && oldP._moveDuration3D) {
-                        incomingPlayer._moveDuration3D = oldP._moveDuration3D;
-                    }
-                }
-                incomingPlayer.lastMoveTime = Date.now();
-            }
-            else if (oldP && (oldP.isMoving || oldP._visualMoving)) {
-                incomingPlayer.lastMoveTime = Date.now();
-                const mapId = incomingPlayer.currentMapId || oldP.currentMapId;
-                if (mapId === 'map004') {
-                    incomingPlayer._interpFromX = oldP.isMoving ? oldP.gridX : (oldP._interpFromX ?? oldP.gridX);
-                    incomingPlayer._interpFromY = oldP.isMoving ? oldP.gridY : (oldP._interpFromY ?? oldP.gridY);
-                    incomingPlayer._interpToX = incomingPlayer.gridX;
-                    incomingPlayer._interpToY = incomingPlayer.gridY;
-                    incomingPlayer.localMoveStartTime = performance.now();
-                    incomingPlayer._visualMoving = true;
-                    incomingPlayer._moveDuration3D = getMap004MoveDuration(
-                        incomingPlayer._interpFromX,
-                        incomingPlayer._interpFromY,
-                        incomingPlayer._interpToX,
-                        incomingPlayer._interpToY
-                    );
-                } else {
-                    // 2D：isMoving 插值已到目標格，唔再做收尾 slide（避免最後一步/單步行兩次）
-                    incomingPlayer._visualMoving = false;
-                    incomingPlayer.localMoveStartTime = 0;
-                    delete incomingPlayer._interpFromX;
-                    delete incomingPlayer._interpFromY;
-                    delete incomingPlayer._interpToX;
-                    delete incomingPlayer._interpToY;
+                    incomingPlayer.lastMoveTime = Date.now();
+                } else if (oldP && (oldP.isMoving || oldP._visualMoving || remoteWasVisuallyActive(oldP, performance.now()))) {
+                    incomingPlayer.lastMoveTime = Date.now();
+                    setupRemoteStopSlide(incomingPlayer, oldP);
                 }
             }
         }
@@ -540,25 +659,23 @@ export function getRemotePlayersForRender(mapId) {
     return Array.from(buckets.values());
 }
 
-/** 其他玩家：依本地時間戳完成插值，避免用遠端 moveStartTime 造成跳格 */
+/** 其他玩家：依本地時間戳完成插值 */
 export function updateRemotePlayers(timestamp) {
     const now = timestamp || performance.now();
     for (const id in allPlayers) {
         if (id === myId) continue;
         const p = allPlayers[id];
         if (!p._visualMoving || !p.localMoveStartTime) continue;
-        const duration = p.currentMapId === 'map004'
-            ? (p._moveDuration3D || MAP004_MOVE_STRAIGHT_MS)
-            : MOVE_DURATION;
+        const fromX = p._interpFromX ?? p.gridX;
+        const fromY = p._interpFromY ?? p.gridY;
+        const toX = p._interpToX ?? p.gridX;
+        const toY = p._interpToY ?? p.gridY;
+        const duration = getRemoteMoveDuration(p, fromX, fromY, toX, toY);
         const prog = Math.min((now - p.localMoveStartTime) / duration, 1);
         if (prog >= 1 && !p.isMoving) {
             p._visualMoving = false;
             p.localMoveStartTime = 0;
-            delete p._interpFromX;
-            delete p._interpFromY;
-            delete p._interpToX;
-            delete p._interpToY;
-            delete p._moveDuration3D;
+            clearRemoteInterpFields(p);
         }
     }
 }
@@ -595,33 +712,31 @@ export function getRemotePlayerInterpolation(p, now) {
     if (moveStart <= 0) return null;
 
     if (p.currentMapId === 'map004') {
-        if (p.isMoving && p.targetGridX !== undefined && p.targetGridY !== undefined) {
-            const duration = p._moveDuration3D || getMap004MoveDuration(p.gridX, p.gridY, p.targetGridX, p.targetGridY);
+        if (p._visualMoving && p._interpFromX !== undefined) {
+            const fromX = p._interpFromX;
+            const fromY = p._interpFromY;
+            const toX = p._interpToX;
+            const toY = p._interpToY;
+            const duration = getRemoteMoveDuration(p, fromX, fromY, toX, toY);
             const prog = Math.min((now - moveStart) / duration, 1);
-            const toX = p.targetGridX;
-            const toY = p.targetGridY;
-
             return {
-                fromX: p.gridX,
-                fromY: p.gridY,
+                fromX,
+                fromY,
                 toX,
                 toY,
-                prog: prog >= 1 ? 1 : prog
+                prog: prog >= 1 ? 1 : smoothstep(prog)
             };
         }
 
-        if (p._visualMoving && p._interpFromX !== undefined) {
-            const duration = p._moveDuration3D || MAP004_MOVE_STRAIGHT_MS;
+        if (p.isMoving && p.targetGridX !== undefined && p.targetGridY !== undefined) {
+            const duration = getRemoteMoveDuration(p, p.gridX, p.gridY, p.targetGridX, p.targetGridY);
             const prog = Math.min((now - moveStart) / duration, 1);
-            const toX = p._interpToX;
-            const toY = p._interpToY;
-
             return {
-                fromX: p._interpFromX,
-                fromY: p._interpFromY,
-                toX,
-                toY,
-                prog: prog >= 1 ? 1 : prog
+                fromX: p.gridX,
+                fromY: p.gridY,
+                toX: p.targetGridX,
+                toY: p.targetGridY,
+                prog: prog >= 1 ? 1 : smoothstep(prog)
             };
         }
 
@@ -629,24 +744,30 @@ export function getRemotePlayerInterpolation(p, now) {
     }
 
     if (p._visualMoving && p._interpFromX !== undefined) {
-        const prog = Math.min((now - moveStart) / MOVE_DURATION, 1);
+        const fromX = p._interpFromX;
+        const fromY = p._interpFromY;
+        const toX = p._interpToX;
+        const toY = p._interpToY;
+        const duration = getRemoteMoveDuration(p, fromX, fromY, toX, toY);
+        const prog = Math.min((now - moveStart) / duration, 1);
         return {
-            fromX: p._interpFromX,
-            fromY: p._interpFromY,
-            toX: p._interpToX,
-            toY: p._interpToY,
-            prog: prog >= 1 ? 1 : prog
+            fromX,
+            fromY,
+            toX,
+            toY,
+            prog: prog >= 1 ? 1 : smoothstep(prog)
         };
     }
 
     if (p.isMoving && p.targetGridX !== undefined && p.targetGridY !== undefined) {
-        const prog = Math.min((now - moveStart) / MOVE_DURATION, 1);
+        const duration = getRemoteMoveDuration(p, p.gridX, p.gridY, p.targetGridX, p.targetGridY);
+        const prog = Math.min((now - moveStart) / duration, 1);
         return {
             fromX: p.gridX,
             fromY: p.gridY,
             toX: p.targetGridX,
             toY: p.targetGridY,
-            prog: prog >= 1 ? 1 : prog
+            prog: prog >= 1 ? 1 : smoothstep(prog)
         };
     }
 

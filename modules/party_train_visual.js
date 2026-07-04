@@ -3,7 +3,8 @@ import { player } from './player.js';
 import { MOVE_DURATION } from './config.js';
 import { getTrailSlot } from './party_trail.js';
 
-const TRAIN_VISUAL_CATCHUP_STEPS = 2;
+const TRAIN_VISUAL_CATCHUP_STEPS = 4;
+const TRAIN_VISUAL_LERP_SPEED = 0.22;
 const TRAIN_VISUAL_MIN_CATCHUP_MS = 130;
 
 export function isPartyTrainMember(p) {
@@ -161,47 +162,27 @@ export function tickPartyTrainVisual(visual, idealGx, idealGy, now, stepDuration
         return visual;
     }
 
-    if (visual.gx === idealGx && visual.gy === idealGy) {
-        visual.isMoving = false;
-        visual.visualX = idealGx + 0.5;
-        visual.visualY = idealGy + 0.5;
-        return visual;
-    }
+    const targetX = idealGx + 0.5;
+    const targetY = idealGy + 0.5;
+    const prevTick = visual._lastTick ?? now;
+    const dt = Math.max(1, now - prevTick);
+    visual._lastTick = now;
+    const lerpFactor = Math.min(1, TRAIN_VISUAL_LERP_SPEED * (dt / MOVE_DURATION) * Math.max(1, lagSteps * 0.5));
+    visual.visualX += (targetX - visual.visualX) * lerpFactor;
+    visual.visualY += (targetY - visual.visualY) * lerpFactor;
+    visual.isMoving = lerpFactor < 0.98
+        || Math.abs(visual.visualX - targetX) > 0.05
+        || Math.abs(visual.visualY - targetY) > 0.05;
 
     if (!visual.isMoving) {
-        const dx = idealGx - visual.gx;
-        const dy = idealGy - visual.gy;
-        let stepX = 0;
-        let stepY = 0;
-        if (Math.abs(dx) + Math.abs(dy) === 1) {
-            stepX = dx;
-            stepY = dy;
-        } else {
-            stepX = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
-            stepY = stepX === 0 ? Math.sign(dy) : 0;
-        }
-        visual.fromX = visual.gx;
-        visual.fromY = visual.gy;
-        visual.toX = visual.gx + stepX;
-        visual.toY = visual.gy + stepY;
-        visual.moveStartTime = now;
-        visual.moveDurationMs = stepDurationFn(
-            visual.gx, visual.gy, visual.toX, visual.toY, lagSteps
-        );
-        visual.isMoving = true;
+        visual.gx = idealGx;
+        visual.gy = idealGy;
+        visual.visualX = targetX;
+        visual.visualY = targetY;
+    } else {
+        visual.gx = Math.round(visual.visualX - 0.5);
+        visual.gy = Math.round(visual.visualY - 0.5);
     }
-
-    if (visual.isMoving) {
-        const rawProg = Math.min((now - visual.moveStartTime) / visual.moveDurationMs, 1);
-        visual.visualX = visual.fromX + 0.5 + (visual.toX - visual.fromX) * rawProg;
-        visual.visualY = visual.fromY + 0.5 + (visual.toY - visual.fromY) * rawProg;
-        if (rawProg >= 1) {
-            visual.gx = visual.toX;
-            visual.gy = visual.toY;
-            visual.isMoving = false;
-        }
-    }
-
     return visual;
 }
 

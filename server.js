@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_3_7_2026_19';
+const CLIENT_BUILD = 'ver_4_7_2026_6';
 
 const express = require('express');
 const https = require('https'); 
@@ -4590,6 +4590,11 @@ async function settlePartyBattleExp(session, win) {
         killCounts[k.killerUnitId] = (killCounts[k.killerUnitId] || 0) + 1;
     });
 
+    const partySize = (session.partyUnits || []).length;
+    const totalBattleKillExp = win ? be.sumTotalSessionKillExp(session) : 0;
+    const partyBonusExp = win ? be.calcPartyBonusExp(totalBattleKillExp, partySize) : 0;
+    const partyBonusRate = be.getPartyBonusRate(partySize);
+
     for (const meta of session.partyUnits || []) {
         const socket = io.sockets.sockets.get(meta.socketId);
         const charId = socket?.data?.char_id || meta.char_id;
@@ -4599,7 +4604,8 @@ async function settlePartyBattleExp(session, win) {
         const petUnitId = meta.unitId === 'player-main' ? 'pet-main' : `pet-${meta.socketId}`;
         const petKills = killCounts[petUnitId] || 0;
         const killExp = win ? be.sumKillExpForSessionKills(session, meta.unitId) : 0;
-        const petExp = win ? be.sumKillExpForSessionKills(session, petUnitId) : 0;
+        const petKillExp = win ? be.sumKillExpForSessionKills(session, petUnitId) : 0;
+        let petExp = petKillExp;
         const recoverUses = charId && session.skillUses?.[charId]?.ml_recover
             ? Math.max(0, session.skillUses[charId].ml_recover) : 0;
         let heroExp = killExp;
@@ -4623,7 +4629,8 @@ async function settlePartyBattleExp(session, win) {
                         let bpPoints = r[0].bp_points;
 
                         healCharExp = be.computeRecoverCharExp(level, recoverUses);
-                        heroExp = killExp + healCharExp;
+                        heroExp = killExp + healCharExp + partyBonusExp;
+                        if (petId) petExp = petKillExp + partyBonusExp;
 
                         if (heroExp > 0) {
                             const applied = be.applyExpLevelUp(level, exp, heroExp);
@@ -4665,7 +4672,7 @@ async function settlePartyBattleExp(session, win) {
                         if (masteryReport.length) skillExpReport = skillExpReport.concat(masteryReport);
                     }
 
-                    if (petExp > 0 && charId && petId) {
+                    if ((petExp > 0 || partyBonusExp > 0) && charId && petId) {
                         const pr = await all('SELECT level, exp, mp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
                         if (pr.length > 0) {
                             const petU = getSessionUnit(session, petUnitId);
@@ -4698,10 +4705,15 @@ async function settlePartyBattleExp(session, win) {
             socketId: meta.socketId,
             heroKills,
             heroExp,
+            killExp,
             healCharExp,
             recoverUses,
             petKills,
             petExp,
+            petKillExp,
+            partyBonusExp,
+            partySize,
+            partyBonusRate,
             petId,
             heroHp: heroUnit?.hp ?? 0,
             heroMp: heroUnit?.mp ?? 0,
