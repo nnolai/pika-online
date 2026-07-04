@@ -362,6 +362,12 @@ export function getV2MagicImpactMs(effectId) {
     return base + 700;
 }
 
+/** 跳過唱吟後，僅落點段所需等待（毫秒） */
+export function getV2MagicStrikeMs(effectId) {
+    const chargeMs = MAGIC_CHARGE * 1000;
+    return Math.max(200, getV2MagicImpactMs(effectId) - chargeMs);
+}
+
 export const V2_NAMES = {
     ml_v2_combo: '連擊',
     ml_v2_power_slash: '強力斬',
@@ -399,6 +405,16 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         const gatherOnlyTech = !!options.gatherOnly && this.crossgate.isTechnique(effectId);
         if (!factory && !gatherOnlyTech) return false;
 
+        if (this.active) {
+            if (this.onComplete) {
+                const prevDone = this.onComplete;
+                this.onComplete = null;
+                prevDone();
+            }
+            this.active = false;
+            this._finishBattleEffect();
+        }
+
         this._effectId = effectId;
         this.fxScale = options.fxScale ?? 1;
         this.targetX = options.targetX ?? x ?? this.width * 0.55;
@@ -418,6 +434,12 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         }
 
         this._gatherOnly = !!options.gatherOnly;
+        this._magicChantOnly = !!options.magicChantOnly;
+        this._magicImpactOnly = !!options.magicImpactOnly || !!options.skipMagicCharge;
+        this._multiImpactAnchors = Array.isArray(options.multiImpactAnchors)
+            ? options.multiImpactAnchors : null;
+        this._extraMagicTargets = [];
+        this._splashImpactTargets = [];
         if (this._gatherOnly) {
             this.particles = [];
             this.duration = Math.ceil(TECH_CHARGE * 1000);
@@ -427,33 +449,85 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
             this.tint = 0;
             this.tintDecay = 0;
             this.tintColor = null;
+        } else if (this._magicChantOnly && this.crossgate.isMagic(effectId)) {
+            this.particles = [];
+            this.duration = Math.ceil(MAGIC_CHARGE * 1000);
+            this.shake = 0;
+            this.flash = 0;
+            this.flashDecay = 0;
+            this.tint = 0;
+            this.tintDecay = 0;
+            this.tintColor = null;
         } else {
-            const cx = this.targetX;
-            const cy = this.targetY;
-            const ctx3 = {
-                casterX: this.casterX,
-                casterY: this.casterY,
-                casterGroundY: this.casterGroundY,
-                groundY: this.groundY,
-                level: this._level,
-                fxScale: this.fxScale,
-                hitCount: options.hitCount ?? (2 + this._level - 1),
-                advantage: !!options.advantage
-            };
-            const result = factory(cx, cy, ctx3);
+            const impactAnchors = this._multiImpactAnchors;
+            const splashCrossgateOnly = this._magicImpactOnly && impactAnchors?.length
+                && effectId !== 'ml_heal_all';
 
-            this.particles = (result.particles || []).map(p => ({
-                ...p,
-                age: -(p.delay || 0),
-                groundY: p.groundY ?? this.groundY
-            }));
-            this.duration = result.duration || 1500;
-            this.shake = (result.shake || 0) * this.fxScale;
-            this.flash = result.flash || 0;
+            if (splashCrossgateOnly) {
+                this.particles = [];
+                this.shake = 0;
+                this.flash = 0;
+                this.flashDecay = 0;
+                this.tint = 0;
+                this.tintDecay = 0;
+                this.tintColor = null;
+                const tail = 550;
+                this.duration = Math.ceil(MAGIC_CHARGE * 1000 + getV2MagicStrikeMs(effectId) + tail);
+            } else {
+            const screenPositions = [];
+            if (impactAnchors?.length && this._battleAnchor?.project) {
+                const { project } = this._battleAnchor;
+                for (const anchor of impactAnchors) {
+                    const pos3D = anchor.resolveTarget?.();
+                    if (!pos3D) continue;
+                    const s = project(pos3D);
+                    screenPositions.push({ x: s.x, y: s.y, advantage: !!anchor.advantage });
+                }
+            }
+            if (!screenPositions.length) {
+                screenPositions.push({ x: this.targetX, y: this.groundY, advantage: !!options.advantage });
+            }
+
+            let allParticles = [];
+            let maxDuration = 1500;
+            let maxShake = 0;
+            let maxFlash = 0;
+            let maxTint = 0;
+            let tintColor = null;
+
+            for (const pos of screenPositions) {
+                const ctx3 = {
+                    casterX: this.casterX,
+                    casterY: this.casterY,
+                    casterGroundY: this.casterGroundY,
+                    groundY: pos.y,
+                    level: this._level,
+                    fxScale: this.fxScale,
+                    hitCount: options.hitCount ?? (2 + this._level - 1),
+                    advantage: pos.advantage,
+                };
+                const result = factory(pos.x, pos.y, ctx3);
+                const batch = (result.particles || []).map(p => ({
+                    ...p,
+                    age: -(p.delay || 0),
+                    groundY: p.groundY ?? pos.y,
+                }));
+                allParticles = allParticles.concat(batch);
+                maxDuration = Math.max(maxDuration, result.duration || 1500);
+                maxShake = Math.max(maxShake, (result.shake || 0) * this.fxScale);
+                maxFlash = Math.max(maxFlash, result.flash || 0);
+                maxTint = Math.max(maxTint, result.tint || 0);
+                if (result.tintColor) tintColor = result.tintColor;
+            }
+
+            this.particles = allParticles;
+            this.duration = maxDuration;
+            this.shake = maxShake;
+            this.flash = maxFlash;
             this.flashDecay = this.flash;
-            this.tint = result.tint || 0;
+            this.tint = maxTint;
             this.tintDecay = this.tint;
-            this.tintColor = result.tintColor || null;
+            this.tintColor = tintColor;
             if (options.strikeOnly) {
                 const strikeAt = TECH_CHARGE + TECH_DASH;
                 let maxEnd = 0.4;
@@ -465,8 +539,15 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
                 });
                 this.duration = Math.ceil((maxEnd + 0.12) * 1000);
             }
+            if (this._magicImpactOnly && this.crossgate.isMagic(effectId)) {
+                const tail = 550;
+                this.duration = Math.ceil(MAGIC_CHARGE * 1000 + getV2MagicStrikeMs(effectId) + tail);
+            }
+            }
         }
-        this.elapsed = (options.skipTechCharge || options.strikeOnly) ? TECH_CHARGE * 1000 : 0;
+        this.elapsed = this._magicImpactOnly && this.crossgate.isMagic(effectId)
+            ? MAGIC_CHARGE * 1000
+            : ((options.skipTechCharge || options.strikeOnly) ? TECH_CHARGE * 1000 : 0);
         this.active = true;
         this.onComplete = typeof onComplete === 'function' ? onComplete : null;
         this._onStrike = typeof options.onStrike === 'function' ? options.onStrike : null;
@@ -475,6 +556,7 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
 
         if (this.battleDriven) {
             this._refreshBattleAnchors();
+            this._syncExtraMagicTargets();
             this.active = true;
             return true;
         }
@@ -495,10 +577,25 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         }
     }
 
+    _finishBattleEffect() {
+        this.particles = [];
+        this.crossgate?.reset();
+        this.shake = 0;
+        this.flash = 0;
+        this.flashDecay = 0;
+        this.tint = 0;
+        this.tintDecay = 0;
+        this.tintColor = null;
+        this._multiImpactAnchors = null;
+        this._extraMagicTargets = [];
+        this._splashImpactTargets = [];
+    }
+
     /** 由 BattleRenderer3D 每幀驅動（與普通攻擊同一張 effectCanvas） */
     tickBattle(dt) {
         if (!this.active) return;
         this._refreshBattleAnchors();
+        this._syncExtraMagicTargets();
         const step = Math.min(Math.max(dt > 0 ? dt : (1 / 60), 0), 0.05);
         this.elapsed += step * 1000;
         this._update(step);
@@ -506,8 +603,10 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         this._draw();
         const cgAlive = this.crossgate.hasParticles();
         const luxeAlive = this.particles.some(p => p.life > 0 && p.age >= 0);
-        if (this.elapsed < this.duration || luxeAlive || cgAlive) return;
+        const timedOut = this.elapsed > this.duration + 2000;
+        if (!timedOut && (this.elapsed < this.duration || luxeAlive || cgAlive)) return;
         this.active = false;
+        this._finishBattleEffect();
         if (this.onComplete) {
             const cb = this.onComplete;
             this.onComplete = null;
@@ -519,6 +618,11 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         this.active = false;
         this.battleDriven = false;
         this._gatherOnly = false;
+        this._magicChantOnly = false;
+        this._magicImpactOnly = false;
+        this._multiImpactAnchors = null;
+        this._extraMagicTargets = [];
+        this._splashImpactTargets = [];
         this._battleAnchor = null;
         this._lastBattleScreen = null;
         this._onStrike = null;
@@ -527,8 +631,7 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
             cancelAnimationFrame(this._raf);
             this._raf = null;
         }
-        this.particles = [];
-        this.crossgate?.reset();
+        this._finishBattleEffect();
     }
 
     _refreshBattleAnchors() {
@@ -571,6 +674,28 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         this.casterY = casterGroundY;
         this.casterGroundY = casterGroundY;
         this._lastBattleScreen = { targetX, groundY, casterX, casterGroundY };
+        this._syncExtraMagicTargets();
+    }
+
+    _syncExtraMagicTargets() {
+        if (!this._multiImpactAnchors?.length || !this._battleAnchor?.project) {
+            this._extraMagicTargets = [];
+            this._splashImpactTargets = [];
+            return;
+        }
+        const { project } = this._battleAnchor;
+        const screens = this._multiImpactAnchors.map((anchor, i) => {
+            const pos3D = anchor.resolveTarget?.();
+            if (!pos3D) return null;
+            const s = project(pos3D);
+            return {
+                targetX: s.x,
+                groundY: s.y,
+                impactIndex: anchor.impactIndex ?? i,
+            };
+        }).filter(Boolean);
+        this._splashImpactTargets = screens;
+        this._extraMagicTargets = screens.length > 1 ? screens.slice(1) : [];
     }
 
     _shiftTargetLocked(dx, dy) {
@@ -598,7 +723,12 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
             targetX: this.targetX,
             targetY: this.targetY,
             groundY: this.groundY,
-            battleDriven: this.battleDriven
+            battleDriven: this.battleDriven,
+            chantOnly: !!this._magicChantOnly,
+            suppressChant: !!this._magicImpactOnly,
+            impactOnly: !!this._magicImpactOnly,
+            extraTargets: this._extraMagicTargets,
+            splashImpactTargets: this._splashImpactTargets,
         };
     }
 
@@ -676,11 +806,13 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
 
         const cgAlive = this.crossgate.hasParticles();
         const luxeAlive = this.particles.some(p => p.life > 0 && p.age >= 0);
-        if (this.elapsed < this.duration || luxeAlive || cgAlive) {
+        const timedOut = this.elapsed > this.duration + 2000;
+        if (!timedOut && (this.elapsed < this.duration || luxeAlive || cgAlive)) {
             this._raf = requestAnimationFrame(() => this._tick());
         } else {
             this.active = false;
             this._raf = null;
+            this._finishBattleEffect();
             if (this.onComplete) this.onComplete();
         }
     }

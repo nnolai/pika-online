@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_4_7_2026_6';
+const CLIENT_BUILD = 'ver_4_7_2026_27';
 
 const express = require('express');
 const https = require('https'); 
@@ -323,17 +323,29 @@ function getSkillMetaFromCache(skillKey, skillCache) {
 
 function resolveSkillMpCost(skillMeta, level, be) {
     if (!skillMeta) return 0;
-    if (skillMeta.skillKind === 'v2_combo' || skillMeta.skillKind === 'v2_power_slash') {
+    if (skillMeta.skillKind === 'v2_combo' || skillMeta.skillKind === 'v2_power_slash' || skillMeta.skillKind === 'v2_counter_stance') {
         if (be && typeof be.computeV2TechniqueMpCost === 'function') {
             return be.computeV2TechniqueMpCost(level || 1);
         }
-        return 10 + (Math.max(1, level || 1) - 1) * 5;
+        return 5 + (Math.max(1, level || 1) - 1) * 5;
     }
     if (skillMeta.skillKind === 'v2_magic') {
         if (be && typeof be.computeV2MagicMpCost === 'function') {
             return be.computeV2MagicMpCost(level || 1);
         }
         return 10 + (Math.max(1, level || 1) - 1) * 10;
+    }
+    if (skillMeta.skillKind === 'v2_group_magic') {
+        if (be && typeof be.computeV2GroupMagicMpCost === 'function') {
+            return be.computeV2GroupMagicMpCost(level || 1);
+        }
+        return 15 + (Math.max(1, level || 1) - 1) * 15;
+    }
+    if (skillMeta.skillKind === 'v2_group_heal') {
+        if (be && typeof be.computeGroupHealMpCost === 'function') {
+            return be.computeGroupHealMpCost(level || 1);
+        }
+        return 20 + (Math.max(1, level || 1) - 1) * 20;
     }
     if (be && typeof be.computeSkillMpCost === 'function') {
         return be.computeSkillMpCost(skillMeta.baseMp ?? skillMeta.base_mp_cost ?? 0, level || 1, skillMeta);
@@ -342,21 +354,31 @@ function resolveSkillMpCost(skillMeta, level, be) {
 }
 
 function techniqueMpLabel(meta) {
-    const base = meta?.baseMp ?? 10;
+    const base = meta?.baseMp ?? 5;
     const step = meta?.mpPerLevel ?? 5;
     return `${base}（每升Lv +${step}）`;
 }
 
 function skillShopDetailLabel(meta) {
     if (!meta) return '';
-    if (meta.skillKind === 'v2_power_slash') return 'MP 10 · 威力 140% · 命中-10%';
-    if (meta.skillKind === 'v2_combo') return 'MP 10 · 威力 70%×2';
-    if (meta.skillKind === 'v2_counter_stance') return 'MP 10 · 反擊+40%起 · 持續=技能Lv';
+    if (meta.skillKind === 'v2_power_slash') return `MP ${techniqueMpLabel(meta)} · 威力 140% · 命中-10%`;
+    if (meta.skillKind === 'v2_combo') return `MP ${techniqueMpLabel(meta)} · 威力 70%×2`;
+    if (meta.skillKind === 'v2_counter_stance') return `MP ${techniqueMpLabel(meta)} · 反擊+40%起 · 持續=技能Lv`;
     if (meta.skillKind === 'v2_mercy_strike') return 'MP 10起（每升Lv -1） · 致命留1HP';
     if (meta.skillKind === 'v2_magic') {
         const base = meta.baseMp ?? 10;
         const step = meta.mpPerLevel ?? 10;
         return `MP ${base}（每升Lv +${step}） · 元素魔法`;
+    }
+    if (meta.skillKind === 'v2_group_magic') {
+        const base = meta.baseMp ?? 15;
+        const step = meta.mpPerLevel ?? 15;
+        return `MP ${base}（每升Lv +${step}） · 三連群體魔法`;
+    }
+    if (meta.skillKind === 'v2_group_heal') {
+        const base = meta.baseMp ?? 20;
+        const step = meta.mpPerLevel ?? 20;
+        return `MP ${base}（每升Lv +${step}） · 三連群體治療`;
     }
     if (meta.skillKind === 'v2_heal') {
         const base = meta.baseMp ?? 15;
@@ -1218,6 +1240,11 @@ const SKILL_SEED_DESCRIPTIONS = {
     ml_v2_magic_water: 'V2 水屬性固定傷害',
     ml_v2_magic_fire: 'V2 火屬性固定傷害',
     ml_v2_magic_wind: 'V2 風/雷屬性固定傷害',
+    ml_v2_group_magic_earth: 'V2 地屬性群體魔法：橫/直排最多3格',
+    ml_v2_group_magic_water: 'V2 水屬性群體魔法：橫/直排最多3格',
+    ml_v2_group_magic_fire: 'V2 火屬性群體魔法：橫/直排最多3格',
+    ml_v2_group_magic_wind: 'V2 風/雷群體魔法：橫/直排最多3格',
+    ml_v2_group_heal: 'V2 群體回復：110×技能Lv + 目標Lv×3；橫/直排最多3格',
     life_sword_mastery: '被動：攻擊 +20/LV；裝備劍類武器戰鬥練功',
     life_axe_mastery: '被動：攻擊 +20/LV；裝備斧類武器戰鬥練功',
     life_spear_mastery: '被動：攻擊 +20/LV；裝備槍類武器戰鬥練功',
@@ -1612,12 +1639,14 @@ app.post('/update-pet-battle-result', async (req, res) => {
     if (!charId || petId == null) return res.status(400).json({ success: false, message: '參數不全' });
     try {
         const result = await withTransaction(async ({ all, run }) => {
-            const rows = await all('SELECT level, exp, mp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            const rows = await all('SELECT level, exp, mp, bp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
             if (rows.length === 0) return { notFound: true };
             const be = await loadBattleEngine();
-            const hpVal = Math.max(0, Number(currentHp) || 0);
-            const mpVal = currentMp != null ? Math.max(0, Number(currentMp) || 0) : Math.max(0, Number(rows[0].mp) || 0);
-            const applied = be.applyExpLevelUp(rows[0].level, rows[0].exp, expGained || 0, { isPet: true });
+            const petRow = rows[0];
+            const applied = be.applyExpLevelUp(petRow.level, petRow.exp, expGained || 0, { isPet: true });
+            const { maxHp: petMaxHp, maxMp: petMaxMp } = calcPetMaxStats({ ...petRow, level: applied.level });
+            const hpVal = Math.min(petMaxHp, Math.max(0, Number(currentHp) || 0));
+            const mpVal = Math.min(petMaxMp, currentMp != null ? Math.max(0, Number(currentMp) || 0) : Math.max(0, Number(petRow.mp) || 0));
             await run('UPDATE Player_Pets SET exp = ?, level = ?, hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
                 [applied.exp, applied.level, hpVal, mpVal, petId, charId]);
             const autoRest = await autoRestPetIfDead(petId, charId, hpVal, run);
@@ -2165,7 +2194,7 @@ app.get('/shop-skills/:charId', async (req, res) => {
             const meta = skillDb.getSkillMeta(key) || {};
             const isTechnique = meta.skillKind === 'v2_combo' || meta.skillKind === 'v2_power_slash';
             const isMercy = meta.skillKind === 'v2_mercy_strike';
-            const isScaledMp = isTechnique || meta.skillKind === 'v2_magic';
+            const isScaledMp = isTechnique || meta.skillKind === 'v2_magic' || meta.skillKind === 'v2_group_magic' || meta.skillKind === 'v2_group_heal';
             return {
                 skillKey: key,
                 name: meta.name || key,
@@ -3956,6 +3985,7 @@ function buildInitialUnits(partyUnits, enemies, be) {
             const pet = member.pet;
             const petStats = engine.calcStats(calcPetBP(pet));
             const petUnitId = member.unitId === 'player-main' ? 'pet-main' : `pet-${member.socketId}`;
+            const petMp = Math.max(0, Number(pet.mp ?? petStats.mp) || 0);
             units.push({
                 unitId: petUnitId,
                 name: pet.name || pet.pet_name || '寵物',
@@ -3963,6 +3993,8 @@ function buildInitialUnits(partyUnits, enemies, be) {
                 slotNumber: partyPetSlot(heroSlot),
                 hp: pet.hp || petStats.hp,
                 maxHp: petStats.hp,
+                mp: petMp,
+                maxMp: petStats.mp,
                 atk: petStats.atk,
                 def: petStats.def,
                 agi: petStats.agi,
@@ -4061,10 +4093,18 @@ function resolveAttackTarget(attacker, targetId, session, be) {
     return target;
 }
 
+function getUnitAtSlot(session, slotNumber) {
+    const slot = parseInt(slotNumber, 10);
+    if (!slot) return null;
+    return session.unitState.find(u => u.alive && u.slotNumber === slot) || null;
+}
+
 function resolveSkillTarget(attacker, targetId, session, be, skillMeta) {
     let target = targetId ? getSessionUnit(session, targetId) : null;
     if (!target || !target.alive) return null;
     const magicBypassBlock = skillMeta?.skillKind === 'v2_magic'
+        || skillMeta?.skillKind === 'v2_group_magic'
+        || skillMeta?.skillKind === 'v2_group_heal'
         || (skillMeta?.isMagic && !skillMeta?.isHeal);
     if (!magicBypassBlock && be.isTargetBlocked(target, session.unitState, attacker)) {
         const blocker = be.findBlocker(target, session.unitState, attacker);
@@ -4104,10 +4144,14 @@ async function simulateRound(battleId) {
             attackerName: unit.name,
             type: cmd.type,
             targetId: cmd.targetId || null,
+            targetSlot: cmd.targetSlot ?? null,
+            splashAxis: cmd.splashAxis ?? null,
             destSlot: cmd.destSlot,
             skillKey: cmd.skillKey || null,
             effectId: cmd.effectId || null,
             isMagic: !!cmd.isMagic,
+            level: cmd.level ?? null,
+            mpCost: cmd.mpCost ?? null,
             agi: unit.agi,
         });
     });
@@ -4265,8 +4309,21 @@ async function simulateRound(battleId) {
             continue;
         }
         if (act.type === 'swap' && act.destSlot != null) {
-            attacker.slotNumber = act.destSlot;
-            timeline.push({ ...act, damage: 0 });
+            const fromSlot = attacker.slotNumber;
+            const destSlot = act.destSlot;
+            if (fromSlot === destSlot) continue;
+
+            const partner = session.unitState.find(u =>
+                u.alive && u.slotNumber === destSlot && u.side === attacker.side && u.unitId !== act.attackerId
+            );
+
+            attacker.slotNumber = destSlot;
+            const entry = { ...act, fromSlot, damage: 0 };
+            if (partner) {
+                partner.slotNumber = fromSlot;
+                entry.swapPartnerId = partner.unitId;
+            }
+            timeline.push(entry);
             continue;
         }
 
@@ -4291,6 +4348,48 @@ async function simulateRound(battleId) {
             if (charId && !isPetAttacker) {
                 if (!session.skillUses[charId]) session.skillUses[charId] = {};
                 session.skillUses[charId][act.skillKey] = (session.skillUses[charId][act.skillKey] || 0) + 1;
+            }
+
+            if (skillMeta.skillKind === 'v2_group_heal') {
+                const anchorSlot = act.targetSlot;
+                const splashAxis = act.splashAxis || 'row';
+                if (!anchorSlot) continue;
+                const splashSlots = be.getGroupMagicSplashSlots(anchorSlot, splashAxis);
+
+                const resolveSlotHeal = (splashSlot) => {
+                    const target = getUnitAtSlot(session, splashSlot);
+                    let healAmount = 0;
+                    if (target?.alive && target.side === 'blue') {
+                        healAmount = be.computeGroupHealAmount(level, target.level ?? 1);
+                        target.hp = Math.min(target.maxHp, target.hp + healAmount);
+                    }
+                    return {
+                        splashSlot,
+                        targetId: target?.unitId ?? null,
+                        healAmount,
+                        targetHpAfter: target?.hp ?? null,
+                        targetAlive: target?.alive ?? false,
+                    };
+                };
+
+                const healHits = splashSlots.map(resolveSlotHeal);
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'skill',
+                    skillKey: act.skillKey,
+                    effectId: skillMeta.effectId || act.effectId,
+                    targetSlot: anchorSlot,
+                    splashAxis,
+                    agi: act.agi,
+                    isMagic: true,
+                    level,
+                    groupHealHit: true,
+                    phase: 'main',
+                    slots: splashSlots,
+                    healHits,
+                });
+                continue;
             }
 
             if (skillMeta.isHeal) {
@@ -4339,6 +4438,7 @@ async function simulateRound(battleId) {
 
             if (skillMeta.skillKind === 'v2_combo') {
                 const hitCount = be.computeV2ComboHitCount(level);
+                let comboLockedTargetId = null;
                 for (let i = 0; i < hitCount; i++) {
                     let target = null;
                     if (i === 0 && act.targetId) {
@@ -4348,13 +4448,21 @@ async function simulateRound(battleId) {
                         }
                     }
                     if (!target?.alive) {
-                        const random = pickRandomEnemy(attacker, session, rng);
-                        if (random) {
-                            target = resolveAttackTarget(attacker, random.unitId, session, be);
+                        const enemies = session.unitState.filter(u => u.side !== attacker.side && u.alive);
+                        const picked = be.pickAttackTarget(attacker, enemies, session.unitState, rng);
+                        if (picked) {
+                            target = resolveAttackTarget(attacker, picked.unitId, session, be);
                         }
                     }
-                    if (!target?.alive) break;
+                    if (!target?.alive && i > 0 && comboLockedTargetId) {
+                        target = getSessionUnit(session, comboLockedTargetId);
+                    }
+                    if (!target) break;
+                    if (!attacker.alive) break;
+                    if (i === 0) comboLockedTargetId = target.unitId;
+                    const isLastHit = i >= hitCount - 1;
                     const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
+                        deferDeath: !isLastHit,
                         rollHit: () => be.rollPhysicalHit(attacker, target, rng),
                         computeHitDamage: () => be.computeV2ComboHitDamageWithCrit(attacker, target, level, rng),
                     });
@@ -4377,6 +4485,89 @@ async function simulateRound(battleId) {
                         level,
                         targetHpAfter: hit.targetHpAfter,
                         targetAlive: hit.targetAlive,
+                    });
+                }
+                continue;
+            }
+
+            if (skillMeta.skillKind === 'v2_group_magic') {
+                const anchorSlot = act.targetSlot;
+                const splashAxis = act.splashAxis || 'row';
+                if (!anchorSlot) continue;
+                const splashSlots = be.getGroupMagicSplashSlots(anchorSlot, splashAxis);
+                const attackElement = skillMeta.element || null;
+                const mainSlot = splashSlots[0];
+                const sideSlots = splashSlots.slice(1);
+
+                const resolveSlotHit = (splashSlot) => {
+                    const target = getUnitAtSlot(session, splashSlot);
+                    let dmg = 0;
+                    let advantage = false;
+                    if (target?.alive) {
+                        const heroEle = resolveSessionHeroEle(session, target);
+                        const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, heroEle);
+                        dmg = be.computeV2GroupMagicDamage(level, attackElement, targetAttrs);
+                        advantage = be.hasElementAdvantage(attackElement, targetAttrs);
+                        const wasAlive = target.alive;
+                        target.hp = Math.max(0, target.hp - dmg);
+                        if (target.hp <= 0) target.alive = false;
+                        if (wasAlive && !target.alive && target.side === 'red') {
+                            session.kills.push({
+                                killerUnitId: attacker.unitId,
+                                victimUnitId: target.unitId,
+                                monsterKey: target.monsterKey,
+                            });
+                        }
+                    }
+                    return {
+                        splashSlot,
+                        targetId: target?.unitId ?? null,
+                        damage: dmg,
+                        advantage,
+                        targetHpAfter: target?.hp ?? null,
+                        targetAlive: target?.alive ?? false,
+                    };
+                };
+
+                const mainHit = resolveSlotHit(mainSlot);
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'skill',
+                    skillKey: act.skillKey,
+                    effectId: skillMeta.effectId || act.effectId,
+                    targetId: mainHit.targetId,
+                    splashSlot: mainSlot,
+                    targetSlot: anchorSlot,
+                    agi: act.agi,
+                    damage: mainHit.damage,
+                    missed: false,
+                    isMagic: true,
+                    level,
+                    advantage: mainHit.advantage,
+                    attackElement,
+                    groupMagicHit: true,
+                    phase: 'main',
+                    targetHpAfter: mainHit.targetHpAfter,
+                    targetAlive: mainHit.targetAlive,
+                });
+
+                if (sideSlots.length) {
+                    const splashHits = sideSlots.map(resolveSlotHit);
+                    timeline.push({
+                        attackerId: act.attackerId,
+                        attackerName: act.attackerName,
+                        type: 'skill',
+                        skillKey: act.skillKey,
+                        effectId: skillMeta.effectId || act.effectId,
+                        targetSlot: anchorSlot,
+                        agi: act.agi,
+                        isMagic: true,
+                        level,
+                        attackElement,
+                        groupMagicHit: true,
+                        phase: 'splash',
+                        splashHits,
                     });
                 }
                 continue;
@@ -4608,6 +4799,8 @@ async function settlePartyBattleExp(session, win) {
         let petExp = petKillExp;
         const recoverUses = charId && session.skillUses?.[charId]?.ml_recover
             ? Math.max(0, session.skillUses[charId].ml_recover) : 0;
+        const groupHealUses = charId && session.skillUses?.[charId]?.ml_v2_group_heal
+            ? Math.max(0, session.skillUses[charId].ml_v2_group_heal) : 0;
         let heroExp = killExp;
         let healCharExp = 0;
 
@@ -4628,7 +4821,10 @@ async function settlePartyBattleExp(session, win) {
                         let exp = r[0].exp;
                         let bpPoints = r[0].bp_points;
 
-                        healCharExp = be.computeRecoverCharExp(level, recoverUses);
+                        healCharExp = be.computeHealCharExpFromUses(level, {
+                            ml_recover: recoverUses,
+                            ml_v2_group_heal: groupHealUses,
+                        });
                         heroExp = killExp + healCharExp + partyBonusExp;
                         if (petId) petExp = petKillExp + partyBonusExp;
 
@@ -4708,6 +4904,7 @@ async function settlePartyBattleExp(session, win) {
             killExp,
             healCharExp,
             recoverUses,
+            groupHealUses,
             petKills,
             petExp,
             petKillExp,

@@ -586,18 +586,19 @@ function initActionSystem() {
             const bs = window.BookSystem;
             let combat = { maxHp: 100, maxMp: 50, atk: 0, def: 0, agi: 0 };
             let currentBP = { vit: 0, str: 0, tgh: 0, agi: 0, mag: 0 };
-            const growthRates = pet.bp || {};
-            const totalBP = 40 + ((pet.level || 1) - 1) * 5;
-            if (bs && typeof bs.calculateCombatStats === 'function') {
+            if (bs && typeof bs.calculatePetCombatStats === 'function') {
+                const absoluteBP = bs.calcPetAbsoluteBP(pet);
                 currentBP = {
-                    vit: Math.floor(totalBP * ((growthRates.vit || 0) / 100)),
-                    str: Math.floor(totalBP * ((growthRates.str || 0) / 100)),
-                    tgh: Math.floor(totalBP * ((growthRates.tgh || 0) / 100)),
-                    agi: Math.floor(totalBP * ((growthRates.agi || 0) / 100)),
-                    mag: Math.floor(totalBP * ((growthRates.mag || 0) / 100)),
+                    vit: Math.floor(absoluteBP.vit || 0),
+                    str: Math.floor(absoluteBP.str || 0),
+                    tgh: Math.floor(absoluteBP.tgh || 0),
+                    agi: Math.floor(absoluteBP.agi || 0),
+                    mag: Math.floor(absoluteBP.mag || 0),
                 };
-                combat = bs.calculateCombatStats(currentBP);
+                combat = bs.calculatePetCombatStats(pet);
             }
+            const displayHp = Math.min(Number(pet.hp) || 0, combat.maxHp);
+            const displayMp = Math.min(Number(pet.mp) || 0, combat.maxMp);
             const attrMap = { vit: '體力', str: '力量', tgh: '強度', agi: '速度', mag: '魔法' };
             let bpHtml = '';
             for (const key in attrMap) {
@@ -610,8 +611,8 @@ function initActionSystem() {
                     '<div><div style="font-weight:bold;">' + (pet.petName || pet.pet_name || mid) + '</div>' +
                     '<div style="font-size:10px;color:#6b5344;">Lv.' + (pet.level || 1) + '</div></div>' +
                 '</div>' +
-                '<div class="stat-row"><span>HP</span><span>' + (pet.hp ?? '?') + ' / ' + combat.maxHp + '</span></div>' +
-                '<div class="stat-row"><span>MP</span><span>' + (pet.mp ?? '?') + ' / ' + combat.maxMp + '</span></div>' +
+                '<div class="stat-row"><span>HP</span><span>' + displayHp + ' / ' + combat.maxHp + '</span></div>' +
+                '<div class="stat-row"><span>MP</span><span>' + displayMp + ' / ' + combat.maxMp + '</span></div>' +
                 '<div class="stat-row"><span>ATK</span><span>' + combat.atk + '</span></div>' +
                 '<div class="stat-row"><span>DEF</span><span>' + combat.def + '</span></div>' +
                 '<div class="stat-row"><span>AGI</span><span>' + combat.agi + '</span></div>' +

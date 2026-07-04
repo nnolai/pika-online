@@ -4,7 +4,7 @@
 // 🌟 萬能拍檔粒子特效聯調版：點擊攻擊鍵播 7 幕選敵鏡頭，出手時衝到敵人正前方並在 3D 坐標觸發 2D 粒子與跳字！
 
 import { BattleRenderer3D, BATTLE_VISUAL_SCALE } from './BattleRenderer3D.js';
-import { getV2MagicImpactMs } from './skill_v2_effects.js';
+import { getV2MagicImpactMs, getV2MagicStrikeMs } from './skill_v2_effects.js';
 import { MonsterDB } from './MonsterDB.js';
 import {
     BattleEngine,
@@ -21,10 +21,19 @@ import {
     computeSkillDamage,
     computeRecoverHeal,
     computeRecoverCharExp,
+    computeHealCharExpFromUses,
+    computeGroupHealAmount,
     computeRecoverFxScale,
     computeSkillMpCost,
+    computePetSkillMpCost,
     computeV2ComboHitCount,
     computeV2MagicDamage,
+    computeV2GroupMagicDamage,
+    getGroupMagicSplashSlots,
+    resolveGroupMagicAxis,
+    resolveGroupMagicTargetAnchor,
+    resolveGroupHealTargetAnchor,
+    findUnitAtSlot,
     getUnitElementAttributes,
     hasElementAdvantage,
     applyCounterStanceBuff,
@@ -38,6 +47,8 @@ import {
     parsePetSkillCommand,
     isPetTechniqueSkillKey,
     isPetMagicSkillKey,
+    pickAttackTarget,
+    syncUnitAliveFromHp,
     isTargetBlocked as beIsTargetBlocked,
     findBlocker as beFindBlocker,
     applyRefinementBonusesToUnit,
@@ -70,12 +81,13 @@ const V2_MAGIC_CHARGE_MS = 1000;
 const COUNTER_STANCE_GATHER_MULT = 1.8;
 const COUNTER_STANCE_PRE_HIT_MS = 350;
 const COUNTER_STANCE_POST_HIT_MS = 100;
+const GROUP_MAGIC_SPLASH_DELAY_MS = 350;
 
 const delay = ms => new Promise(r => setTimeout(r, ms));
 
 function skillBypassesFrontBlock(meta) {
     if (!meta) return false;
-    return meta.skillKind === 'v2_magic' || meta.skillKind === 'v2_heal' || meta.healAnyTarget
+    return meta.skillKind === 'v2_magic' || meta.skillKind === 'v2_group_magic' || meta.skillKind === 'v2_group_heal' || meta.skillKind === 'v2_heal' || meta.healAnyTarget
         || (meta.isMagic && !meta.isHeal);
 }
 
@@ -104,6 +116,10 @@ function getTargetElementAttrs(unit) {
 
 function computeMagicDamageWithElement(level, attackElement, target) {
     return computeV2MagicDamage(level, attackElement, getTargetElementAttrs(target));
+}
+
+function computeGroupMagicDamageWithElement(level, attackElement, target) {
+    return computeV2GroupMagicDamage(level, attackElement, getTargetElementAttrs(target));
 }
 
 function getBattleUsername() {
@@ -302,6 +318,37 @@ export class GameController {
             }
             .btn-icon { font-size:1.1rem; filter:drop-shadow(1px 1px 1px rgba(0,0,0,.8)); line-height:1; }
             .btn-text { letter-spacing:1px; }
+
+            #battle-grid-wrapper.battle-skill-grid {
+                grid-template-columns: repeat(3, 1fr) !important;
+                grid-template-rows: repeat(3, 1fr) !important;
+                gap: 6px !important;
+                width: 100% !important;
+                height: 100% !important;
+            }
+            .battle-skill-slot-empty {
+                visibility: hidden;
+                pointer-events: none;
+                min-height: 0;
+            }
+            .battle-skill-nav-cell {
+                display: flex !important;
+                gap: 4px;
+                align-items: stretch;
+                min-height: 0;
+            }
+            .battle-skill-nav-cell .battle-skill-nav-btn {
+                flex: 1 1 0;
+                min-width: 0;
+                min-height: 0;
+                height: 100%;
+                padding: 4px 0 !important;
+            }
+            .battle-skill-nav-cell .battle-skill-nav-btn .btn-text {
+                font-size: 1.35rem;
+                line-height: 1;
+                letter-spacing: 0;
+            }
 
             #battle-grid-wrapper.battle-gather-flee-grid {
                 display: grid !important;
@@ -988,6 +1035,7 @@ export class GameController {
     handleCanvasPointerAction() {
         if (this.gameState.phase === 'select_target') this.handleTargetClick();
         else if (this.gameState.phase === 'select_skill_target') this.handleSkillTargetClick();
+        else if (this.gameState.phase === 'select_skill_slot') this.handleGroupMagicSlotClick();
         else if (this.gameState.phase === 'select_position') this.handlePositionClick();
     }
 
@@ -1007,18 +1055,26 @@ export class GameController {
             if (e.touches.length > 0) {
                 this.updatePointerFromClient(e.touches[0].clientX, e.touches[0].clientY);
             }
+            if (this.gameState.phase === 'select_skill_slot' && this.renderer) {
+                this.renderer._touchAimingGroupMagic = true;
+            }
         }, { passive: true });
 
         cvs.addEventListener('touchmove', e => {
             if (e.touches.length > 0) {
                 this.updatePointerFromClient(e.touches[0].clientX, e.touches[0].clientY);
             }
-        }, { passive: true });
+            if (this.gameState.phase === 'select_skill_slot') {
+                e.preventDefault();
+            }
+        }, { passive: false });
 
         cvs.addEventListener('touchend', e => {
             if (e.changedTouches.length === 0) return;
             this.updatePointerFromClient(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
-            if (this.gameState.phase === 'select_target' || this.gameState.phase === 'select_skill_target' || this.gameState.phase === 'select_position') {
+            if (this.renderer) this.renderer._touchAimingGroupMagic = false;
+            if (this.gameState.phase === 'select_target' || this.gameState.phase === 'select_skill_target'
+                || this.gameState.phase === 'select_skill_slot' || this.gameState.phase === 'select_position') {
                 e.preventDefault();
                 lastTouchActionAt = Date.now();
                 this.handleCanvasPointerAction();
@@ -1439,28 +1495,81 @@ export class GameController {
         });
     }
 
-    showSkillMenu(curUnit) {
+    createSkillEmptySlot() {
+        const el = document.createElement('div');
+        el.className = 'battle-skill-slot-empty';
+        el.setAttribute('aria-hidden', 'true');
+        return el;
+    }
+
+    createSkillButton(sk, curUnit) {
+        const mp = sk.computedStats?.mpCost ?? sk.meta?.baseMp ?? 0;
+        const curMp = getUnitMp(curUnit);
+        const btn = document.createElement('button');
+        btn.className = 'battle-cmd-btn';
+        btn.innerHTML = `<span class="btn-text">${sk.name} Lv${sk.level}<br>${mp} MP</span>`;
+        if (curMp < mp) {
+            btn.style.opacity = '0.45';
+            btn.onclick = () => alert(`MP 不足（需要 ${mp}）`);
+        } else {
+            btn.onclick = () => this.selectSkill(sk, curUnit);
+        }
+        return btn;
+    }
+
+    createSkillNavCell(page, totalPages, curUnit) {
+        const wrap = document.createElement('div');
+        wrap.className = 'battle-skill-nav-cell';
+
+        if (totalPages <= 1) {
+            wrap.className = 'battle-skill-slot-empty';
+            wrap.setAttribute('aria-hidden', 'true');
+            return wrap;
+        }
+
+        const mkNavBtn = (label, targetPage) => {
+            const btn = document.createElement('button');
+            btn.className = 'battle-cmd-btn battle-skill-nav-btn';
+            btn.innerHTML = `<span class="btn-text">${label}</span>`;
+            btn.onclick = () => this.showSkillMenu(curUnit, targetPage);
+            return btn;
+        };
+
+        if (page > 0) wrap.appendChild(mkNavBtn('<', page - 1));
+        if (page < totalPages - 1) wrap.appendChild(mkNavBtn('>', page + 1));
+        return wrap;
+    }
+
+    showSkillMenu(curUnit, page = 0) {
+        const SKILLS_PER_PAGE = 7;
         const skills = this.getBattleSkills();
         if (!skills.length) {
             alert('尚未學習戰鬥技能，請到武器店或魔術店學習（200G）');
             return;
         }
+        const totalPages = Math.ceil(skills.length / SKILLS_PER_PAGE);
+        const safePage = Math.max(0, Math.min(page, totalPages - 1));
+        this._skillMenuPage = safePage;
+
         this.gameState.phase = 'select_skill';
+        this.gridWrapper.className = 'battle-skill-grid';
+        this.gridWrapper.style.display = 'grid';
         this.gridWrapper.innerHTML = '';
-        skills.forEach((sk) => {
-            const mp = sk.computedStats?.mpCost ?? sk.meta?.baseMp ?? 0;
-            const curMp = getUnitMp(curUnit);
-            const btn = document.createElement('button');
-            btn.className = 'battle-cmd-btn';
-            btn.innerHTML = `<span class="btn-text">${sk.name} Lv${sk.level}<br>${mp} MP</span>`;
-            if (curMp < mp) {
-                btn.style.opacity = '0.45';
-                btn.onclick = () => alert(`MP 不足（需要 ${mp}）`);
+
+        const pageSkills = skills.slice(
+            safePage * SKILLS_PER_PAGE,
+            safePage * SKILLS_PER_PAGE + SKILLS_PER_PAGE
+        );
+
+        for (let i = 0; i < SKILLS_PER_PAGE; i++) {
+            if (pageSkills[i]) {
+                this.gridWrapper.appendChild(this.createSkillButton(pageSkills[i], curUnit));
             } else {
-                btn.onclick = () => this.selectSkill(sk, curUnit);
+                this.gridWrapper.appendChild(this.createSkillEmptySlot());
             }
-            this.gridWrapper.appendChild(btn);
-        });
+        }
+        this.gridWrapper.appendChild(this.createSkillEmptySlot());
+        this.gridWrapper.appendChild(this.createSkillNavCell(safePage, totalPages, curUnit));
         this.cancelButton.style.setProperty('display', 'flex', 'important');
     }
 
@@ -1493,9 +1602,30 @@ export class GameController {
                 return;
             }
             this.menuZone.style.pointerEvents = 'none';
+            this.gridWrapper.style.display = 'none';
             this.cancelButton.style.setProperty('display', 'flex', 'important');
             this.renderer.setControlsLocked(true);
             playTransition(pushSelfSkill, { quickConfirm: true });
+            return;
+        }
+        if (meta.skillKind === 'v2_group_magic' || meta.skillKind === 'v2_group_heal') {
+            this.pendingSkill = skill;
+            this.gameState.phase = 'select_skill_slot';
+            this.renderer.groupSlotPreviewMode = meta.skillKind === 'v2_group_heal' ? 'ally' : 'enemy';
+            this.gridWrapper.style.display = 'none';
+            this.menuZone.style.pointerEvents = 'none';
+            this.cancelButton.style.setProperty('display', 'flex', 'important');
+            this.renderer.setControlsLocked(true);
+            this._showGroupMagicAimHint(meta.skillKind === 'v2_group_heal');
+            if (playTransition) {
+                playTransition(() => {
+                    if (meta.skillKind === 'v2_group_heal') {
+                        console.log('💚 [GameController] 三連治療：點選我方位置（空位亦可）');
+                    } else {
+                        console.log('🔮 [GameController] 群體魔法：點選敵方位置（空位亦可）');
+                    }
+                }, { quickConfirm: true });
+            }
             return;
         }
         this.pendingSkill = skill;
@@ -1566,6 +1696,87 @@ export class GameController {
         this.nextUnitDecision();
     }
 
+    handleGroupMagicSlotClick() {
+        if (!this.pendingSkill) return;
+        const curUnit = this.getCurrentDecisionUnit();
+        if (!curUnit) return;
+        const meta = getSkillMeta(this.pendingSkill.skillKey) || {};
+        const isGroupHeal = meta.skillKind === 'v2_group_heal';
+        if (meta.skillKind !== 'v2_group_magic' && !isGroupHeal) return;
+
+        let targetSlot = null;
+        const slotHit = this.renderer.get3DIntersectedSlot(this.gameState.mousePos);
+        if (isGroupHeal) {
+            if (slotHit?.side === 'blue' && slotHit.slotNumber <= 20) {
+                targetSlot = slotHit.slotNumber;
+            } else {
+                const clickedUnit = this.renderer.get3DIntersectedUnit(
+                    this.gameState.mousePos,
+                    this.units,
+                    'blue',
+                );
+                if (clickedUnit?.alive && clickedUnit.slotNumber <= 20) {
+                    targetSlot = clickedUnit.slotNumber;
+                }
+            }
+        } else if (slotHit?.side === 'red' && slotHit.slotNumber >= SLOT_RED_START) {
+            targetSlot = slotHit.slotNumber;
+        } else {
+            const clickedUnit = this.renderer.get3DIntersectedUnit(
+                this.gameState.mousePos,
+                this.units,
+                'red',
+            );
+            if (clickedUnit?.alive && clickedUnit.slotNumber >= SLOT_RED_START) {
+                targetSlot = clickedUnit.slotNumber;
+            }
+        }
+
+        const cam = this.renderer.camera?.position;
+        const look = this.renderer.controls?.target;
+        const splashAxis = resolveGroupMagicAxis(cam, look);
+        const ground = this.renderer.raycastBattleGround?.(this.gameState.mousePos);
+
+        const resolved = isGroupHeal
+            ? resolveGroupHealTargetAnchor({
+                explicitSlot: targetSlot,
+                point3D: ground,
+                axis: splashAxis,
+                units: this.units,
+                slotToPos3D: (s) => this.renderer.getSlot3D(s),
+            })
+            : resolveGroupMagicTargetAnchor({
+                explicitSlot: targetSlot,
+                point3D: ground,
+                axis: splashAxis,
+                units: this.units,
+                slotToPos3D: (s) => this.renderer.getSlot3D(s),
+            });
+        targetSlot = resolved.anchorSlot;
+
+        if (!targetSlot) return;
+
+        this._hideGroupMagicAimHint();
+
+        const mpCost = this.pendingSkill.computedStats?.mpCost
+            ?? computeSkillMpCost(meta.baseMp, this.pendingSkill.level || 1, meta);
+        this.commandQueue.push({
+            attackerId: curUnit.id,
+            type: 'skill',
+            skillKey: this.pendingSkill.skillKey,
+            targetSlot,
+            splashAxis,
+            effectId: this.pendingSkill.effectId || meta.effectId,
+            isMagic: true,
+            mpCost,
+        });
+        this.pendingSkill = null;
+        this.renderer.groupSlotPreviewMode = 'enemy';
+        this.currentDecisionIndex++;
+        this.handleCancelAction();
+        this.nextUnitDecision();
+    }
+
     handleMenuSelect(cmdIndex) {
         if (this.gameState.phase !== 'decision') return;
         const curUnit = this.getCurrentDecisionUnit();
@@ -1598,15 +1809,14 @@ export class GameController {
                 break;
             case 4: {
                 this.gameState.phase = 'select_position';
-                const occupiedSlots = this.units.filter(u => u.side === curUnit.side && u.alive).map(u => u.slotNumber);
                 this.gameState.availableSlots = Array.from({ length: 20 }, (_, i) => i + 1)
-                    .filter(n => !occupiedSlots.includes(n));
+                    .filter(n => n !== curUnit.slotNumber);
                 this.gridWrapper.style.display = 'none';
                 this.menuZone.style.pointerEvents = 'none';
                 this.cancelButton.style.setProperty('display', 'flex', 'important');
                 this.renderer.setControlsLocked(true);
                 this.playAllyTargetTransition(curUnit, () => {
-                    console.log('📍 [GameController] 選我方位置分鏡播放完畢，開放點選空位！');
+                    console.log('📍 [GameController] 選我方位置分鏡播放完畢，開放點選目標位置！');
                 });
                 break;
             }
@@ -1745,7 +1955,56 @@ export class GameController {
         this.endBattle(false, true);
     }
 
+    _showGroupMagicAimHint(isGroupHeal = false) {
+        const container = document.getElementById('gameCanvas-container');
+        if (!container) return;
+        let el = document.getElementById('group-magic-aim-hint');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'group-magic-aim-hint';
+            el.style.cssText = [
+                'position:absolute',
+                'top:10%',
+                'left:50%',
+                'transform:translateX(-50%)',
+                'z-index:120',
+                'pointer-events:none',
+                'padding:10px 18px',
+                'border-radius:10px',
+                'background:rgba(0,0,0,0.72)',
+                'color:#ffeb3b',
+                'font-size:15px',
+                'font-weight:bold',
+                'text-align:center',
+                'line-height:1.45',
+                'white-space:nowrap',
+                'box-shadow:0 0 16px rgba(255,200,0,0.35)',
+            ].join(';');
+            container.appendChild(el);
+        }
+        const touch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+        const targetLabel = isGroupHeal ? '我方' : '敵方';
+        el.style.color = isGroupHeal ? '#a5f5a5' : '#ffeb3b';
+        el.style.boxShadow = isGroupHeal
+            ? '0 0 16px rgba(100,255,120,0.35)'
+            : '0 0 16px rgba(255,200,0,0.35)';
+        el.innerHTML = touch
+            ? `拖動手指預覽落點（${targetLabel}）<br><span style="font-size:13px;color:#fff;">${isGroupHeal ? '綠圈' : '黃圈'}=主格 · ${isGroupHeal ? '淺綠' : '橙圈'}=旁格 · 放開確認</span>`
+            : `移動滑鼠預覽落點（${targetLabel}）<br><span style="font-size:13px;color:#fff;">${isGroupHeal ? '綠圈' : '黃圈'}=主格 · ${isGroupHeal ? '淺綠' : '橙圈'}=旁格 · 點擊確認</span>`;
+        el.style.display = 'block';
+    }
+
+    _hideGroupMagicAimHint() {
+        const el = document.getElementById('group-magic-aim-hint');
+        if (el) el.style.display = 'none';
+        if (this.renderer) {
+            this.renderer._touchAimingGroupMagic = false;
+            this.renderer.groupSlotPreviewMode = 'enemy';
+        }
+    }
+
     handleCancelAction(options = {}) {
+        this._hideGroupMagicAimHint();
         this.gameState.phase = 'decision';
         this.gameState.availableSlots = [];
         this.gameState.skillTargetSide = null;
@@ -1881,7 +2140,12 @@ export class GameController {
         if (mine) {
             const parts = [];
             if (mine.heroExp > 0) parts.push(`角色 +${mine.heroExp} EXP`);
-            if (mine.healCharExp > 0) parts.push(`單體治療 +${mine.healCharExp} 人物 EXP（${mine.recoverUses || 0} 次）`);
+            if (mine.healCharExp > 0) {
+                const healNotes = [];
+                if (mine.recoverUses > 0) healNotes.push(`單體 ${mine.recoverUses}`);
+                if (mine.groupHealUses > 0) healNotes.push(`三連 ${mine.groupHealUses}`);
+                parts.push(`治療魔法 +${mine.healCharExp} 人物 EXP${healNotes.length ? `（${healNotes.join(' · ')} 次）` : ''}`);
+            }
             if (mine.petExp > 0) parts.push(`寵物 +${mine.petExp} EXP`);
             if (parts.length) console.log(`[組隊戰鬥結算] ${parts.join('，')}`);
         }
@@ -1938,6 +2202,7 @@ export class GameController {
                 killExp,
                 healCharExp: mine?.healCharExp || 0,
                 recoverUses: mine?.recoverUses || 0,
+                groupHealUses: mine?.groupHealUses || 0,
                 partyBonusExp: mine?.partyBonusExp || 0,
                 partySize: mine?.partySize || 1,
                 partyBonusRate: mine?.partyBonusRate ?? getPartyBonusRate(mine?.partySize || 1),
@@ -1966,9 +2231,10 @@ export class GameController {
             return victim?.level ?? 1;
         };
         const killExp = win ? sumKillExpForKills(this.killLog, playerUnit?.id, resolveVictimLevel) : 0;
-        const recoverUses = this.skillUseCounts?.ml_recover || 0;
         const charLevel = window.player?.level ?? playerUnit?.level ?? 1;
-        const healCharExp = computeRecoverCharExp(charLevel, recoverUses);
+        const healCharExp = computeHealCharExpFromUses(charLevel, this.skillUseCounts);
+        const recoverUses = this.skillUseCounts?.ml_recover || 0;
+        const groupHealUses = this.skillUseCounts?.ml_v2_group_heal || 0;
         const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
         const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
         const petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit?.id, resolveVictimLevel) : 0;
@@ -1980,6 +2246,7 @@ export class GameController {
             killExp,
             healCharExp,
             recoverUses,
+            groupHealUses,
             partyBonusExp,
             partySize: 1,
             partyBonusRate: getPartyBonusRate(1),
@@ -2034,7 +2301,16 @@ export class GameController {
 
         const heroRows = [];
         if (summary.killExp > 0) heroRows.push({ label: '尾刀擊殺', value: summary.killExp, note: `(${summary.heroKills} 擊)` });
-        if (summary.healCharExp > 0) heroRows.push({ label: '單體治療', value: summary.healCharExp, note: `(${summary.recoverUses || 0} 次)` });
+        if (summary.healCharExp > 0) {
+            const healNotes = [];
+            if (summary.recoverUses > 0) healNotes.push(`單體 ${summary.recoverUses}`);
+            if (summary.groupHealUses > 0) healNotes.push(`三連 ${summary.groupHealUses}`);
+            heroRows.push({
+                label: '治療魔法',
+                value: summary.healCharExp,
+                note: healNotes.length ? `(${healNotes.join(' · ')} 次)` : '',
+            });
+        }
         if (summary.partyBonusExp > 0) heroRows.push({ label: this._partyBonusLabel(summary), value: summary.partyBonusExp });
 
         const heroSection = this._buildExpUnitSection({
@@ -2203,7 +2479,70 @@ export class GameController {
                     });
                     continue;
                 }
-                const target = this.findUnit(cmd.targetId);
+                if (cmd.groupHealHit) {
+                    const effectId = cmd.effectId || 'ml_heal_all';
+                    const level = cmd.level ?? 1;
+                    const slots = cmd.slots || [];
+                    const presetHits = cmd.healHits || [];
+                    if (!slots.length) continue;
+                    await this.performV2GroupHealSmooth(
+                        attacker,
+                        level,
+                        { effectId, skillKind: 'v2_group_heal' },
+                        cmd.targetSlot,
+                        cmd.splashAxis || 'row',
+                        { presetHits, skipChant: cmd.phase !== 'main' },
+                    );
+                    continue;
+                }
+                if (cmd.groupMagicHit) {
+                    const effectId = cmd.effectId || cmd.skillKey;
+                    const level = cmd.level ?? 1;
+                    const attackElement = cmd.attackElement ?? null;
+
+                    if (cmd.phase === 'main') {
+                        const splashSlot = cmd.splashSlot ?? cmd.targetSlot;
+                        if (!splashSlot) continue;
+                        const anchorPos3D = this.renderer.getSlot3D(splashSlot);
+                        const cameraAnchor = this.findUnit(cmd.targetId)
+                            || { pos3D: anchorPos3D, slotNumber: splashSlot, side: 'red' };
+                        this.beginV2ChargeCamera();
+                        this.playExecutionCameraIfNeeded(attacker, cameraAnchor, 0);
+                        await this.applyGroupMagicSlotHit(attacker, splashSlot, {
+                            effectId,
+                            level,
+                            attackElement,
+                            magicImpactOnly: false,
+                            damage: cmd.damage,
+                            targetHpAfter: cmd.targetHpAfter,
+                            advantage: !!cmd.advantage,
+                        });
+                    } else if (cmd.phase === 'splash' && Array.isArray(cmd.splashHits)) {
+                        await delay(GROUP_MAGIC_SPLASH_DELAY_MS);
+                        const splashSlots = cmd.splashHits.map(h => h.splashSlot);
+                        await this.applyGroupMagicSplashHits(attacker, splashSlots, {
+                            effectId,
+                            level,
+                            attackElement,
+                            presetHits: cmd.splashHits,
+                        });
+                    }
+                    continue;
+                }
+                let target = this.findUnit(cmd.targetId);
+                if (cmd.comboHit) {
+                    const comboMeta = getSkillMeta(cmd.skillKey);
+                    if (target?.alive) {
+                        target = this.resolveSkillTarget(attacker, target, comboMeta);
+                    } else {
+                        target = this.resolveV2ComboHitTarget(
+                            attacker,
+                            cmd.hitIndex ?? 0,
+                            cmd.hitIndex === 0 ? cmd.targetId : null,
+                            comboMeta,
+                        );
+                    }
+                }
                 if (!target) continue;
                 if (cmd.comboHit) {
                     if (cmd.hitIndex === 0 && cmd.comboTotal > 0) {
@@ -2222,6 +2561,7 @@ export class GameController {
                         skipCamera: cmd.hitIndex > 0,
                         fastMove: cmd.hitIndex > 0,
                         noReturnHome: cmd.hitIndex < cmd.comboTotal - 1,
+                        deferFinalize: cmd.hitIndex < cmd.comboTotal - 1,
                         damage: cmd.damage,
                         missed: cmd.missed,
                         isCrit: cmd.isCrit,
@@ -2280,10 +2620,7 @@ export class GameController {
             } else if (cmd.type === 'defense') {
                 attacker.isDefending = true;
             } else if (cmd.type === 'swap' && cmd.destSlot !== undefined) {
-                attacker.slotNumber = cmd.destSlot;
-                attacker.side = this.renderer.getSideFromSlot(cmd.destSlot);
-                const dest = this.getUnitHome3D(attacker);
-                await new Promise(resolve => this.moveSmooth3D(attacker, dest, resolve));
+                await this.performPositionSwap(attacker, cmd);
             }
         }
         this.remoteTimeline = [];
@@ -2357,7 +2694,7 @@ export class GameController {
                     const parsed = parsePetSkillCommand(command);
                     if (parsed) {
                         const catalogMeta = getSkillMeta(parsed.skillKey);
-                        const mpCost = computeSkillMpCost(catalogMeta?.baseMp || 10, parsed.level, catalogMeta);
+                        const mpCost = computePetSkillMpCost(parsed.skillKey, parsed.level, catalogMeta);
                         if ((unit.curMp ?? 0) < mpCost) {
                             if (isPetTechniqueSkillKey(parsed.skillKey)) {
                                 pushPetAttack();
@@ -2496,7 +2833,9 @@ export class GameController {
                     const skillEntry = useCmdSkillLevel ? null : this.getSkillEntry(cmd.skillKey);
                     const level = useCmdSkillLevel ? (cmd.level || 1) : (skillEntry?.level || cmd.level || 1);
                     if (!this.partyBattle) {
-                        const mpCost = cmd.mpCost ?? computeSkillMpCost(catalogMeta?.baseMp || 0, level, catalogMeta);
+                        const mpCost = cmd.mpCost ?? (isPetUnit
+                            ? computePetSkillMpCost(cmd.skillKey, level, catalogMeta)
+                            : computeSkillMpCost(catalogMeta?.baseMp || 0, level, catalogMeta));
                         if (!cmd.mpPrepaid) {
                             if ((attacker.curMp ?? 0) < mpCost) continue;
                             attacker.curMp = Math.max(0, (attacker.curMp ?? 0) - mpCost);
@@ -2505,7 +2844,7 @@ export class GameController {
                             this.recordSkillUse(cmd.skillKey);
                         }
                     }
-                    if (catalogMeta?.isHeal || cmd.healAmount != null) {
+                    if ((catalogMeta?.isHeal && catalogMeta?.skillKind !== 'v2_group_heal') || cmd.healAmount != null) {
                         if (!target || !target.alive) continue;
                         if (!this.partyBattle) {
                             const heal = computeRecoverHeal(level, target.level ?? 1);
@@ -2541,6 +2880,20 @@ export class GameController {
                         } else {
                             await this.performV2CounterStanceSmooth(attacker, level, catalogMeta);
                         }
+                    } else if (catalogMeta.skillKind === 'v2_group_magic') {
+                        const anchorSlot = cmd.targetSlot;
+                        const splashAxis = cmd.splashAxis || 'row';
+                        if (!anchorSlot || this.partyBattle) continue;
+                        await this.performV2GroupMagicSmooth(
+                            attacker, level, catalogMeta, anchorSlot, splashAxis,
+                        );
+                    } else if (catalogMeta.skillKind === 'v2_group_heal') {
+                        const anchorSlot = cmd.targetSlot;
+                        const splashAxis = cmd.splashAxis || 'row';
+                        if (!anchorSlot || this.partyBattle) continue;
+                        await this.performV2GroupHealSmooth(
+                            attacker, level, catalogMeta, anchorSlot, splashAxis,
+                        );
                     } else if (catalogMeta.skillKind === 'v2_magic') {
                         if (!target || !target.alive) continue;
                         if (!this.partyBattle) {
@@ -2585,10 +2938,7 @@ export class GameController {
                         }
                     }
                 } else if (cmd.type === 'swap') {
-                    attacker.slotNumber = cmd.destSlot;
-                    attacker.side = this.renderer.getSideFromSlot(cmd.destSlot);
-                    const dest = this.getUnitHome3D(attacker);
-                    await new Promise(r => this.moveSmooth3D(attacker, dest, r));
+                    await this.performPositionSwap(attacker, cmd);
                 }
             } catch (e) {
                 console.error(`執行 ${cmd.type} 指令時發生嚴重錯誤:`, e);
@@ -3139,11 +3489,12 @@ export class GameController {
             }
 
             await hpBarPromise;
-            this.finalizeTargetDeath(attacker, target, opts);
-
-            const killed = target.side === 'red' && !target.alive;
-            if (killed) {
-                await this.playKillLootVFX(target, attacker).catch(() => {});
+            if (!opts.deferFinalize) {
+                this.finalizeTargetDeath(attacker, target, opts);
+                const killed = target.side === 'red' && !target.alive;
+                if (killed) {
+                    await this.playKillLootVFX(target, attacker).catch(() => {});
+                }
             }
         }
 
@@ -3359,9 +3710,15 @@ export class GameController {
     }
 
     pickRandomEnemy(attacker) {
-        const pool = this.units.filter(u => u.side !== attacker.side && u.alive);
-        if (!pool.length) return null;
-        return pool[Math.floor(Math.random() * pool.length)];
+        const enemies = this.units.filter(u => u.side !== attacker.side && u.alive);
+        if (!enemies.length) return null;
+        const picked = pickAttackTarget(
+            this._unitForRules(attacker),
+            enemies.map(u => this._unitForRules(u)),
+            this._unitsForRules(),
+        );
+        if (!picked) return null;
+        return this.findUnit(picked.unitId);
     }
 
     resolveSkillTarget(attacker, target, skillMeta = null) {
@@ -3373,9 +3730,14 @@ export class GameController {
         return target;
     }
 
-    resolveV2ComboHitTarget(attacker, hitIndex, initialTargetId, meta) {
+    resolveV2ComboHitTarget(attacker, hitIndex, initialTargetId, meta, lockedTarget = null) {
+        if (hitIndex > 0) {
+            const alt = this.pickRandomEnemy(attacker);
+            if (alt) return this.resolveSkillTarget(attacker, alt, meta);
+            return lockedTarget || null;
+        }
         let target = null;
-        if (hitIndex === 0 && initialTargetId) {
+        if (initialTargetId) {
             const specified = this.findUnit(initialTargetId);
             if (specified?.alive) {
                 target = this.resolveSkillTarget(attacker, specified, meta);
@@ -3399,29 +3761,269 @@ export class GameController {
             return;
         }
 
+        const lockedTarget = firstTarget;
+
         this.playExecutionCameraIfNeeded(attacker, firstTarget, 0);
-        await this.playTechChargeAtHome(attacker, firstTarget, effectId, level, hits);
+        await this.playTechChargeAtHome(attacker, firstTarget, effectId, level);
 
         for (let i = 0; i < hits; i++) {
-            const target = this.resolveV2ComboHitTarget(attacker, i, initialTargetId, meta);
+            if (!attacker.alive) break;
+            const target = this.resolveV2ComboHitTarget(attacker, i, initialTargetId, meta, lockedTarget);
             if (!target) break;
+            const isLastHit = i >= hits - 1;
             await this.performSkillMoveHit(attacker, target, {
                 effectId,
                 level,
                 hitCount: 1,
                 skipCamera: i > 0,
                 fastMove: i > 0,
-                noReturnHome: i < hits - 1,
+                noReturnHome: !isLastHit,
+                deferFinalize: !isLastHit,
                 meleeResolve: {
                     rollHit: () => rollPhysicalHit(attacker, target, Math.random),
                     computeHitDamage: () => computeV2ComboHitDamageWithCrit(attacker, target, level),
                 },
             });
-            if (this.checkBattleEnd()) {
-                attacker.isAttacking = false;
-                return;
+        }
+
+        this.units.forEach(u => syncUnitAliveFromHp(u));
+        attacker.isAttacking = false;
+        if (this.checkBattleEnd()) return;
+    }
+
+    async applyGroupMagicSlotDamage(attacker, slot, opts = {}) {
+        const level = opts.level ?? 1;
+        const attackElement = opts.attackElement ?? null;
+        const targetPos3D = this.renderer.getSlot3D(slot);
+        const target = findUnitAtSlot(this.units, slot);
+
+        let dmg = opts.damage;
+        if (dmg == null && target?.alive) {
+            dmg = computeGroupMagicDamageWithElement(level, attackElement, target);
+        }
+        dmg = dmg || 0;
+
+        if (target?.alive && dmg > 0) {
+            const wasAlive = getUnitHp(target) > 0;
+            if (opts.targetHpAfter != null) {
+                setUnitHp(target, opts.targetHpAfter);
+            } else {
+                setUnitHp(target, Math.max(0, getUnitHp(target) - dmg));
+            }
+            await this.animateTargetHpBar(target, getUnitHp(target), 260);
+            if (this.renderer.trigger3DDamageNumber) {
+                this.renderer.trigger3DDamageNumber(targetPos3D, dmg);
+            }
+            if (wasAlive && getUnitHp(target) <= 0 && target.side === 'red') {
+                this.killLog.push({
+                    killerId: attacker.id,
+                    victimId: target.id,
+                    monsterKey: target.monsterKey,
+                    victimLevel: target.level ?? 1,
+                });
+                await this.playKillLootVFX(target, attacker).catch(() => {});
             }
         }
+        return { dmg, target };
+    }
+
+    async applyGroupMagicSlotHit(attacker, slot, opts = {}) {
+        const effectId = opts.effectId;
+        const level = opts.level ?? 1;
+        const attackElement = opts.attackElement ?? null;
+        const magicImpactOnly = opts.magicImpactOnly === true;
+        const targetPos3D = this.renderer.getSlot3D(slot);
+        const casterPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
+        const target = findUnitAtSlot(this.units, slot);
+
+        let advantage = !!opts.advantage;
+        if (!advantage && target?.alive && attackElement) {
+            advantage = hasElementAdvantage(attackElement, getTargetElementAttrs(target));
+        }
+
+        if (!opts.skipVfx && this.renderer?.playSkillEffect) {
+            this.renderer.playSkillEffect(effectId, targetPos3D, casterPos3D, {
+                level,
+                advantage,
+                magicImpactOnly,
+                fireAndForget: true,
+                resolveTarget: () => targetPos3D,
+                resolveCaster: () => casterPos3D,
+            });
+        }
+        const waitMs = magicImpactOnly ? getV2MagicStrikeMs(effectId) : getV2MagicImpactMs(effectId);
+        if (!opts.skipVfx) await delay(waitMs);
+
+        return this.applyGroupMagicSlotDamage(attacker, slot, opts);
+    }
+
+    async applyGroupMagicSplashHits(attacker, splashSlots, opts = {}) {
+        if (!splashSlots?.length) return;
+
+        const effectId = opts.effectId;
+        const level = opts.level ?? 1;
+        const attackElement = opts.attackElement ?? null;
+        const casterPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
+        const presetHits = opts.presetHits || [];
+
+        const multiImpactAnchors = splashSlots.map((slot, i) => {
+            const pos3D = this.renderer.getSlot3D(slot);
+            const preset = presetHits[i];
+            let advantage = !!preset?.advantage;
+            if (!advantage) {
+                const target = findUnitAtSlot(this.units, slot);
+                if (target?.alive && attackElement) {
+                    advantage = hasElementAdvantage(attackElement, getTargetElementAttrs(target));
+                }
+            }
+            return { resolveTarget: () => pos3D, advantage, impactIndex: i };
+        });
+
+        const firstPos3D = this.renderer.getSlot3D(splashSlots[0]);
+        if (this.renderer?.playSkillEffect) {
+            this.renderer.playSkillEffect(effectId, firstPos3D, casterPos3D, {
+                level,
+                fireAndForget: true,
+                magicImpactOnly: true,
+                multiImpactAnchors,
+                resolveTarget: multiImpactAnchors[0].resolveTarget,
+                resolveCaster: () => casterPos3D,
+            });
+        }
+        await delay(getV2MagicStrikeMs(effectId));
+
+        await Promise.all(splashSlots.map((slot, i) => this.applyGroupMagicSlotDamage(attacker, slot, {
+            level,
+            attackElement,
+            damage: presetHits[i]?.damage,
+            targetHpAfter: presetHits[i]?.targetHpAfter,
+            advantage: presetHits[i]?.advantage,
+        })));
+    }
+
+    async performV2GroupMagicSmooth(attacker, level, meta, anchorSlot, splashAxis) {
+        const effectId = meta.effectId;
+        const attackElement = meta.element || null;
+        const slots = getGroupMagicSplashSlots(anchorSlot, splashAxis);
+        if (!slots.length || !effectId) return;
+
+        const mainSlot = slots[0];
+        const splashSlots = slots.slice(1);
+
+        attacker.isAttacking = true;
+        const anchorPos3D = this.renderer.getSlot3D(mainSlot);
+        const cameraAnchor = findUnitAtSlot(this.units, mainSlot)
+            || { pos3D: anchorPos3D, slotNumber: mainSlot, side: 'red' };
+        this.beginV2ChargeCamera();
+        this.playExecutionCameraIfNeeded(attacker, cameraAnchor, 0);
+
+        await this.applyGroupMagicSlotHit(attacker, mainSlot, {
+            effectId,
+            level,
+            attackElement,
+            magicImpactOnly: false,
+        });
+
+        if (this.checkBattleEnd()) {
+            attacker.isAttacking = false;
+            return;
+        }
+
+        if (splashSlots.length) {
+            await delay(GROUP_MAGIC_SPLASH_DELAY_MS);
+            await this.applyGroupMagicSplashHits(attacker, splashSlots, {
+                effectId,
+                level,
+                attackElement,
+            });
+        }
+
+        attacker.isAttacking = false;
+    }
+
+    async applyGroupHealSlotHeal(attacker, slot, opts = {}) {
+        const level = opts.level ?? 1;
+        const targetPos3D = this.renderer.getSlot3D(slot);
+        const target = findUnitAtSlot(this.units, slot);
+
+        let heal = opts.healAmount;
+        if (heal == null && target?.alive) {
+            heal = computeGroupHealAmount(level, target.level ?? 1);
+        }
+        heal = heal || 0;
+
+        if (target?.alive && heal > 0) {
+            if (opts.targetHpAfter != null) {
+                setUnitHp(target, opts.targetHpAfter);
+            } else {
+                setUnitHp(target, Math.min(target.maxHp, getUnitHp(target) + heal));
+            }
+            await this.animateTargetHpBar(target, getUnitHp(target), 360);
+            if (this.renderer.trigger3DHealParticle) {
+                this.renderer.trigger3DHealParticle(targetPos3D, heal);
+            } else if (this.renderer.trigger3DAttackParticle) {
+                this.renderer.trigger3DAttackParticle(targetPos3D, heal);
+            }
+        }
+        return { heal, target };
+    }
+
+    async performV2GroupHealSmooth(attacker, level, meta, anchorSlot, splashAxis, replayOpts = {}) {
+        const effectId = meta.effectId || 'ml_heal_all';
+        const slots = getGroupMagicSplashSlots(anchorSlot, splashAxis);
+        if (!slots.length) return;
+
+        const presetHits = replayOpts.presetHits || [];
+        const skipChant = replayOpts.skipChant === true;
+        const casterPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
+        const healFxScale = (this.renderer.getBattleFxScale?.() ?? 0.56) * computeRecoverFxScale(level);
+        const casterAnchors = this.skillFxAnchors(attacker, attacker);
+
+        attacker.isAttacking = true;
+        this.beginV2ChargeCamera();
+        this.playExecutionCameraIfNeeded(attacker, attacker, 0);
+
+        if (!skipChant && this.renderer?.playSkillEffect) {
+            await this.renderer.playSkillEffect(effectId, casterPos3D, casterPos3D, {
+                ...casterAnchors,
+                level,
+                fxScale: healFxScale,
+                magicChantOnly: true,
+            });
+        }
+
+        const multiImpactAnchors = slots.map((slot) => {
+            const target = findUnitAtSlot(this.units, slot);
+            const pseudo = target || { slotNumber: slot };
+            return {
+                ...this.skillFxAnchors(attacker, pseudo),
+                impactIndex: slot,
+            };
+        });
+
+        if (this.renderer?.playSkillEffect) {
+            this.renderer.playSkillEffect(effectId, this.renderer.getSlot3D(slots[0]), casterPos3D, {
+                ...casterAnchors,
+                level,
+                magicImpactOnly: true,
+                multiImpactAnchors,
+                fireAndForget: true,
+                fxScale: healFxScale,
+                resolveTarget: multiImpactAnchors[0].resolveTarget,
+                resolveCaster: casterAnchors.resolveCaster,
+            });
+        }
+        await delay(getV2MagicStrikeMs(effectId));
+
+        await Promise.all(slots.map((slot) => {
+            const preset = presetHits.find(h => h.splashSlot === slot) || presetHits[slots.indexOf(slot)];
+            return this.applyGroupHealSlotHeal(attacker, slot, {
+                level,
+                healAmount: preset?.healAmount,
+                targetHpAfter: preset?.targetHpAfter,
+            });
+        }));
+
         attacker.isAttacking = false;
     }
 
@@ -3537,6 +4139,44 @@ export class GameController {
         this.renderer.showUnitTrackedSpeechBubble(unit, text, 4000);
     }
 
+    async performPositionSwap(attacker, cmd) {
+        if (!attacker || cmd.destSlot == null) return;
+        const fromSlot = attacker.slotNumber;
+        const destSlot = cmd.destSlot;
+        if (fromSlot === destSlot) return;
+
+        const destPos = this.renderer.getSlot3D(destSlot);
+        const fromPos = this.renderer.getSlot3D(fromSlot);
+
+        const partner = cmd.swapPartnerId
+            ? this.findUnit(cmd.swapPartnerId)
+            : findUnitAtSlot(this.units, destSlot);
+
+        const isAllySwap = partner
+            && partner.id !== attacker.id
+            && partner.side === attacker.side
+            && partner.alive;
+
+        if (isAllySwap) {
+            if (!attacker.pos3D) this.initUnitPos3D(attacker, false);
+            if (!partner.pos3D) this.initUnitPos3D(partner, false);
+
+            partner.slotNumber = fromSlot;
+            attacker.slotNumber = destSlot;
+            attacker.side = this.renderer.getSideFromSlot(destSlot);
+
+            await Promise.all([
+                new Promise(r => this.moveSmooth3D(attacker, destPos, r)),
+                new Promise(r => this.moveSmooth3D(partner, fromPos, r)),
+            ]);
+            return;
+        }
+
+        attacker.slotNumber = destSlot;
+        attacker.side = this.renderer.getSideFromSlot(destSlot);
+        await new Promise(r => this.moveSmooth3D(attacker, destPos, r));
+    }
+
     moveSmooth3D(u, target3D, cb, frameCount = 24) {
         if (!u.pos3D) u.pos3D = { ...this.getUnitHome3D(u) };
         const startPos = { x: u.pos3D.x, y: u.pos3D.y, z: u.pos3D.z };
@@ -3649,9 +4289,10 @@ export class GameController {
                     return victim?.level ?? 1;
                 };
                 const killExp = win ? sumKillExpForKills(this.killLog, playerUnit.id, resolveVictimLevel) : 0;
-                const recoverUses = this.skillUseCounts?.ml_recover || 0;
                 const charLevel = window.player?.level ?? playerUnit.level ?? 1;
-                const healCharExp = computeRecoverCharExp(charLevel, recoverUses);
+                const healCharExp = computeHealCharExpFromUses(charLevel, this.skillUseCounts);
+                const recoverUses = this.skillUseCounts?.ml_recover || 0;
+                const groupHealUses = this.skillUseCounts?.ml_v2_group_heal || 0;
                 const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
                 const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
                 const heroExp = killExp + healCharExp + partyBonusExp;
@@ -3696,7 +4337,12 @@ export class GameController {
                     if (heroExp > 0) {
                         const parts = [];
                         if (killExp > 0) parts.push(`擊殺 +${killExp}`);
-                        if (healCharExp > 0) parts.push(`單體治療 +${healCharExp}（${recoverUses} 次）`);
+                        if (healCharExp > 0) {
+                            const healNotes = [];
+                            if (recoverUses > 0) healNotes.push(`單體 ${recoverUses}`);
+                            if (groupHealUses > 0) healNotes.push(`三連 ${groupHealUses}`);
+                            parts.push(`治療魔法 +${healCharExp}${healNotes.length ? `（${healNotes.join(' · ')} 次）` : ''}`);
+                        }
                         if (partyBonusExp > 0) parts.push(`單人加成 +${partyBonusExp}`);
                         console.log(`[戰鬥結算] 角色 +${heroExp} EXP（${parts.join('、')}）`);
                     }

@@ -8,6 +8,16 @@ const LINE_DELAY = 2500;
 const WATER_ITEM_ID = 3;
 const REWARD_GOLD = 100;
 
+function questTx(text) {
+    if (!text || typeof text !== 'string') return text;
+    if (typeof window.PIKA_translateLine === 'function') {
+        const out = window.PIKA_translateLine(text);
+        if (out !== text) return out;
+    }
+    if (typeof window.tx === 'function') return window.tx(text);
+    return text;
+}
+
 const GUARD_DIALOGUE = {
     guard_north: {
         casual: [
@@ -97,7 +107,7 @@ let pendingNpc = null;
 let pendingQuestKey = null;
 
 function showBubble(npc, text) {
-    playNpcLines(npc, [text], { lineDelay: LINE_DELAY });
+    playNpcLines(npc, [questTx(text)], { lineDelay: LINE_DELAY });
 }
 
 function getUsername() {
@@ -119,7 +129,7 @@ function pickRandom(arr, n = 2) {
 }
 
 function showLines(npc, lines, onDone) {
-    playNpcLines(npc, lines, { onComplete: onDone, lineDelay: LINE_DELAY });
+    playNpcLines(npc, lines.map(questTx), { onComplete: onDone, lineDelay: LINE_DELAY });
 }
 
 function ensureConfirmUi() {
@@ -245,17 +255,17 @@ async function promptWaterConfirm(npc, questKey) {
         return;
     }
 
-    showConfirm(
-        npc,
-        questKey,
+    const confirmText = questTx(
         `願意給 ${npc.id} 一樽摩拉村井水嗎？\n（完成可獲 ${REWARD_GOLD}G，每日一次）`
     );
+    showConfirm(npc, questKey, confirmText);
 }
 
 function getCharId() {
     if (player.char_id) return player.char_id;
     try {
-        return JSON.parse(localStorage.getItem('game_user_data') || '{}').char_id || null;
+        const data = JSON.parse(localStorage.getItem('game_user_data') || '{}');
+        return data.char_id || data.id || null;
     } catch {
         return null;
     }
@@ -276,7 +286,7 @@ async function deliverWater(npc, questKey) {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) {
-            const msg = data.message || '送水失敗';
+            const msg = questTx(data.message || '送水失敗');
             showBubble(npc, msg);
             const { addSystemChatMessage } = await import('./chat.js');
             addSystemChatMessage(msg);
@@ -287,7 +297,7 @@ async function deliverWater(npc, questKey) {
         showLines(npc, lines);
         const reward = data.reward ?? REWARD_GOLD;
         const { addSystemChatMessage } = await import('./chat.js');
-        addSystemChatMessage(`送水任務完成！獲得 ${reward}G（${npc.id}）`);
+        addSystemChatMessage(questTx(`送水任務完成！獲得 ${reward}G（${npc.id}）`));
         if (data.gold != null) {
             if (window.ActionSystem) window.ActionSystem.inventoryGold = data.gold;
             if (window.BookSystem) window.BookSystem.inventoryGold = data.gold;

@@ -12,13 +12,6 @@
             && window.__PIKA_SHOP_REGISTRY['well_shop.js'];
     }
 
-    function ensureWellShopInit() {
-        var mod = window.__PIKA_SHOP_REGISTRY && window.__PIKA_SHOP_REGISTRY['well_shop.js'];
-        if (mod && typeof mod.initWellShop === 'function') {
-            mod.initWellShop();
-        }
-    }
-
     window.installWellShopFix = function installWellShopFix(appBase, build, nonce) {
         var canvas = document.getElementById('gCanvas');
         if (!canvas || canvas.dataset.pikaWellFix === '1') return;
@@ -41,7 +34,6 @@
                     if (!rend.beginNpcTalk(npc)) return;
 
                     var lines = (npc.lines || []).map(txLine).filter(Boolean);
-                    ensureWellShopInit();
 
                     var openShop = async function () {
                         try {

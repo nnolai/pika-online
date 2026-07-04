@@ -5,6 +5,7 @@ export const KILL_EXP_LEVEL_MULT = 1.2;
 export const FLEE_SUCCESS_RATE = 0.80;
 export const PARTY_HERO_SLOTS = [3, 4, 2, 5, 1];
 export const SLOT_RED_START = 21;
+export const SLOT_BLUE_END = 20;
 export const BATTLE_LAYOUT_COLS = 5;
 export const BATTLE_LAYOUT_ROWS = 4;
 /** 前 N 排（0=最前）攻擊敵方時可無視同列前排掩護，直擊後排 */
@@ -245,6 +246,7 @@ export function isMeleeWalkUpAction(type, skillMeta) {
     if (type === 'attack') return true;
     if (!skillMeta) return false;
     if (skillMeta.isMagic || skillMeta.skillKind === 'v2_magic') return false;
+    if (skillMeta.skillKind === 'v2_group_magic' || skillMeta.skillKind === 'v2_group_heal') return false;
     return skillMeta.skillKind === 'v2_combo' || skillMeta.skillKind === 'v2_power_slash'
         || skillMeta.skillKind === 'v2_mercy_strike';
 }
@@ -534,11 +536,23 @@ export function parsePetSkillCommand(cmd) {
 }
 
 export function isPetTechniqueSkillKey(skillKey) {
-    return skillKey === 'ml_v2_combo' || skillKey === 'ml_v2_power_slash';
+    return skillKey === 'ml_v2_combo'
+        || skillKey === 'ml_v2_power_slash'
+        || skillKey === 'ml_combo'
+        || skillKey === 'ml_power_slash';
+}
+
+/** 寵物指令格鬥技／連擊／強力斬：Lv1 MP 5，每升 Lv +5 */
+export function computePetSkillMpCost(skillKey, level, meta = null) {
+    if (isPetTechniqueSkillKey(skillKey)) {
+        return computeV2TechniqueMpCost(level);
+    }
+    return computeSkillMpCost(meta?.baseMp ?? 5, level, meta);
 }
 
 export function isPetMagicSkillKey(skillKey) {
-    return typeof skillKey === 'string' && skillKey.startsWith('ml_v2_magic_');
+    return typeof skillKey === 'string'
+        && (skillKey.startsWith('ml_v2_magic_') || skillKey.startsWith('ml_v2_group_magic_'));
 }
 
 export function applyPetCommandPatch(patch) {
@@ -556,7 +570,7 @@ export function buildPetAiCommand(petUnit, enemies, units, rng = Math.random, sk
     const parsed = parsePetSkillCommand(command);
     if (parsed) {
         const meta = skillMetaResolver ? skillMetaResolver(parsed.skillKey) : null;
-        const mpCost = computeSkillMpCost(meta?.baseMp || 10, parsed.level, meta);
+        const mpCost = computePetSkillMpCost(parsed.skillKey, parsed.level, meta);
         const curMp = petUnit.curMp ?? petUnit.mp ?? 0;
         if (curMp < mpCost) {
             if (isPetTechniqueSkillKey(parsed.skillKey)) {
@@ -640,7 +654,7 @@ export function applySkillExpGain(level, exp, gained, maxLevel = 10) {
 
 export function computeSkillMpCost(baseMp, level, meta = null) {
     if (meta?.skillKind === 'v2_counter_stance') {
-        return computeV2CounterStanceMpCost();
+        return computeV2CounterStanceMpCost(level);
     }
     if (meta?.skillKind === 'v2_mercy_strike') {
         return computeV2MercyStrikeMpCost(level);
@@ -651,6 +665,12 @@ export function computeSkillMpCost(baseMp, level, meta = null) {
     if (meta?.skillKind === 'v2_magic') {
         return computeV2MagicMpCost(level);
     }
+    if (meta?.skillKind === 'v2_group_magic') {
+        return computeV2GroupMagicMpCost(level);
+    }
+    if (meta?.skillKind === 'v2_group_heal') {
+        return computeGroupHealMpCost(level);
+    }
     if (meta?.skillKind === 'v2_heal') {
         return computeRecoverMpCost(level);
     }
@@ -660,7 +680,7 @@ export function computeSkillMpCost(baseMp, level, meta = null) {
     return Math.max(1, Math.floor(baseMp * mult));
 }
 
-export const V2_TECHNIQUE_BASE_MP = 10;
+export const V2_TECHNIQUE_BASE_MP = 5;
 export const V2_TECHNIQUE_MP_STEP = 5;
 export const V2_MAGIC_BASE_MP = 10;
 export const V2_MAGIC_MP_STEP = 10;
@@ -670,8 +690,8 @@ export function computeV2TechniqueMpCost(level) {
     return V2_TECHNIQUE_BASE_MP + (lv - 1) * V2_TECHNIQUE_MP_STEP;
 }
 
-export function computeV2CounterStanceMpCost() {
-    return 10;
+export function computeV2CounterStanceMpCost(level) {
+    return computeV2TechniqueMpCost(level);
 }
 
 export function computeV2MercyStrikeMpCost(level) {
@@ -712,7 +732,8 @@ export function formatCounterStanceDescription(level = 1) {
     const counterPct = computeV2CounterStanceCounterBonus(lv);
     const powerPct = Math.round(computeV2CounterStanceAtkMult(lv) * 100);
     const dur = computeV2CounterStanceDuration(lv);
-    return `鬥技。原位儲氣，進入主動反擊姿態。反擊率 +${counterPct}%（每升 Lv +5%），反擊威力 ${powerPct}%（每升 Lv +5%），持續 ${dur} 回合。MP 固定 10。每次使用 +10 技能 EXP。`;
+    const mp = computeV2CounterStanceMpCost(lv);
+    return `鬥技。原位儲氣，進入主動反擊姿態。反擊率 +${counterPct}%（每升 Lv +5%），反擊威力 ${powerPct}%（每升 Lv +5%），持續 ${dur} 回合。MP ${mp}（每升 Lv +5）。每次使用 +10 技能 EXP。`;
 }
 
 export function applyCounterStanceBuff(unit, level) {
@@ -739,6 +760,274 @@ export function tickCounterStanceRound(units) {
 export function computeV2MagicMpCost(level) {
     const lv = Math.max(1, level);
     return V2_MAGIC_BASE_MP + (lv - 1) * V2_MAGIC_MP_STEP;
+}
+
+export const V2_GROUP_MAGIC_BASE_DAMAGE = 80;
+export const V2_GROUP_MAGIC_BASE_MP = 15;
+export const V2_GROUP_MAGIC_MP_STEP = 15;
+export const GROUP_MAGIC_CORNER_SLOTS = [21, 25, 36, 40];
+export const GROUP_MAGIC_AIM_RADIUS = 4.0;
+export const SLOT_RED_END = 40;
+
+export function computeV2GroupMagicMpCost(level) {
+    const lv = Math.max(1, level);
+    return V2_GROUP_MAGIC_BASE_MP + (lv - 1) * V2_GROUP_MAGIC_MP_STEP;
+}
+
+export function computeV2GroupMagicDamage(level, attackElement = null, targetAttributes = null) {
+    const base = Math.max(1, level) * V2_GROUP_MAGIC_BASE_DAMAGE;
+    if (!attackElement || !targetAttributes) return base;
+    const mult = computeElementMatchupMultiplier(attackElement, targetAttributes);
+    return Math.max(1, Math.floor(base * mult));
+}
+
+/** 鏡頭 |dz| > |dx| → 直排(column)，否則橫排(row) */
+export function resolveGroupMagicAxis(cameraPos, lookTarget) {
+    if (!cameraPos || !lookTarget) return 'row';
+    const dx = (cameraPos.x ?? 0) - (lookTarget.x ?? 0);
+    const dz = (cameraPos.z ?? 0) - (lookTarget.z ?? 0);
+    return Math.abs(dz) > Math.abs(dx) ? 'column' : 'row';
+}
+
+/** 回傳 [主格, 旁格…]，角位最多 2 格 */
+export function getGroupMagicSplashSlots(anchorSlot, axis) {
+    const slot = Math.max(1, Math.min(40, parseInt(anchorSlot, 10) || 1));
+    const blueEq = getBlueEquivalentSlot(slot);
+    const col = (blueEq - 1) % BATTLE_LAYOUT_COLS;
+    const rawRow = Math.floor((blueEq - 1) / BATTLE_LAYOUT_COLS);
+    const sideOffset = slot <= 20 ? 0 : 20;
+    const slots = [slot];
+
+    if (axis === 'column') {
+        if (rawRow > 0) slots.push(sideOffset + blueEq - BATTLE_LAYOUT_COLS);
+        if (rawRow < BATTLE_LAYOUT_ROWS - 1) slots.push(sideOffset + blueEq + BATTLE_LAYOUT_COLS);
+    } else {
+        if (col > 0) slots.push(sideOffset + blueEq - 1);
+        if (col < BATTLE_LAYOUT_COLS - 1) slots.push(sideOffset + blueEq + 1);
+    }
+
+    if (GROUP_MAGIC_CORNER_SLOTS.includes(slot)) return slots.slice(0, 2);
+    return slots;
+}
+
+/** 群體魔法 splash 範圍內存活敵人數 */
+export function countGroupMagicHits(anchorSlot, axis, units) {
+    const splash = getGroupMagicSplashSlots(anchorSlot, axis);
+    let count = 0;
+    for (const s of splash) {
+        const u = findUnitAtSlot(units, s);
+        if (u?.alive) count++;
+    }
+    return count;
+}
+
+function dist3Sq(a, b) {
+    const dx = (a?.x ?? 0) - (b?.x ?? 0);
+    const dy = (a?.y ?? 0) - (b?.y ?? 0);
+    const dz = (a?.z ?? 0) - (b?.z ?? 0);
+    return dx * dx + dy * dy + dz * dz;
+}
+
+/**
+ * 以點擊落點為中心，在附近紅格候選中選命中敵人最多者；同分取距離最近。
+ * 半徑內無候選時 fallback 全場最近紅格。
+ */
+export function resolveBestGroupMagicAnchorNearPoint(point3D, axis, units, opts = {}) {
+    const radius = opts.radius ?? GROUP_MAGIC_AIM_RADIUS;
+    const slotToPos3D = opts.slotToPos3D;
+    if (!point3D || typeof slotToPos3D !== 'function') return null;
+
+    const radiusSq = radius * radius;
+    const candidates = [];
+    for (let slot = SLOT_RED_START; slot <= SLOT_RED_END; slot++) {
+        const pos = slotToPos3D(slot);
+        if (!pos) continue;
+        const dSq = dist3Sq(point3D, pos);
+        if (dSq <= radiusSq) {
+            candidates.push({
+                slot,
+                dSq,
+                hits: countGroupMagicHits(slot, axis, units),
+            });
+        }
+    }
+
+    if (!candidates.length) {
+        const enemy = findNearestEnemySlot(point3D, units, slotToPos3D);
+        if (enemy) return enemy;
+        let nearest = null;
+        let nearestDSq = Infinity;
+        for (let slot = SLOT_RED_START; slot <= SLOT_RED_END; slot++) {
+            const pos = slotToPos3D(slot);
+            if (!pos) continue;
+            const dSq = dist3Sq(point3D, pos);
+            if (dSq < nearestDSq) {
+                nearestDSq = dSq;
+                nearest = slot;
+            }
+        }
+        return nearest;
+    }
+
+    candidates.sort((a, b) => {
+        if (b.hits !== a.hits) return b.hits - a.hits;
+        return a.dSq - b.dSq;
+    });
+    const best = candidates[0];
+    if (best.hits === 0) {
+        return findNearestEnemySlot(point3D, units, slotToPos3D) ?? best.slot;
+    }
+    return best.slot;
+}
+
+/** 最近存活敵人所在格（相對 point3D 3D 距離） */
+export function findNearestEnemySlot(point3D, units, slotToPos3D) {
+    let bestSlot = null;
+    let bestDSq = Infinity;
+    const ref = point3D || { x: 0, y: 0, z: 0 };
+    for (const u of units || []) {
+        if (!u?.alive || u.side !== 'red' || (u.slotNumber ?? 0) < SLOT_RED_START) continue;
+        const pos = u.pos3D || slotToPos3D?.(u.slotNumber);
+        if (!pos) continue;
+        const dSq = dist3Sq(ref, pos);
+        if (dSq < bestDSq) {
+            bestDSq = dSq;
+            bestSlot = u.slotNumber;
+        }
+    }
+    return bestSlot;
+}
+
+/** splash 打不到敵時，改以最近敵人格為主格 */
+export function ensureGroupMagicAnchorHitsEnemies(anchorSlot, axis, units, point3D, slotToPos3D) {
+    if (!anchorSlot) {
+        return findNearestEnemySlot(point3D, units, slotToPos3D);
+    }
+    if (countGroupMagicHits(anchorSlot, axis, units) > 0) {
+        return anchorSlot;
+    }
+    return findNearestEnemySlot(point3D, units, slotToPos3D) ?? anchorSlot;
+}
+
+/** 統一解析群體魔法主格（點擊 / hover / touch 共用） */
+export function resolveGroupMagicTargetAnchor({ explicitSlot, point3D, axis, units, slotToPos3D, radius }) {
+    let anchor = explicitSlot ?? null;
+    if (!anchor && point3D) {
+        anchor = resolveBestGroupMagicAnchorNearPoint(point3D, axis, units, { radius, slotToPos3D });
+    }
+    const before = anchor;
+    anchor = ensureGroupMagicAnchorHitsEnemies(anchor, axis, units, point3D, slotToPos3D);
+    return {
+        anchorSlot: anchor,
+        snappedToEnemy: !!anchor && anchor !== before,
+    };
+}
+
+/** 群體治療 splash 範圍內存活友方數 */
+export function countGroupHealHits(anchorSlot, axis, units) {
+    const splash = getGroupMagicSplashSlots(anchorSlot, axis);
+    let count = 0;
+    for (const s of splash) {
+        const u = findUnitAtSlot(units, s);
+        if (u?.alive && u.side === 'blue' && (u.slotNumber ?? 0) <= SLOT_BLUE_END) count++;
+    }
+    return count;
+}
+
+export function resolveBestGroupHealAnchorNearPoint(point3D, axis, units, opts = {}) {
+    const radius = opts.radius ?? GROUP_MAGIC_AIM_RADIUS;
+    const slotToPos3D = opts.slotToPos3D;
+    if (!point3D || typeof slotToPos3D !== 'function') return null;
+
+    const radiusSq = radius * radius;
+    const candidates = [];
+    for (let slot = 1; slot <= SLOT_BLUE_END; slot++) {
+        const pos = slotToPos3D(slot);
+        if (!pos) continue;
+        const dSq = dist3Sq(point3D, pos);
+        if (dSq <= radiusSq) {
+            candidates.push({
+                slot,
+                dSq,
+                hits: countGroupHealHits(slot, axis, units),
+            });
+        }
+    }
+
+    if (!candidates.length) {
+        const ally = findNearestAllySlot(point3D, units, slotToPos3D);
+        if (ally) return ally;
+        let nearest = null;
+        let nearestDSq = Infinity;
+        for (let slot = 1; slot <= SLOT_BLUE_END; slot++) {
+            const pos = slotToPos3D(slot);
+            if (!pos) continue;
+            const dSq = dist3Sq(point3D, pos);
+            if (dSq < nearestDSq) {
+                nearestDSq = dSq;
+                nearest = slot;
+            }
+        }
+        return nearest;
+    }
+
+    candidates.sort((a, b) => {
+        if (b.hits !== a.hits) return b.hits - a.hits;
+        return a.dSq - b.dSq;
+    });
+    const best = candidates[0];
+    if (best.hits === 0) {
+        return findNearestAllySlot(point3D, units, slotToPos3D) ?? best.slot;
+    }
+    return best.slot;
+}
+
+/** 最近存活友方所在格（相對 point3D 3D 距離） */
+export function findNearestAllySlot(point3D, units, slotToPos3D) {
+    let bestSlot = null;
+    let bestDSq = Infinity;
+    const ref = point3D || { x: 0, y: 0, z: 0 };
+    for (const u of units || []) {
+        if (!u?.alive || u.side !== 'blue' || (u.slotNumber ?? 0) > SLOT_BLUE_END) continue;
+        const pos = u.pos3D || slotToPos3D?.(u.slotNumber);
+        if (!pos) continue;
+        const dSq = dist3Sq(ref, pos);
+        if (dSq < bestDSq) {
+            bestDSq = dSq;
+            bestSlot = u.slotNumber;
+        }
+    }
+    return bestSlot;
+}
+
+export function ensureGroupHealAnchorHitsAllies(anchorSlot, axis, units, point3D, slotToPos3D) {
+    if (!anchorSlot) {
+        return findNearestAllySlot(point3D, units, slotToPos3D);
+    }
+    if (countGroupHealHits(anchorSlot, axis, units) > 0) {
+        return anchorSlot;
+    }
+    return findNearestAllySlot(point3D, units, slotToPos3D) ?? anchorSlot;
+}
+
+/** 統一解析群體治療主格（點擊 / hover / touch 共用） */
+export function resolveGroupHealTargetAnchor({ explicitSlot, point3D, axis, units, slotToPos3D, radius }) {
+    let anchor = explicitSlot ?? null;
+    if (!anchor && point3D) {
+        anchor = resolveBestGroupHealAnchorNearPoint(point3D, axis, units, { radius, slotToPos3D });
+    }
+    const before = anchor;
+    anchor = ensureGroupHealAnchorHitsAllies(anchor, axis, units, point3D, slotToPos3D);
+    return {
+        anchorSlot: anchor,
+        snappedToAlly: !!anchor && anchor !== before,
+    };
+}
+
+export function findUnitAtSlot(units, slotNumber) {
+    const slot = parseInt(slotNumber, 10);
+    if (!slot) return null;
+    return (units || []).find(u => u.alive && u.slotNumber === slot) || null;
 }
 
 export function computeSkillPowerMult(powerMult, level) {
@@ -776,6 +1065,28 @@ export function computeRecoverCharExp(casterCharLevel, useCount) {
     const uses = Math.max(0, useCount || 0);
     const lv = Math.max(1, casterCharLevel || 1);
     return uses * lv * RECOVER_CHAR_EXP_PER_LEVEL_MULT;
+}
+
+export function computeHealCharExpFromUses(casterCharLevel, skillUseCounts = {}) {
+    const recoverUses = Math.max(0, skillUseCounts.ml_recover || 0);
+    const groupHealUses = Math.max(0, skillUseCounts.ml_v2_group_heal || 0);
+    return computeRecoverCharExp(casterCharLevel, recoverUses + groupHealUses);
+}
+
+export const GROUP_HEAL_BASE_MP = 20;
+export const GROUP_HEAL_MP_STEP = 20;
+export const GROUP_HEAL_SKILL_MULT = 110;
+export const GROUP_HEAL_TARGET_LEVEL_MULT = 3;
+
+export function computeGroupHealMpCost(skillLevel) {
+    const lv = Math.max(1, skillLevel);
+    return GROUP_HEAL_BASE_MP + (lv - 1) * GROUP_HEAL_MP_STEP;
+}
+
+export function computeGroupHealAmount(skillLevel, targetCharLevel) {
+    const skLv = Math.max(1, skillLevel);
+    const tgtLv = Math.max(1, targetCharLevel);
+    return GROUP_HEAL_SKILL_MULT * skLv + tgtLv * GROUP_HEAL_TARGET_LEVEL_MULT;
 }
 
 export function computeRecoverFxScale(skillLevel) {
@@ -1156,6 +1467,7 @@ export function buildSkillComputedStats(meta, level) {
             counterBonusPct: counterPct,
             counterPowerPct,
             stanceDuration: computeV2CounterStanceDuration(lv),
+            mpPerLevel: V2_TECHNIQUE_MP_STEP,
         };
     }
     if (meta.skillKind === 'v2_mercy_strike') {
@@ -1167,6 +1479,21 @@ export function buildSkillComputedStats(meta, level) {
     }
     if (meta.skillKind === 'v2_magic') {
         return { mpCost, fixedDamage: computeV2MagicDamage(lv), hitBonus: 0, mpPerLevel: V2_MAGIC_MP_STEP };
+    }
+    if (meta.skillKind === 'v2_group_magic') {
+        return {
+            mpCost,
+            fixedDamage: computeV2GroupMagicDamage(lv),
+            hitBonus: 0,
+            mpPerLevel: V2_GROUP_MAGIC_MP_STEP,
+        };
+    }
+    if (meta.skillKind === 'v2_group_heal') {
+        return {
+            mpCost,
+            healHint: `${GROUP_HEAL_SKILL_MULT}×技能Lv + 目標Lv×${GROUP_HEAL_TARGET_LEVEL_MULT}`,
+            mpPerLevel: GROUP_HEAL_MP_STEP,
+        };
     }
     if (meta.skillKind === 'v2_heal') {
         return {

@@ -3,10 +3,12 @@
     if (window.PIKA_LANG !== 'en') return;
 
     function translateCanvasText(text) {
+        if (text == null) return text;
+        const raw = String(text);
         if (typeof window.PIKA_translateLine === 'function') {
-            return window.PIKA_translateLine(text);
+            return window.PIKA_translateLine(raw);
         }
-        return typeof window.tx === 'function' ? window.tx(text) : text;
+        return typeof window.tx === 'function' ? window.tx(raw) : raw;
     }
 
     function wrap(proto, method) {
@@ -20,4 +22,5 @@
 
     wrap(CanvasRenderingContext2D.prototype, 'fillText');
     wrap(CanvasRenderingContext2D.prototype, 'strokeText');
+    wrap(CanvasRenderingContext2D.prototype, 'measureText');
 })();

@@ -1087,19 +1087,19 @@ window.PIKA_EN = {
     "ml_v2_combo": {
       "from": "連擊",
       "name": "Combo",
-      "descFrom": "鬥技。第 1 段打指定目標，之後每段隨機攻擊存活敵人；每段 70% 物理傷害，段數 = 技能Lv + 1。MP 隨等級增加。",
+      "descFrom": "鬥技。第 1 段打指定目標，之後每段隨機攻擊存活敵人；每段 70% 物理傷害，段數 = 技能Lv + 1。MP 5 起，每升 Lv +5。",
       "description": "Melee combo. First hit on target, then random hits on foes. 70% damage per hit."
     },
     "ml_v2_power_slash": {
       "from": "強力斬",
       "name": "Power Slash",
-      "descFrom": "鬥技。單體高威力斬擊（約 140% 起，隨 Lv 提升），但命中隨等級下降。MP 隨等級增加。",
+      "descFrom": "鬥技。單體高威力斬擊（約 140% 起，隨 Lv 提升），但命中隨等級下降。MP 5 起，每升 Lv +5。",
       "description": "Power slash. High single-target damage; accuracy drops at higher levels."
     },
     "ml_v2_counter_stance": {
       "from": "反擊",
       "name": "Counter",
-      "descFrom": "鬥技。原位儲氣，進入主動反擊姿態。反擊率 +40% 起（每升 Lv +5%），反擊威力 110% 起。持續回合 = 技能 Lv。MP 固定 10。每次使用 +10 技能 EXP。",
+      "descFrom": "鬥技。原位儲氣，進入主動反擊姿態。反擊率 +40% 起（每升 Lv +5%），反擊威力 110% 起。持續回合 = 技能 Lv。MP 5 起，每升 Lv +5。每次使用 +10 技能 EXP。",
       "description": "Counter stance. Boost counter rate and power for several turns."
     },
     "ml_v2_magic_earth": {
@@ -1125,6 +1125,30 @@ window.PIKA_EN = {
       "name": "Lightning Magic",
       "descFrom": "風／雷屬性魔法。固定傷害隨技能 Lv 提升，受元素相剋影響。MP 10 起，每升 Lv +10。",
       "description": "Wind/lightning magic. Fixed damage scales with level; uses element chart."
+    },
+    "ml_v2_group_magic_earth": {
+      "from": "三連落石魔法",
+      "name": "Triple Rockfall",
+      "descFrom": "地屬性群體魔法。點選敵方位置，依鏡頭角度打橫排或直排最多 3 格（角位 2 格）；空位亦有特效，有敵才傷害。固定傷害 Lv×80，受元素相剋影響。MP 15 起，每升 Lv +15。",
+      "description": "Group earth magic. Up to 3 enemy slots; empty slots still show VFX."
+    },
+    "ml_v2_group_magic_water": {
+      "from": "三連水螺旋魔法",
+      "name": "Triple Water Spiral",
+      "descFrom": "水屬性群體魔法。點選敵方位置，依鏡頭角度打橫排或直排最多 3 格（角位 2 格）；空位亦有特效，有敵才傷害。固定傷害 Lv×80，受元素相剋影響。MP 15 起，每升 Lv +15。",
+      "description": "Group water magic. Up to 3 enemy slots; empty slots still show VFX."
+    },
+    "ml_v2_group_magic_fire": {
+      "from": "三連火焰魔法",
+      "name": "Triple Fire",
+      "descFrom": "火屬性群體魔法。點選敵方位置，依鏡頭角度打橫排或直排最多 3 格（角位 2 格）；空位亦有特效，有敵才傷害。固定傷害 Lv×80，受元素相剋影響。MP 15 起，每升 Lv +15。",
+      "description": "Group fire magic. Up to 3 enemy slots; empty slots still show VFX."
+    },
+    "ml_v2_group_magic_wind": {
+      "from": "三連閃電魔法",
+      "name": "Triple Lightning",
+      "descFrom": "風／雷屬性群體魔法。點選敵方位置，依鏡頭角度打橫排或直排最多 3 格（角位 2 格）；空位亦有特效，有敵才傷害。固定傷害 Lv×80，受元素相剋影響。MP 15 起，每升 Lv +15。",
+      "description": "Group wind/lightning magic. Up to 3 enemy slots; empty slots still show VFX."
     },
     "life_sword_mastery": {
       "from": "劍術精通",
@@ -2013,7 +2037,7 @@ window.PIKA_EN = {
     "鬥技。第 1 段打指定目標，之後每段隨機攻擊存活敵人；每段 70% 物理傷害，段數 = 技能Lv + 1。MP 隨等級增加。": "Melee combo. First hit on target, then random hits on foes. 70% damage per hit.",
     "鬥技。單體高威力斬擊（約 140% 起，隨 Lv 提升），但命中隨等級下降。MP 隨等級增加。": "Power slash. High single-target damage; accuracy drops at higher levels.",
     "反擊": "Counter",
-    "鬥技。原位儲氣，進入主動反擊姿態。反擊率 +40% 起（每升 Lv +5%），反擊威力 110% 起。持續回合 = 技能 Lv。MP 固定 10。每次使用 +10 技能 EXP。": "Counter stance. Boost counter rate and power for several turns.",
+    "鬥技。原位儲氣，進入主動反擊姿態。反擊率 +40% 起（每升 Lv +5%），反擊威力 110% 起。持續回合 = 技能 Lv。MP 5 起，每升 Lv +5。每次使用 +10 技能 EXP。": "Counter stance. Boost counter rate and power for several turns.",
     "落石魔法": "Rockfall Magic",
     "地屬性魔法。固定傷害隨技能 Lv 提升，受元素相剋影響。MP 10 起，每升 Lv +10。": "Earth magic. Fixed damage scales with level; uses element chart.",
     "水螺旋魔法": "Water Spiral",

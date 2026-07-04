@@ -271,7 +271,13 @@ export class CrossgateOverlay {
         this._earthExploded = false;
         this._windPhase = 0;
         this._firePulse = 0;
+        this._impactKeys = new Set();
         this.feedback = { shake: 0, flash: 0 };
+    }
+
+    _impactSlotKey(opts = {}) {
+        const idx = Number.isInteger(opts.impactIndex) ? opts.impactIndex : 0;
+        return String(idx);
     }
 
     isTechnique(id) {
@@ -292,6 +298,7 @@ export class CrossgateOverlay {
         this._earthExploded = false;
         this._windPhase = 0;
         this._firePulse = 0;
+        this._impactKeys = new Set();
     }
 
     spawnGather(dt, casterX, casterGroundY, lv, fx = 1, effectId = null) {
@@ -348,13 +355,15 @@ export class CrossgateOverlay {
         }
     }
 
-    updateMagic(id, t, dt, tx, ty, groundY, lv, fx = 1) {
+    updateMagic(id, t, dt, tx, ty, groundY, lv, fx = 1, opts = {}) {
         this.feedback.shake = 0;
         this.feedback.flash = 0;
+        const impactOnly = !!opts.impactOnly;
+        const slotKey = this._impactSlotKey(opts);
 
         switch (id) {
             case 'ml_v2_magic_fire': {
-                if (t >= CG_MAGIC_CHARGE && t < CG_MAGIC_CHARGE + 0.62) {
+                if (!impactOnly && t >= CG_MAGIC_CHARGE && t < CG_MAGIC_CHARGE + 0.62) {
                     const colors = glowColors('#fff', 'rgba(255,220,80,ALPHA)', 'rgba(255,60,0,ALPHA)', 'rgba(40,10,5,0)');
                     const n = 3 + Math.floor(lv / 2);
                     for (let i = 0; i < n; i++) {
@@ -364,7 +373,9 @@ export class CrossgateOverlay {
                     if (Math.floor(t * 60) % 4 === 0) this.feedback.shake = 3 * fx;
                     this._firePulse = t;
                 }
-                if (t >= CG_MAGIC_CHARGE + 0.62 && t < CG_MAGIC_CHARGE + 0.65) {
+                const fireKey = `fire|${slotKey}`;
+                if (t >= CG_MAGIC_CHARGE + 0.62 && !this._impactKeys.has(fireKey)) {
+                    this._impactKeys.add(fireKey);
                     burstGlow(this, tx, groundY, glowColors('#fff', 'rgba(255,200,0,ALPHA)', 'rgba(255,30,0,ALPHA)'),
                         Math.round((28 + lv * 2.5) * fx), 16 * fx, 28 * fx, 3, 10 * fx, 30);
                     this.feedback.shake = 10 * fx;
@@ -373,8 +384,9 @@ export class CrossgateOverlay {
                 break;
             }
             case 'ml_v2_magic_water': {
-                if (t >= CG_MAGIC_CHARGE + 0.52 && !this._waterBurst) {
-                    this._waterBurst = true;
+                const waterKey = `water|${slotKey}`;
+                if (t >= CG_MAGIC_CHARGE + 0.52 && !this._impactKeys.has(waterKey)) {
+                    this._impactKeys.add(waterKey);
                     const colors = glowColors('#fff', 'rgba(180,245,255,ALPHA)', 'rgba(30,120,255,ALPHA)', 'rgba(0,0,80,0)');
                     burstGlow(this, tx, groundY, colors, Math.round((32 + lv * 2.5) * fx), 14 * fx, 24 * fx, 3, 8 * fx, 32);
                     burstGlow(this, tx, groundY, glowColors('#fff', 'rgba(80,200,255,ALPHA)', 'rgba(0,80,200,ALPHA)'),
@@ -386,8 +398,9 @@ export class CrossgateOverlay {
             }
             case 'ml_v2_magic_earth': {
                 const impact = CG_MAGIC_CHARGE + 0.72;
-                if (t >= impact && !this._earthExploded) {
-                    this._earthExploded = true;
+                const earthKey = `earth|${slotKey}`;
+                if (t >= impact && !this._impactKeys.has(earthKey)) {
+                    this._impactKeys.add(earthKey);
                     const ex = glowColors('#fff', 'rgba(140,255,160,ALPHA)', 'rgba(50,140,70,ALPHA)', 'rgba(0,0,0,0)');
                     burstGlow(this, tx, groundY, ex, Math.round((38 + lv * 4) * fx), 16 * fx, 28 * fx, 3, 10 * fx, 38, 0.18);
                     this.feedback.shake = 18 * fx;
@@ -396,9 +409,10 @@ export class CrossgateOverlay {
                 break;
             }
             case 'ml_v2_magic_wind': {
-                const strike = CG_MAGIC_CHARGE + 0.1;
-                if (t >= strike && this._windPhase === 0) {
-                    this._windPhase = 1;
+                const strike = impactOnly ? CG_MAGIC_CHARGE : CG_MAGIC_CHARGE + 0.1;
+                const windKey = `wind|${slotKey}`;
+                if (t >= strike && !this._impactKeys.has(windKey)) {
+                    this._impactKeys.add(windKey);
                     const h = (130 + lv * 10) * fx;
                     this.bolts.push(new LightningBolt(tx, groundY, h, 0.5));
                     if (lv >= 4) {
@@ -412,7 +426,7 @@ export class CrossgateOverlay {
                     this.feedback.shake = 10 * fx;
                     this.feedback.flash = 0.3 + lv * 0.02;
                 }
-                if (t >= strike && t < strike + 0.55) {
+                if (!impactOnly && t >= strike && t < strike + 0.55) {
                     const colors = glowColors('#fff', 'rgba(255,255,100,ALPHA)', 'rgba(255,220,0,ALPHA)', 'rgba(0,0,0,0)');
                     if (Math.random() > 0.6) {
                         spawnGlow(this, tx + rand(-28, 28) * fx, groundY + rand(-6, 6) * fx,
@@ -433,14 +447,28 @@ export class CrossgateOverlay {
             this.spawnGather(dt, casterX, chantY, lv, fx, effectId);
         }
 
-        if (this.isMagic(effectId) && t < CG_MAGIC_CHARGE) {
+        if (this.isMagic(effectId) && t < CG_MAGIC_CHARGE && !state?.suppressChant) {
             const el = effectId === 'ml_v2_magic_fire' ? 'fire'
                 : effectId === 'ml_v2_magic_water' ? 'water' : null;
             this.spawnChant(dt, casterX, chantY, lv, el, fx, !!state.battleDriven);
         }
 
-        if (this.isMagic(effectId) && t >= CG_MAGIC_CHARGE) {
-            this.updateMagic(effectId, t, dt, targetX, groundY, groundY, lv, fx);
+        if (this.isMagic(effectId) && t >= CG_MAGIC_CHARGE && !state.chantOnly) {
+            const impactOnly = !!state.impactOnly || !!state.suppressChant;
+            const splashTargets = state.splashImpactTargets;
+            if (Array.isArray(splashTargets) && splashTargets.length > 0) {
+                for (const tgt of splashTargets) {
+                    this.updateMagic(effectId, t, dt, tgt.targetX, tgt.groundY, tgt.groundY, lv, fx, {
+                        impactOnly,
+                        impactIndex: tgt.impactIndex ?? 0,
+                    });
+                }
+            } else {
+                this.updateMagic(effectId, t, dt, targetX, groundY, groundY, lv, fx, {
+                    impactOnly,
+                    impactIndex: 0,
+                });
+            }
         }
 
         this.prisms.forEach(p => p.update());
@@ -533,7 +561,7 @@ export class CrossgateOverlay {
             if (this.isTechnique(effectId) && t < CG_TECH_CHARGE) {
                 this.drawGatherCore(ctx, casterX, chantY, lv, true, fx);
             }
-            if (this.isMagic(effectId) && t < CG_MAGIC_CHARGE) {
+            if (this.isMagic(effectId) && t < CG_MAGIC_CHARGE && !state.suppressChant) {
                 this.drawChantMatrix(ctx, casterX, chantY, lv, t, true, fx, !!state.battleDriven);
             }
             if (effectId === 'ml_v2_magic_water' && t >= CG_MAGIC_CHARGE && t < CG_MAGIC_CHARGE + 0.55) {

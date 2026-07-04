@@ -62,10 +62,32 @@ let detailHoverBtn = null;
 let toastMsg = '';
 let toastTimer = 0;
 let particles = [];
+let wellShopInited = false;
 
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
+function shopTx(text) {
+    if (!text || typeof text !== 'string') return text;
+    if (typeof window.PIKA_translateLine === 'function') {
+        const out = window.PIKA_translateLine(text);
+        if (out !== text) return out;
+    }
+    if (typeof window.tx === 'function') return window.tx(text);
+    return text;
+}
+
+function getCharId() {
+    if (player.char_id) return player.char_id;
+    try {
+        const data = JSON.parse(localStorage.getItem('game_user_data') || '{}');
+        return data.char_id || data.id || null;
+    } catch {
+        return null;
+    }
+}
+
 function getUsername() {
+    if (player.username) return player.username;
     try {
         const data = JSON.parse(localStorage.getItem('game_user_data') || '{}');
         return data.username || null;
@@ -109,7 +131,7 @@ function playDeclineSound() {
 }
 
 function showToast(msg) {
-    toastMsg = msg;
+    toastMsg = shopTx(msg);
     toastTimer = 90;
 }
 
@@ -452,7 +474,7 @@ function renderFrame() {
 }
 
 async function loadShopGold() {
-    const charId = player.char_id;
+    const charId = getCharId();
     username = getUsername();
     if (!charId) return;
     try {
@@ -500,7 +522,7 @@ async function executeBuy() {
         showToast(`❌ 金幣不足 ${total}G`);
         return;
     }
-    const charId = player.char_id;
+    const charId = getCharId();
     if (!username) username = getUsername();
     if (!charId || !username) {
         showToast('❌ 未登入角色');
@@ -646,8 +668,10 @@ function hideOverlay() {
 }
 
 export function initWellShop() {
+    if (wellShopInited) return;
     canvas = document.getElementById('wellShopCanvas');
     if (!canvas) return;
+    wellShopInited = true;
     ctx = canvas.getContext('2d');
     canvas.addEventListener('pointerdown', (e) => {
         e.preventDefault();

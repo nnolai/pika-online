@@ -381,13 +381,14 @@ async function initGame() {
         const userData = JSON.parse(localStorage.getItem('game_user_data')) || {};
         initPlayer(userData.skin_id ?? 0, userData.char_name || "Hero"); window.player = player;
         if (userData.username) player.username = userData.username;
-        if (userData.char_id) player.char_id = userData.char_id;
-        if (userData.char_id) {
+        const bootCharId = userData.char_id || userData.id;
+        if (bootCharId) player.char_id = bootCharId;
+        if (bootCharId) {
             try {
                 const [abilityData, petsData, skillsData] = await Promise.all([
-                    fetch(`https://molai.mycloudnas.com:3001/get-ability/${userData.char_id}`).then(res => res.json()),
-                    fetch(`https://molai.mycloudnas.com:3001/get-pets/${userData.char_id}`).then(res => res.json()),
-                    fetch(`https://molai.mycloudnas.com:3001/get-skills/${userData.char_id}`).then(res => res.json()).catch(() => ({ success: false })),
+                    fetch(`https://molai.mycloudnas.com:3001/get-ability/${bootCharId}`).then(res => res.json()),
+                    fetch(`https://molai.mycloudnas.com:3001/get-pets/${bootCharId}`).then(res => res.json()),
+                    fetch(`https://molai.mycloudnas.com:3001/get-skills/${bootCharId}`).then(res => res.json()).catch(() => ({ success: false })),
                 ]);
                 if (abilityData.success) {
                     const a = abilityData.ability;
@@ -408,7 +409,7 @@ async function initGame() {
                             player.active_pet = { ...activePet };
                         } else {
                             player.active_pet = null;
-                            const cid = userData.char_id;
+                            const cid = bootCharId;
                             fetch(`https://molai.mycloudnas.com:3001/update-pet-status`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },

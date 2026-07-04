@@ -20,7 +20,7 @@
             const m = sk.description.match(/反擊率 \+(\d+)%.*反擊威力 (\d+)%.*持續 (\d+) 回合/);
             if (m) {
                 sk.description = 'Melee skill. Counter stance: +' + m[1] + '% counter (+5%/Lv), '
-                    + m[2] + '% power (+5%/Lv), lasts ' + m[3] + ' turns. MP 10 fixed. +10 skill EXP per use.';
+                    + m[2] + '% power (+5%/Lv), lasts ' + m[3] + ' turns. MP 5 base (+5/Lv). +10 skill EXP per use.';
             }
         }
 

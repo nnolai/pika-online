@@ -780,6 +780,39 @@ function initBookSystem() {
             };
         },
 
+        calcPetAbsoluteBP: function(pet) {
+            const totalBP = 40 + ((pet.level || 1) - 1) * 5;
+            const growth = pet.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };
+            const sum = Object.values(growth).reduce((a, b) => a + b, 0) || 1;
+            const abs = {};
+            for (const k in growth) abs[k] = (totalBP * growth[k]) / sum;
+            return abs;
+        },
+
+        calculatePetCombatStats: function(pet) {
+            const bp = this.calcPetAbsoluteBP(pet);
+            const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
+            const f = Math.floor;
+            const atk = f(20 + v + s * 3 + t * 0.5 + a * 0.5 + m * 1.5);
+            const def = f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75);
+            const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75);
+            const minDmg = Math.max(1, f(atk * 0.1));
+            const refAgi = 40;
+            const hitVsRef = Math.min(95, this.calcPhysicalHitRate(agi, refAgi));
+            const beHitVsRef = Math.max(5, Math.min(95, this.calcPhysicalHitRate(refAgi, agi)));
+            return {
+                maxHp: f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m),
+                maxMp: f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20),
+                atk,
+                def,
+                agi,
+                minDmg,
+                hitVsRef,
+                beHitVsRef,
+                dodgeVsRef: 100 - beHitVsRef,
+            };
+        },
+
         computeBookCritRate: function(unitLike) {
             const base = 5;
             const bonus = Number(unitLike && (unitLike.critBonus ?? unitLike.crit_bonus ?? unitLike.crit ?? 0)) || 0;
@@ -838,14 +871,23 @@ function initBookSystem() {
                     ml_v2_magic_fire: '火焰魔法',
                     ml_v2_magic_water: '水螺旋魔法',
                     ml_v2_magic_wind: '閃電魔法',
+                    ml_v2_group_magic_earth: '三連落石魔法',
+                    ml_v2_group_magic_fire: '三連火焰魔法',
+                    ml_v2_group_magic_water: '三連水螺旋魔法',
+                    ml_v2_group_magic_wind: '三連閃電魔法',
+                    ml_v2_group_heal: '三連治療',
                 };
                 const dbName = window.SKILL_DATABASE?.[skillKey]?.name || fallbackNames[skillKey];
                 const label = dbName ? `${dbName} Lv${lv}` : `${skillKey} Lv${lv}`;
-                const isMagic = skillKey.startsWith('ml_v2_magic_');
+                const isMagic = skillKey.startsWith('ml_v2_magic_') || skillKey.startsWith('ml_v2_group_magic_');
+                const isTechnique = skillKey === 'ml_v2_combo' || skillKey === 'ml_v2_power_slash'
+                    || skillKey === 'ml_combo' || skillKey === 'ml_power_slash';
+                const skillLv = Math.max(1, parseInt(lv, 10) || 1);
+                const mpSub = isTechnique ? ` · MP ${skillLv * 5}` : '';
                 return {
                     cls: isMagic ? 'magic' : 'tech',
                     name: label,
-                    sub: isMagic ? '魔法指令' : '鬥技指令',
+                    sub: (isMagic ? '魔法指令' : '鬥技指令') + mpSub,
                     type: isMagic ? 'standby' : 'atk',
                     forced: false,
                 };
@@ -2339,23 +2381,24 @@ function initBookSystem() {
              const petDataString = JSON.stringify(pet).replace(/"/g, '&quot;');
              const originalName = (window.MonsterDB && window.MonsterDB[pet.monster_id]) ? window.MonsterDB[pet.monster_id].name : pet.pet_name;
 
-             const totalBP = 40 + (pet.level - 1) * 5;
-             const growthRates = pet.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };
+             const absoluteBP = this.calcPetAbsoluteBP(pet);
              const currentBP = {
-                 vit: Math.floor(totalBP * ((growthRates.vit || 0) / 100)),
-                 str: Math.floor(totalBP * ((growthRates.str || 0) / 100)),
-                 tgh: Math.floor(totalBP * ((growthRates.tgh || 0) / 100)),
-                 agi: Math.floor(totalBP * ((growthRates.agi || 0) / 100)),
-                 mag: Math.floor(totalBP * ((growthRates.mag || 0) / 100))
+                 vit: Math.floor(absoluteBP.vit || 0),
+                 str: Math.floor(absoluteBP.str || 0),
+                 tgh: Math.floor(absoluteBP.tgh || 0),
+                 agi: Math.floor(absoluteBP.agi || 0),
+                 mag: Math.floor(absoluteBP.mag || 0)
              };
              const petEleHTML = this.buildElementGridHTML(this.getPetElementAttributes(pet));
 
-             const combat = this.calculateCombatStats(currentBP);
+             const combat = this.calculatePetCombatStats(pet);
              const critRate = this.computeBookCritRate(pet);
              const counterRate = this.computeBookCounterRate(pet);
 
-             const hpPer = Math.min(100, (pet.hp / combat.maxHp) * 100);
-             const mpPer = Math.min(100, (pet.mp / combat.maxMp) * 100);
+             const displayHp = Math.min(Number(pet.hp) || 0, combat.maxHp);
+             const displayMp = Math.min(Number(pet.mp) || 0, combat.maxMp);
+             const hpPer = Math.min(100, (displayHp / combat.maxHp) * 100);
+             const mpPer = Math.min(100, (displayMp / combat.maxMp) * 100);
              const expProg = this.calcExpProgress(pet.level, pet.exp, true);
              const expPer = expProg.percent;
 
@@ -2410,11 +2453,11 @@ function initBookSystem() {
                     <div class="info-box">
                         <div style="font-size:13px; font-weight:bold; color:#2b1a0a;">${pet.pet_name} <span style="color:#d35400; font-size:10px; font-weight:bold;">Lv.${pet.level}</span></div>
                         <div class="bar-container">
-                            <div class="bar-text">${pet.hp} / ${combat.maxHp}</div>
+                            <div class="bar-text">${displayHp} / ${combat.maxHp}</div>
                             <div class="bar-fill hp-bg" style="width:${hpPer}%"></div>
                         </div>
                         <div class="bar-container">
-                            <div class="bar-text">${pet.mp} / ${combat.maxMp}</div>
+                            <div class="bar-text">${displayMp} / ${combat.maxMp}</div>
                             <div class="bar-fill mp-bg" style="width:${mpPer}%"></div>
                         </div>
                     </div>
@@ -2485,20 +2528,13 @@ function initBookSystem() {
             if (!pet) return this.renderPetPage();
             this.petAnimationManager.stop();
             const menu = document.getElementById('parchment-menu');
-            const totalBP = 40 + (pet.level - 1) * 5;
-            const growthRates = pet.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };
-            const currentBP = {
-                vit: Math.floor(totalBP * ((growthRates.vit || 0) / 100)),
-                str: Math.floor(totalBP * ((growthRates.str || 0) / 100)),
-                tgh: Math.floor(totalBP * ((growthRates.tgh || 0) / 100)),
-                agi: Math.floor(totalBP * ((growthRates.agi || 0) / 100)),
-                mag: Math.floor(totalBP * ((growthRates.mag || 0) / 100))
-            };
-            const combat = this.calculateCombatStats(currentBP);
+            const combat = this.calculatePetCombatStats(pet);
             const critRate = this.computeBookCritRate(pet);
             const counterRate = this.computeBookCounterRate(pet);
-            const hpPer = Math.min(100, (pet.hp / combat.maxHp) * 100);
-            const mpPer = Math.min(100, (pet.mp / combat.maxMp) * 100);
+            const displayHp = Math.min(Number(pet.hp) || 0, combat.maxHp);
+            const displayMp = Math.min(Number(pet.mp) || 0, combat.maxMp);
+            const hpPer = Math.min(100, (displayHp / combat.maxHp) * 100);
+            const mpPer = Math.min(100, (displayMp / combat.maxMp) * 100);
             const expProg = this.calcExpProgress(pet.level, pet.exp, true);
             const expPer = expProg.percent;
             const petDataString = JSON.stringify(pet).replace(/"/g, '&quot;');
@@ -2511,8 +2547,8 @@ function initBookSystem() {
                     </div>
                     <div class="info-box">
                         <div style="font-size:13px; font-weight:bold; color:#2b1a0a;">${pet.pet_name} <span style="color:#d35400; font-size:10px;">Lv.${pet.level}</span></div>
-                        <div class="bar-container"><div class="bar-text">${pet.hp} / ${combat.maxHp}</div><div class="bar-fill hp-bg" style="width:${hpPer}%"></div></div>
-                        <div class="bar-container"><div class="bar-text">${pet.mp} / ${combat.maxMp}</div><div class="bar-fill mp-bg" style="width:${mpPer}%"></div></div>
+                        <div class="bar-container"><div class="bar-text">${displayHp} / ${combat.maxHp}</div><div class="bar-fill hp-bg" style="width:${hpPer}%"></div></div>
+                        <div class="bar-container"><div class="bar-text">${displayMp} / ${combat.maxMp}</div><div class="bar-fill mp-bg" style="width:${mpPer}%"></div></div>
                     </div>
                 </div>
                 <div style="font-size:10px; font-weight:bold; display:flex; justify-content:space-between; color:#5c4731;"><span>EXP</span><span>${expProg.current} / ${expProg.span}</span></div>

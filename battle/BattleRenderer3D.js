@@ -10,6 +10,14 @@ import { SpeechBubbleFX } from './speech_bubble.js';
 import { SkillParticleEngine } from './skill_particle_effects.js';
 import { V2SkillParticleEngine } from './skill_v2_effects.js';
 import { HERO_SCALE } from '../modules/config.js';
+import {
+    countGroupMagicHits,
+    countGroupHealHits,
+    getGroupMagicSplashSlots,
+    resolveGroupMagicAxis,
+    resolveGroupMagicTargetAnchor,
+    resolveGroupHealTargetAnchor,
+} from './BattleEngine.js';
 
 const COUNTER_STRIKE_TAU = Math.PI * 2;
 
@@ -667,6 +675,14 @@ export class BattleRenderer3D {
         this.cameraTimeline = { isPlaying: false, shots: [], currentSegment: 0, progress: 0, onComplete: null };
         this.hoveredUnitId = null;
         this.hoveredSlotKey = null;
+        this.groupMagicPreviewSlots = new Set();
+        this.groupMagicPreviewAnchor = null;
+        this.groupMagicPreviewHitCount = 0;
+        this.groupMagicPreviewSnapped = false;
+        this.groupSlotPreviewMode = 'enemy';
+        this._touchAimingGroupMagic = false;
+        this._battleGroundPlane = null;
+        this._groundHitTarget = new THREE.Vector3();
 
         this.entranceInitializedTime = Date.now();
         this.internalClock = new THREE.Clock();
@@ -1174,6 +1190,9 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
                 skipTechCharge: !!fxOpts.skipTechCharge,
                 strikeOnly: !!fxOpts.strikeOnly,
                 gatherOnly: !!fxOpts.gatherOnly,
+                magicChantOnly: !!fxOpts.magicChantOnly,
+                magicImpactOnly: !!fxOpts.magicImpactOnly,
+                multiImpactAnchors: fxOpts.multiImpactAnchors,
                 fxScale,
                 level: fxOpts.level ?? 1,
                 hitCount: fxOpts.hitCount,
@@ -1461,6 +1480,162 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         return null;
     }
 
+    /** 射線與戰場地面 (y=0) 交點，供群體魔法智能選位 */
+    raycastBattleGround(mousePos) {
+        this._setMouseNDC(mousePos);
+        if (!this._battleGroundPlane) {
+            this._battleGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        }
+        const hit = this.raycaster.ray.intersectPlane(this._battleGroundPlane, this._groundHitTarget);
+        if (!hit) return null;
+        return { x: hit.x, y: hit.y, z: hit.z };
+    }
+
+    _resolveGroupMagicHoverAnchor(mousePos, units) {
+        const isGroupHeal = this.groupSlotPreviewMode === 'ally';
+        let explicitSlot = null;
+        const slot = this.get3DIntersectedSlot(mousePos);
+        if (isGroupHeal) {
+            if (slot?.side === 'blue') {
+                explicitSlot = slot.slotNumber;
+            } else {
+                const unit = this.get3DIntersectedUnit(mousePos, units, 'blue');
+                if (unit?.alive && unit.slotNumber <= this.BATTLE_LAYOUT.blueSlots) {
+                    explicitSlot = unit.slotNumber;
+                }
+            }
+        } else if (slot?.side === 'red') {
+            explicitSlot = slot.slotNumber;
+        } else {
+            const unit = this.get3DIntersectedUnit(mousePos, units, 'red');
+            if (unit?.alive && unit.slotNumber >= this.BATTLE_LAYOUT.redSlotsStart) {
+                explicitSlot = unit.slotNumber;
+            }
+        }
+
+        const ground = this.raycastBattleGround(mousePos);
+        const axis = resolveGroupMagicAxis(this.camera.position, this.controls.target);
+        const resolveOpts = {
+            explicitSlot,
+            point3D: ground,
+            axis,
+            units,
+            slotToPos3D: (s) => this.getSlot3D(s),
+        };
+        if (isGroupHeal) {
+            const { anchorSlot, snappedToAlly } = resolveGroupHealTargetAnchor(resolveOpts);
+            this.groupMagicPreviewSnapped = snappedToAlly;
+            return anchorSlot;
+        }
+        const { anchorSlot, snappedToEnemy } = resolveGroupMagicTargetAnchor(resolveOpts);
+        this.groupMagicPreviewSnapped = snappedToEnemy;
+        return anchorSlot;
+    }
+
+    _drawGroupMagicPreview2D(mousePos) {
+        if (!this.groupMagicPreviewAnchor || !this.effectCtx) return;
+
+        const ctx = this.effectCtx;
+        const pulse = 0.75 + Math.sin(Date.now() / 100) * 0.25;
+        const slots = [...this.groupMagicPreviewSlots];
+        const isGroupHeal = this.groupSlotPreviewMode === 'ally';
+
+        for (const slotNum of slots) {
+            const pos3D = this.getSlot3D(slotNum);
+            const screen = this.project3DGroundToScreen(pos3D);
+            const isAnchor = slotNum === this.groupMagicPreviewAnchor;
+            const r = isAnchor ? 48 : 38;
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            if (isGroupHeal) {
+                ctx.fillStyle = isAnchor
+                    ? `rgba(120, 255, 140, ${pulse * 0.35})`
+                    : `rgba(80, 220, 120, ${pulse * 0.28})`;
+            } else {
+                ctx.fillStyle = isAnchor
+                    ? `rgba(255, 220, 60, ${pulse * 0.35})`
+                    : `rgba(255, 90, 40, ${pulse * 0.28})`;
+            }
+            ctx.beginPath();
+            ctx.arc(screen.x, screen.y, r, 0, Math.PI * 2);
+            ctx.fill();
+            if (isGroupHeal) {
+                ctx.strokeStyle = isAnchor
+                    ? `rgba(180, 255, 200, ${Math.min(1, pulse + 0.15)})`
+                    : `rgba(100, 240, 150, ${pulse})`;
+            } else {
+                ctx.strokeStyle = isAnchor
+                    ? `rgba(255, 245, 120, ${Math.min(1, pulse + 0.15)})`
+                    : `rgba(255, 120, 50, ${pulse})`;
+            }
+            ctx.lineWidth = isAnchor ? 6 : 4;
+            ctx.stroke();
+            if (isAnchor) {
+                ctx.strokeStyle = `rgba(255, 255, 255, ${pulse * 0.85})`;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        const anchorScreen = this.project3DGroundToScreen(this.getSlot3D(this.groupMagicPreviewAnchor));
+        const hits = this.groupMagicPreviewHitCount;
+        const label = hits > 0
+            ? `×${hits}`
+            : (this.groupMagicPreviewSnapped ? (isGroupHeal ? '最近友' : '最近敵') : '×0');
+        ctx.save();
+        ctx.font = 'bold 24px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(label).width + 20;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(anchorScreen.x - tw / 2, anchorScreen.y - 58, tw, 30);
+        ctx.fillStyle = hits > 0 ? (isGroupHeal ? '#a5f5a5' : '#ffeb3b') : (isGroupHeal ? '#81c784' : '#ffb74d');
+        ctx.fillText(label, anchorScreen.x, anchorScreen.y - 43);
+        ctx.restore();
+
+        if (this._touchAimingGroupMagic && mousePos?.x != null) {
+            const tx = mousePos.x;
+            const ty = mousePos.y;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(tx, ty, 22, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(tx - 28, ty);
+            ctx.lineTo(tx + 28, ty);
+            ctx.moveTo(tx, ty - 28);
+            ctx.lineTo(tx, ty + 28);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,0.15)';
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    _updateGroupMagicPreview(phase, mousePos, units) {
+        this.groupMagicPreviewSlots = new Set();
+        this.groupMagicPreviewAnchor = null;
+        this.groupMagicPreviewHitCount = 0;
+
+        if (phase !== 'select_skill_slot') return;
+
+        const anchorSlot = this._resolveGroupMagicHoverAnchor(mousePos, units);
+        if (!anchorSlot) return;
+
+        const axis = resolveGroupMagicAxis(this.camera.position, this.controls.target);
+        const splash = getGroupMagicSplashSlots(anchorSlot, axis);
+        this.groupMagicPreviewSlots = new Set(splash);
+        this.groupMagicPreviewAnchor = anchorSlot;
+        this.groupMagicPreviewHitCount = this.groupSlotPreviewMode === 'ally'
+            ? countGroupHealHits(anchorSlot, axis, units)
+            : countGroupMagicHits(anchorSlot, axis, units);
+        this.hoveredSlotKey = `${this.groupSlotPreviewMode === 'ally' ? 'blue' : 'red'}-${anchorSlot}`;
+    }
+
     updateHoverFeedback(phase, mousePos, units, skillTargetSide = null, attackTargetSide = null) {
         this.hoveredUnitId = null;
         this.hoveredSlotKey = null;
@@ -1471,6 +1646,8 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         } else if (phase === 'select_skill_target') {
             const unit = this.get3DIntersectedUnit(mousePos, units, skillTargetSide);
             if (unit) this.hoveredUnitId = unit.id;
+        } else if (phase === 'select_skill_slot') {
+            this._updateGroupMagicPreview(phase, mousePos, units);
         } else if (phase === 'select_position') {
             const slot = this.get3DIntersectedSlot(mousePos);
             if (slot) this.hoveredSlotKey = `${slot.side}-${slot.slotNumber}`;
@@ -1616,8 +1793,10 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         const isEntrancePlaying = this.cameraTimeline.isPlaying;
         const isSelectBlue = phase === 'select_position';
         const isSelectRed = phase === 'select_red_position';
+        const isSelectGroupSlot = phase === 'select_skill_slot';
+        const isGroupHealAim = isSelectGroupSlot && this.groupSlotPreviewMode === 'ally';
 
-        if (!isSelectBlue && !isSelectRed && !isEntrancePlaying) {
+        if (!isSelectBlue && !isSelectRed && !isSelectGroupSlot && !isEntrancePlaying) {
             this.gridGroup.children.forEach(mesh => { mesh.visible = false; });
             return;
         }
@@ -1648,6 +1827,11 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
                 shouldShow = allowedBlue.includes(slotNumber);
             } else if (isSelectRed && side === 'red' && slotNumber >= this.BATTLE_LAYOUT.redSlotsStart) {
                 shouldShow = !occupied.includes(slotNumber);
+            } else if (isSelectGroupSlot && side === 'red' && slotNumber >= this.BATTLE_LAYOUT.redSlotsStart
+                && this.groupSlotPreviewMode === 'enemy') {
+                shouldShow = true;
+            } else if (isGroupHealAim && side === 'blue' && slotNumber <= this.BATTLE_LAYOUT.blueSlots) {
+                shouldShow = true;
             }
 
             if (shouldShow) {
@@ -1659,11 +1843,31 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
 
                 const slotKey = `${side}-${slotNumber}`;
                 const hovered = this.hoveredSlotKey === slotKey;
-                
+                const inSplash = isSelectGroupSlot && this.groupMagicPreviewSlots?.has(slotNumber);
+                const isAnchor = isSelectGroupSlot && slotNumber === this.groupMagicPreviewAnchor;
+
                 ring.visible = true;
-                hitbox.visible = !isEntrancePlaying; 
-                
-                ring.material.opacity = hovered ? Math.min(1, pulseOpacity + 0.3) : pulseOpacity;
+                const slotSelectHitbox = isSelectGroupSlot && shouldShow;
+                hitbox.visible = shouldShow && (!isEntrancePlaying || slotSelectHitbox);
+                if (slotSelectHitbox) {
+                    hitbox.scale.set(2.4, 1, 2.4);
+                } else {
+                    hitbox.scale.set(1, 1, 1);
+                }
+
+                if (inSplash) {
+                    const splashScale = isAnchor ? 1.58 : 1.42;
+                    ring.scale.set(splashScale, splashScale, 1);
+                    ring.material.opacity = isAnchor
+                        ? Math.min(1, 0.88 + pulseOpacity * 0.12)
+                        : Math.min(1, 0.72 + pulseOpacity * 0.2);
+                } else if (isSelectGroupSlot) {
+                    ring.scale.set(1, 1, 1);
+                    ring.material.opacity = 0.22;
+                } else {
+                    ring.scale.set(1, 1, 1);
+                    ring.material.opacity = hovered ? Math.min(1, pulseOpacity + 0.3) : pulseOpacity;
+                }
                 ring.rotation.z = rotationAngle;
             } else {
                 ring.visible = false;
@@ -1911,7 +2115,6 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
     render(units, gameState, delta) {
         this.gamePhase = gameState.phase;
         this.updateCamera(delta);
-        this.updatePositionGridVisibility(gameState.phase, units, gameState.availableSlots);
         this.updateHoverFeedback(
             gameState.phase,
             gameState.mousePos,
@@ -1919,6 +2122,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             gameState.skillTargetSide,
             gameState.attackTargetSide,
         );
+        this.updatePositionGridVisibility(gameState.phase, units, gameState.availableSlots);
 
         // 🌟 萬能強大連動：當發生擊中震撼時，帶動 Three.js 原生 3D 相機位置隨機抖動
         if (this.attackEffects && this.attackEffects.screenShake > 0) {
@@ -2019,6 +2223,9 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
                 this.effectCtx.fillRect(0, 0, this.effectCanvas.width, this.effectCanvas.height);
                 this.effectCtx.restore();
                 this._counterTintAlpha *= 0.82;
+            }
+            if (gameState.phase === 'select_skill_slot') {
+                this._drawGroupMagicPreview2D(gameState.mousePos);
             }
             this.overlayCtx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
             this.overlayCtx.drawImage(this.effectCanvas, 0, 0);

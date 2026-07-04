@@ -144,6 +144,15 @@
         m = text.match(/^反擊率 \+(\d+)% · 反擊威力 (\d+)% · 持續 (\d+) 回合$/);
         if (m) return 'Counter +' + m[1] + '% · Counter power ' + m[2] + '% · ' + m[3] + ' turns';
 
+        m = text.match(/^送水任務完成！獲得 (\d+)G（(.+)）$/);
+        if (m) return 'Water quest complete! +' + m[1] + 'G (' + m[2] + ')';
+
+        m = text.match(/^願意給 (.+) 一樽摩拉村井水嗎？\n（完成可獲 (\d+)G，每日一次）$/);
+        if (m) return 'Give ' + m[1] + ' one bottle of Molai well water?\n(Reward ' + m[2] + 'G, once per day)';
+
+        m = text.match(/^金幣不足，需要 (\d+)G$/);
+        if (m) return 'Not enough gold, need ' + m[1] + 'G';
+
         return text;
     }
 
