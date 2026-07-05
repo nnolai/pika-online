@@ -90,46 +90,24 @@ const VILLAGE_DIRS = [
 
 /** Pick a walkable village step toward target. */
 export function pickVillageStep(fromX, fromY, towardX, towardY) {
-  const map = getCollisionMap();
-  const maxY = map.length;
-  const maxX = map[0].length;
-
   const scored = VILLAGE_DIRS.map(([dx, dy]) => {
     const nx = fromX + dx;
     const ny = fromY + dy;
-    
-    // 檢查邊界與碰撞體
-    let walkable = false;
-    if (ny >= 0 && ny < maxY && nx >= 0 && nx < maxX) {
-      walkable = map[ny][nx] === 0;
-    }
-    
-    // 計算到目的地的曼哈頓距離
+    const walkable = canWalk(nx, ny);
     const dist = Math.abs(towardX - nx) + Math.abs(towardY - ny);
     return { dx, dy, walkable, dist };
   });
 
-  // 篩選出可行走的步伐
-  const walkableSteps = scored.filter((s) => s.walkable);
-  if (!walkableSteps.length) return { dx: 0, dy: 0 };
-
-  // 如果已經在目的地，不動
-  if (towardX === fromX && towardY === fromY) return { dx: 0, dy: 0 };
-
-  // 優先挑選能夠縮短距離的步伐
-  const toward = walkableSteps.filter((s) => s.dist < (Math.abs(towardX - fromX) + Math.abs(towardY - fromY)));
-  
-  if (toward.length) {
-    toward.sort((a, b) => a.dist - b.dist);
-    const bestDist = toward[0].dist;
-    const ties = toward.filter((s) => s.dist === bestDist);
+  const toward = scored.filter((s) => s.walkable).sort((a, b) => a.dist - b.dist);
+  if (toward.length && (towardX !== fromX || towardY !== fromY)) {
+    const best = toward[0].dist;
+    const ties = toward.filter((s) => s.dist === best);
     const pick = ties[Math.floor(Math.random() * ties.length)];
     return { dx: pick.dx, dy: pick.dy };
   }
 
-  // 💡 👑 萬能繞障優化：如果直線前進的路全被籬笆/牆壁擋住（toward 長度為 0）
-  // 尋路器會自動啟用「側向沿牆繞行」機制，挑選一個不增加距離但可行的步伐繞過籬笆，徹底消滅 (40, 25) 旅館大門卡死黑洞！
-  walkableSteps.sort((a, b) => a.dist - b.dist);
-  const bestAlternative = walkableSteps[0];
-  return { dx: bestAlternative.dx, dy: bestAlternative.dy };
+  const walkable = scored.filter((s) => s.walkable);
+  if (!walkable.length) return { dx: 0, dy: 0 };
+  const pick = walkable[Math.floor(Math.random() * walkable.length)];
+  return { dx: pick.dx, dy: pick.dy };
 }

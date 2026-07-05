@@ -33,11 +33,9 @@ function dwellMsForKind(bot, kind) {
 }
 
 export function initVillageState(bot) {
-  // 💡 拍檔萬能修復：如果原本已經有差事進度，回村補血時不要將其清空，保留進度
-  bot.errandIdx = bot.errandIdx ?? 0;
-  bot.errandsDone = bot.errandsDone ?? false;
-  
+  bot.errandIdx = 0;
   bot.dwellUntil = 0;
+  bot.errandsDone = false;
   bot.wanderIdx = 0;
   bot.questList = bot.questList || [];
   bot.activeQuest = bot.activeQuest || null;

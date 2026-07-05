@@ -938,24 +938,18 @@ function drawNpcEntity(targetCtx, npcData, dW, dH) {
 }
 
 export function renderLoop(timestamp, renderOptions = {}) {
-    // 💡 拍檔萬能修復：將地圖狀態更新移到最頂，確保不論哪張地圖，核心 HUD 與基礎計時器都不會斷流！
-    if (!renderOptions.targetCtx) updateLocationHud();
-    
-    // 保持粒子池在背景定時更新更新，消滅因地圖切換導致的時鐘中斷
-    tickGuideMovement(timestamp);
-    updateFountainParticles();
-    updatePortalParticles();
-
     const isMap004 = (window.currentMapConfig && window.currentMapConfig.mapId === 'map004');
     if (isMap004) {
-        // 💡 拍檔提示： map004 走 Three.js 3D 渲染，所以 2D Canvas 渲染部分安全跳過
-        // 但由於上面沒有直接 return，核心的軌跡追蹤和 HUD 現在會完美保持運作！
+        if (!renderOptions.targetCtx) updateLocationHud();
         return; 
     }
 
     const drawCtx = renderOptions.targetCtx || ctx;
     const skipUnits = !!renderOptions.skipPlayersAndPets;
     if (!drawCtx) return;
+
+    tickGuideMovement(timestamp);
+    if (!renderOptions.targetCtx) updateLocationHud();
 
     drawCtx.imageSmoothingEnabled = false;
     drawCtx.clearRect(0, 0, W, H);

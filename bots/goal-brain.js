@@ -36,26 +36,6 @@ export function getCurrentGoal(bot) {
   recomputeTargetFloor(bot);
   updateAmbition(bot);
 
-  // 💡 萬能優化：如果 Bot 目前在村莊模式，且處於狀態不健康或差事未完
-  // 強制鎖定目標為村莊補給，絕對不允許 agendaOverride（卡住換計劃）來打亂牠們的步伐！
-  if (bot.mode === 'village') {
-    if (needsEmergencyHeal(bot)) {
-      const g = { type: 'heal', label: '緊急補血' };
-      noteGoalProgress(bot, g.type);
-      return g;
-    }
-    if (!bot.errandsDone) {
-      return { type: 'errand', label: '村莊差事' };
-    }
-    if (needsHealBeforeDungeon(bot)) {
-      return { type: 'heal', label: '補血準備入迷宮' };
-    }
-    if (needsInnVisit(bot)) {
-      return { type: 'inn', label: '冒險者旅館' };
-    }
-  }
-
-  // 以下為原本的戰鬥、練級、與卡住換計劃的後備邏輯
   if (needsEmergencyHeal(bot)) {
     const g = { type: 'heal', label: '緊急補血' };
     noteGoalProgress(bot, g.type);
@@ -100,7 +80,6 @@ export function getCurrentGoal(bot) {
   }
 
   const ambition = bot.memory?.self?.ambition;
-  // 只有在非差事狀態下，才放行 agendaOverride
   const baseType = resolveAgendaOverride(bot, 'enter_dungeon');
   if (bot.isPartyLeader || !(typeof bot.inParty === 'function' && bot.inParty())) {
     const g = {
