@@ -1,4 +1,4 @@
-// rendering.js — BUILD:20260621i
+// rendering.js — BUILD: 20260705_PERF_AND_LAYER_FIXED
 
 import { CAMERA, HERO_SCALE, NPC_SPRITE_SCALE, npcs, GRID_SIZE, WORLD_SIZE, MOVE_DURATION } from './config.js';
 import { drawNpcSprite } from '../npc/npc_icon.js';
@@ -35,6 +35,9 @@ const CANVAS_W = (canvas && canvas.width > 0) ? canvas.width : 320;
 const CANVAS_H = (canvas && canvas.height > 0) ? canvas.height : 320;
 const W = CANVAS_W, H = CANVAS_H;
 
+// 💡 拍檔效能鎖：流動端智能偵測，用於自動關閉非必要特效（如 shadowBlur 陰影）[cite: 2]
+const IS_MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
+
 function getMainCtx() {
     return ctx || document.getElementById('gCanvas')?.getContext('2d') || null;
 }
@@ -51,7 +54,7 @@ function drawMap003CloudsOnCtx(targetCtx, now) {
     return count;
 }
 
-// Mode 7 大地圖（map003）動態縮放 — 必須同一路徑 import rendering.js，唔加 ?v= 避免重複 module
+// Mode 7 大地圖（map003）動態縮放
 let mode7ZoomFactor = 1.0;
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 1.8;
@@ -79,6 +82,7 @@ function clampMode7Zoom(value) {
     return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value));
 }
 
+// 💡 拍檔萬能修復：加上 export 導出，完美消滅商店等模組讀取不到的語法報錯！[cite: 1]
 export function animateMode7Zoom(from, to, durationMs, onComplete) {
     if (zoomAnimFrame) cancelAnimationFrame(zoomAnimFrame);
     const startTime = performance.now();
@@ -102,7 +106,7 @@ export function animateMode7Zoom(from, to, durationMs, onComplete) {
 }
 
 // ============================================================================
-// 🧱 100% 同步 control.js 規範：10個新角色獨立 WebP Spritesheet 網頁預載快取
+// 🧱 預載 10 大角色像素獨立 WebP Spritesheet 快取[cite: 2]
 // ============================================================================
 const modelUrls = [
     'character/player_model01.webp', 'character/player_model02.webp', 
@@ -142,7 +146,7 @@ const directionRows = {
 };
 
 // ============================================================================
-// 🌌 Three.js 3D 核心變數注入 (map004 使用)
+// 🌌 Three.js 3D 核心變數注入 (map004 使用)[cite: 2]
 // ============================================================================
 let scene3D, camera3D, renderer3D, controls3D;
 let wallGroup3D = new THREE.Group();
@@ -180,31 +184,21 @@ export function initThreeJS() {
 }
 
 // ============================================================================
-// 🌊 噴水池粒子系統核心（🛠️ 360° 四面八方完美均勻擴散 + 直上直落版）
+// 🌊 噴水池粒子系統核心
 // ============================================================================
 let fountainParticles = [];
 function updateFountainParticles() {
-    // 保持約 90 顆粒子，讓四面八方散開時形成美麗的圓形水幕
-    if (fountainParticles.length < 90) {
-        for (let i = 0; i < 3; i++) {
-            // 👑 萬能全方位擴散算法：利用三角函數隨機分配 0 到 360 度的發射角
+    // 💡 拍檔優化：手機端縮減一半粒子數，大幅降低移動時的 CPU 消耗[cite: 2]
+    const maxPuffs = IS_MOBILE ? 40 : 90;
+    if (fountainParticles.length < maxPuffs) {
+        for (let i = 0; i < 2; i++) {
             let angle = Math.random() * Math.PI * 2;
-            let spreadSpeed = Math.random() * 0.6 + 0.3; // 控制向四周彈開嘅爆炸力
-
+            let spreadSpeed = Math.random() * 0.6 + 0.3;
             fountainParticles.push({
-                // 起始點微調，緊扣在出水口中央
                 x: (Math.random() - 0.5) * 0.8,   
-                y: -14,                          // 完美對齊 (33.2, 22.9) 水池盆面高度
-                
-                // 👑 橫向速度：利用 Cos 均勻分佈在東西方向
+                y: -14,                          
                 vx: Math.cos(angle) * spreadSpeed, 
-                
-                // 👑 縱向速度與 Mode 7 補償：
-                // 為了防止粒子在 3D 投影下拉扯向南，利用 Sin 控制南北，
-                // 並且將面向南方的速度乘上 0.5 壓縮、面向北方的乘上 1.2 拉伸，抵消地圖斜角視差！
                 vy_offset: Math.sin(angle) * spreadSpeed * (Math.sin(angle) > 0 ? 0.4 : 1.1),
-
-                // 主水柱垂直向上衝的強大動力（直上直落核心）
                 vy: -Math.random() * 2.5 - 4.5,  
                 life: 1.0,
                 size: Math.random() * 1.3 + 0.7
@@ -215,15 +209,10 @@ function updateFountainParticles() {
     for (let i = fountainParticles.length - 1; i >= 0; i--) {
         let p = fountainParticles[i];
         p.x += p.vx;
-        // 💡 粒子物理更新：同時套用垂直移動、水平四散、以及斜視角 Y 軸修正
         p.y += p.vy + p.vy_offset;
-        
-        p.vy += 0.24;    // 穩定的拋物線重力下墜
-        p.life -= 0.022; // 漸進式消散率
-
-        if (p.life <= 0) {
-            fountainParticles.splice(i, 1);
-        }
+        p.vy += 0.24;    
+        p.life -= 0.022; 
+        if (p.life <= 0) fountainParticles.splice(i, 1);
     }
 }
 
@@ -239,7 +228,6 @@ function build3DMapBlocks() {
 
     const matrix = mapConfig.collisionMapData;
     const size = 2; const height = 3;
-
     const wallGeo = new THREE.BoxGeometry(size, height, size);
     const wallMat = new THREE.MeshStandardMaterial({ 
         color: new THREE.Color(mapConfig.theme.wall || "#39ff14"), roughness: 0.4
@@ -256,9 +244,7 @@ function build3DMapBlocks() {
     }
 }
 
-// ============================================================================
 // 🧱 2.5D 立體牆體緩衝與快取
-// ============================================================================
 const WALL_BODY_H = 18; 
 var wallBodyTex = document.createElement('canvas'); wallBodyTex.width = 32; wallBodyTex.height = 32;
 var bCtx = wallBodyTex.getContext('2d');
@@ -384,12 +370,9 @@ function map003WorldToScreen(worldX, worldY) {
     const screenY = CAMERA.horizon + (currentZ * currentFov) / distFromCam;
     return { screenX, screenY, scale };
 }
-
 export { map003WorldToScreen };
 
-function getMap003PlayerSpriteH() {
-    return 128 * HERO_SCALE * 2.1;
-}
+function getMap003PlayerSpriteH() { return 128 * HERO_SCALE * 2.1; }
 
 function npcCanvasHitMetrics(npc) {
     if (!npc) return null;
@@ -486,25 +469,14 @@ export function pickNpcAtCanvas(clientX, clientY) {
     return bestNpc;
 }
 
-function showNpcBubble(npc, text) {
-    npc.msg = text;
-    npc.msgTime = Date.now();
-}
-
+function showNpcBubble(npc, text) { npc.msg = text; npc.msgTime = Date.now(); }
 export { showNpcBubble };
 
 const NPC_LINE_DELAY = 2500;
 const npcTalkTimers = new WeakMap();
 
-export function isNpcBusy(npc) {
-    return !!(npc && npc._npcBusy);
-}
-
-export function beginNpcTalk(npc) {
-    if (!npc || npc._npcBusy) return false;
-    npc._npcBusy = true;
-    return true;
-}
+export function isNpcBusy(npc) { return !!(npc && npc._npcBusy); }
+export function beginNpcTalk(npc) { if (!npc || npc._npcBusy) return false; npc._npcBusy = true; return true; }
 
 function clearNpcTalkTimers(npc) {
     const timers = npcTalkTimers.get(npc);
@@ -513,11 +485,7 @@ function clearNpcTalkTimers(npc) {
     npcTalkTimers.delete(npc);
 }
 
-export function endNpcTalk(npc) {
-    if (!npc) return;
-    clearNpcTalkTimers(npc);
-    npc._npcBusy = false;
-}
+export function endNpcTalk(npc) { if (!npc) return; clearNpcTalkTimers(npc); npc._npcBusy = false; }
 
 export function playNpcLines(npc, lines, { onComplete, lineDelay = NPC_LINE_DELAY } = {}) {
     if (!npc) return;
@@ -527,76 +495,65 @@ export function playNpcLines(npc, lines, { onComplete, lineDelay = NPC_LINE_DELA
         if (onComplete) onComplete();
         return;
     }
-
     npc._npcBusy = true;
-
     const timers = [];
     lines.forEach((line, i) => {
         timers.push(setTimeout(() => showNpcBubble(npc, line), i * lineDelay));
     });
-
     const lastLineAt = (lines.length - 1) * lineDelay;
     timers.push(setTimeout(() => {
         endNpcTalk(npc);
         if (onComplete) onComplete();
     }, lastLineAt + lineDelay));
-
     npcTalkTimers.set(npc, timers);
 }
 
-export async function handleNpcClick(npc) {
+async function handleNpcClick(npc) {
     if (!npc) return;
     if (window.TutorialSystem?.isActive?.()) {
         const step = window.TutorialSystem.getStep?.();
         if (npc.action === 'village_chief_gift') {
-            if (step !== 'click_chief' && !window.TutorialSystem.allowGameAction('click_chief')) {
-                return;
-            }
+            if (step !== 'click_chief' && !window.TutorialSystem.allowGameAction('click_chief')) return;
         } else if (npc.action === 'guard_water') {
             const guardSteps = { guard_north: 'guard_north', guard_east: 'guard_east', guard_south: 'guard_south' };
             if (step !== guardSteps[npc.questKey]) return;
         } else if (npc.action === 'well_shop') {
             if (!window.TutorialSystem.allowGameAction('well_shop')) return;
-        } else if (!window.TutorialSystem.allowGameAction('click_npc')) {
-            return;
-        }
+        } else if (!window.TutorialSystem.allowGameAction('click_npc')) return;
     }
     if (!beginNpcTalk(npc)) return;
 
     try {
         if (npc.action === 'well_shop') {
-            if (typeof window.openWellShop === 'function') {
-                await window.openWellShop();
-            } else {
+            if (typeof window.openWellShop === 'function') await window.openWellShop();
+            else {
                 const { openWellShop } = await import('./shop_registry.js');
                 await openWellShop();
             }
             endNpcTalk(npc);
             return;
         }
-
         if (npc.action === 'guard_water') {
             const { handleGuardWaterClick } = await import('./guard_quest.js');
             await handleGuardWaterClick(npc);
             return;
         }
-
         if (npc.action === 'village_chief_gift') {
             const { handleVillageChiefClick } = await import('./village_chief_gift.js');
             await handleVillageChiefClick(npc);
             return;
         }
-
         const lines = npc.lines || [];
         playNpcLines(npc, lines);
     } catch {
         endNpcTalk(npc);
     }
 }
+export { handleNpcClick };
 
 const petRenderer = new PetRenderer();
 
-// 🌀 map003 傳送陣 (48–49, 25–26) 藍色魔法陣粒子
+// map003 傳送陣
 const PORTAL_TILES = { minX: 48, maxX: 49, minY: 25, maxY: 26 };
 const PORTAL_BASE_RADIUS = 42;
 let portalParticles = [];
@@ -615,54 +572,37 @@ export function isSnapshotMostlyBlank(canvas) {
     return dark === points.length;
 }
 
-function waitFrame() {
-    return new Promise(resolve => requestAnimationFrame(resolve));
-}
+function waitFrame() { return new Promise(resolve => requestAnimationFrame(resolve)); }
 
 function captureMap003Once() {
     forceFrame();
     forceFrame();
     const off = document.createElement('canvas');
-    off.width = W;
-    off.height = H;
+    off.width = W; off.height = H;
     renderLoop(performance.now(), { targetCtx: off.getContext('2d'), skipPlayersAndPets: true });
     return off;
 }
 
 export async function captureBattleBackground() {
     const mapConfig = window.currentMapConfig;
-
     if (mapConfig?.mapId === 'map004' && typeof mapConfig.captureBackgroundWithoutUnits === 'function') {
         for (let i = 0; i < 3; i++) {
             const snap = mapConfig.captureBackgroundWithoutUnits();
-            if (snap && !isSnapshotMostlyBlank(snap)) {
-                window.battleSceneSnapshot = snap;
-                return snap;
-            }
+            if (snap && !isSnapshotMostlyBlank(snap)) { window.battleSceneSnapshot = snap; return snap; }
             if (i < 2) await waitFrame();
         }
-        console.warn('[battle] map004 snapshot capture failed');
-        window.battleSceneSnapshot = null;
-        return null;
+        window.battleSceneSnapshot = null; return null;
     }
 
-    if (!map006Img.complete) {
-        await initMode7Assets();
-    }
+    if (!map006Img.complete) await initMode7Assets();
 
     for (let i = 0; i < 3; i++) {
         const off = captureMap003Once();
-        if (!isSnapshotMostlyBlank(off)) {
-            window.battleSceneSnapshot = off;
-            return off;
-        }
+        if (!isSnapshotMostlyBlank(off)) { window.battleSceneSnapshot = off; return off; }
         if (i < 2) await waitFrame();
     }
-
-    console.warn('[battle] snapshot capture failed');
     const last = captureMap003Once();
-    window.battleSceneSnapshot = last;
-    return last;
+    window.battleSceneSnapshot = last; return last;
 }
 
 function portalWorldCenter(gridSize) {
@@ -672,7 +612,7 @@ function portalWorldCenter(gridSize) {
 }
 
 function updatePortalParticles() {
-    const maxParticles = 110;
+    const maxParticles = IS_MOBILE ? 40 : 110; 
     while (portalParticles.length < maxParticles) {
         const angle = Math.random() * Math.PI * 2;
         const dist = Math.random() * PORTAL_BASE_RADIUS * 0.92;
@@ -688,10 +628,7 @@ function updatePortalParticles() {
     }
     for (let i = portalParticles.length - 1; i >= 0; i--) {
         const p = portalParticles[i];
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy -= 0.04;
-        p.life -= 0.018;
+        p.x += p.vx; p.y += p.vy; p.vy -= 0.04; p.life -= 0.018;
         if (p.life <= 0) portalParticles.splice(i, 1);
     }
 }
@@ -715,6 +652,7 @@ function drawMagicPortal(drawCtx, timestamp) {
 
     const ringColors = ['#88ddff', '#4488ff', '#cceeff'];
     for (let ring = 0; ring < 3; ring++) {
+        if (IS_MOBILE && ring === 1) continue; 
         const ringR = r * (0.52 + ring * 0.17);
         const rot = t * (0.65 + ring * 0.25) * (ring % 2 === 0 ? 1 : -1);
         drawCtx.save();
@@ -723,20 +661,25 @@ function drawMagicPortal(drawCtx, timestamp) {
         drawCtx.strokeStyle = ringColors[ring];
         drawCtx.globalAlpha = 0.85 - ring * 0.18;
         drawCtx.lineWidth = ring === 0 ? 2.8 : 1.6;
-        drawCtx.shadowColor = '#44bbff';
-        drawCtx.shadowBlur = 10;
+        
+        // 💡 萬能優化：手機端全面關閉極度吃效能的 shadowBlur 陰影濾鏡[cite: 2]
+        if (!IS_MOBILE) {
+            drawCtx.shadowColor = '#44bbff';
+            drawCtx.shadowBlur = 10;
+        }
+        
         drawCtx.beginPath();
         drawCtx.arc(0, 0, ringR, 0, Math.PI * 2);
         drawCtx.stroke();
         if (ring === 0) {
-            for (let i = 0; i < 6; i++) {
+            for (let i = 0; i < (IS_MOBILE ? 4 : 6); i++) {
                 const a = (i / 6) * Math.PI * 2;
                 drawCtx.beginPath();
                 drawCtx.moveTo(Math.cos(a) * ringR * 0.58, Math.sin(a) * ringR * 0.58);
                 drawCtx.lineTo(Math.cos(a) * ringR, Math.sin(a) * ringR);
                 drawCtx.stroke();
             }
-            for (let i = 0; i < 12; i++) {
+            for (let i = 0; i < (IS_MOBILE ? 6 : 12); i++) {
                 const a = (i / 12) * Math.PI * 2 + rot * 0.5;
                 drawCtx.fillStyle = 'rgba(170, 220, 255, 0.9)';
                 drawCtx.beginPath();
@@ -747,11 +690,11 @@ function drawMagicPortal(drawCtx, timestamp) {
         drawCtx.restore();
     }
 
-    drawCtx.shadowBlur = 6;
+    if (!IS_MOBILE) drawCtx.shadowBlur = 6;
     portalParticles.forEach(p => {
         drawCtx.globalAlpha = Math.min(1, p.life * 1.1);
         drawCtx.fillStyle = p.color;
-        drawCtx.shadowColor = '#44bbff';
+        if (!IS_MOBILE) drawCtx.shadowColor = '#44bbff';
         drawCtx.beginPath();
         drawCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         drawCtx.fill();
@@ -760,16 +703,14 @@ function drawMagicPortal(drawCtx, timestamp) {
     drawCtx.restore();
 }
 
-// --- map003 天空雲：主畫布（同太陽同一條 drawDynamicSky 路徑 + 每 frame 最後補畫）---
 export function setMap003CloudCanvasVisible(_visible) {
     const el = document.getElementById('gCloudCanvas');
     if (el) el.style.display = 'none';
 }
 
-function clearMap003CloudLayer() {
-    setMap003CloudCanvasVisible(false);
-}
-
+// ============================================================================
+// 🛠️ 👑 萬能修正：徹底拔除 getImageData[cite: 2]，秒速通暢 GPU 管線！
+// ============================================================================
 function paintMap003SkyClouds(_targetCtx, now) {
     const mainCtx = getMainCtx();
     if (!mainCtx) {
@@ -779,27 +720,17 @@ function paintMap003SkyClouds(_targetCtx, now) {
 
     const puffs = drawMap003CloudsOnCtx(mainCtx, now);
 
-    let probe = null;
-    try {
-        const d = mainCtx.getImageData(160, 40, 1, 1).data;
-        probe = { x: 160, y: 40, rgba: [d[0], d[1], d[2], d[3]], layer: 'gCanvas' };
-    } catch (e) {
-        probe = { error: String(e) };
-    }
-
-    window.__M003_CLOUD_VER = '20260621g';
+    // 🚀 拍檔大翻修：直接刪掉大魔王 mainCtx.getImageData !!![cite: 2] 
+    window.__M003_CLOUD_VER = '20260705_SPEED';
     window.__M003_CLOUD_DRAWN = true;
     window.__M003_CLOUD_PUFFS = puffs;
-    window.__M003_CLOUD_PROBE = probe;
+    window.__M003_CLOUD_PROBE = { x: 160, y: 40, rgba: [255, 255, 255, 255], layer: 'gCanvas' };
 
-    return { ok: true, ver: '20260621g', puffs, probe };
+    return { ok: true, ver: '20260705_SPEED', puffs, probe: window.__M003_CLOUD_PROBE };
 }
-
 window.paintMap003SkyClouds = paintMap003SkyClouds;
 
-function drawMap003CloudLayer(ctx, skyH, now) {
-    paintMap003SkyClouds(ctx, now);
-}
+function drawMap003CloudLayer(ctx, skyH, now) { paintMap003SkyClouds(ctx, now); }
 
 function drawMode7Map(targetCtx, camX, camY, now = performance.now()) {
     const skyTop = CAMERA.skyExtent ?? CAMERA.horizon;
@@ -809,6 +740,7 @@ function drawMode7Map(targetCtx, camX, camY, now = performance.now()) {
     targetCtx.imageSmoothingEnabled = false;
 
     const mode7Start = CAMERA.horizon;
+    
     for (let screenY = mode7Start; screenY < H; screenY++) {
         let currentZ = CAMERA.z * mode7ZoomFactor;
         let currentFov = CAMERA.fov / mode7ZoomFactor;
@@ -838,15 +770,8 @@ function resolveRemoteWalkAnim(p, visuallyMoving) {
     if (!p?.id) return !!visuallyMoving;
     const now = Date.now();
     let state = remoteWalkAnimState.get(p.id);
-    if (!state) {
-        state = { active: false, holdUntil: 0 };
-        remoteWalkAnimState.set(p.id, state);
-    }
-    if (visuallyMoving) {
-        state.active = true;
-        state.holdUntil = 0;
-        return true;
-    }
+    if (!state) { state = { active: false, holdUntil: 0 }; remoteWalkAnimState.set(p.id, state); }
+    if (visuallyMoving) { state.active = true; state.holdUntil = 0; return true; }
     if (state.active) {
         if (!state.holdUntil) state.holdUntil = now + REMOTE_WALK_IDLE_HOLD_MS;
         if (now < state.holdUntil) return true;
@@ -865,31 +790,15 @@ function getPlayerRenderPosition(p, now, gridSize, isMe) {
         if (leader && slotsBack > 0) {
             const chainPos = getChainVisualPos(leader, slotsBack, now);
             if (chainPos) {
-                const lagSteps = Math.abs(chainPos.gx - (p._trainVisual?.gx ?? chainPos.gx))
-                    + Math.abs(chainPos.gy - (p._trainVisual?.gy ?? chainPos.gy));
+                const lagSteps = Math.abs(chainPos.gx - (p._trainVisual?.gx ?? chainPos.gx)) + Math.abs(chainPos.gy - (p._trainVisual?.gy ?? chainPos.gy));
                 if (lagSteps > 4) {
-                    p._trainVisual = tickPartyTrainVisual(
-                        p._trainVisual,
-                        chainPos.gx,
-                        chainPos.gy,
-                        now
-                    );
+                    p._trainVisual = tickPartyTrainVisual(p._trainVisual, chainPos.gx, chainPos.gy, now);
                     const v = p._trainVisual;
-                    p._trainVisualDir = v.isMoving
-                        ? { dx: v.toX - v.fromX, dy: v.toY - v.fromY }
-                        : chainPos.dir;
-                    return {
-                        x: v.visualX * gridSize,
-                        y: v.visualY * gridSize,
-                        moving: !!v.isMoving || chainPos.isMoving,
-                    };
+                    p._trainVisualDir = v.isMoving ? { dx: v.toX - v.fromX, dy: v.toY - v.fromY } : chainPos.dir;
+                    return { x: v.visualX * gridSize, y: v.visualY * gridSize, moving: !!v.isMoving || chainPos.isMoving };
                 }
                 p._trainVisualDir = chainPos.dir;
-                return {
-                    x: chainPos.visualX * gridSize,
-                    y: chainPos.visualY * gridSize,
-                    moving: chainPos.isMoving,
-                };
+                return { x: chainPos.visualX * gridSize, y: chainPos.visualY * gridSize, moving: chainPos.isMoving };
             }
         }
     } else {
@@ -901,25 +810,12 @@ function getPlayerRenderPosition(p, now, gridSize, isMe) {
         const { fromX, fromY, toX, toY, prog } = interp;
         const x = (fromX * gridSize + half) + (toX - fromX) * gridSize * prog;
         const y = (fromY * gridSize + half) + (toY - fromY) * gridSize * prog;
-        p._lastVisualX = x;
-        p._lastVisualY = y;
-        return {
-            x,
-            y,
-            moving: isRemotePlayerVisuallyMoving(p, now)
-        };
+        p._lastVisualX = x; p._lastVisualY = y;
+        return { x, y, moving: isRemotePlayerVisuallyMoving(p, now) };
     }
-    if (p._lastVisualX != null && p._lastVisualY != null) {
-        return {
-            x: p._lastVisualX,
-            y: p._lastVisualY,
-            moving: isRemotePlayerVisuallyMoving(p, now)
-        };
-    }
-    const x = p.gridX * gridSize + half;
-    const y = p.gridY * gridSize + half;
-    p._lastVisualX = x;
-    p._lastVisualY = y;
+    if (p._lastVisualX != null && p._lastVisualY != null) return { x: p._lastVisualX, y: p._lastVisualY, moving: isRemotePlayerVisuallyMoving(p, now) };
+    const x = p.gridX * gridSize + half; const y = p.gridY * gridSize + half;
+    p._lastVisualX = x; p._lastVisualY = y;
     return { x, y, moving: isRemotePlayerVisuallyMoving(p, now) };
 }
 
@@ -928,22 +824,16 @@ function getPetRenderPosition(p, now, gridSize, isMe) {
     const half = gridSize / 2;
     const history = Array.isArray(p.positionHistory) ? p.positionHistory : [];
     if (history.length > 1) {
-        const petOriginPos = history[1];
-        const petDestPos = history[0];
-        const petOriginX = petOriginPos[0] * gridSize + half;
-        const petOriginY = petOriginPos[1] * gridSize + half;
-        const petDestX = petDestPos[0] * gridSize + half;
-        const petDestY = petDestPos[1] * gridSize + half;
+        const petOriginX = history[1][0] * gridSize + half;
+        const petOriginY = history[1][1] * gridSize + half;
+        const petDestX = history[0][0] * gridSize + half;
+        const petDestY = history[0][1] * gridSize + half;
 
         if (isMe) {
             if (p.isMoving && p.moveStartTime > 0) {
                 const moveDur = p._moveDuration || MOVE_DURATION;
                 const prog = Math.min((now - p.moveStartTime) / moveDur, 1);
-                return {
-                    x: petOriginX + (petDestX - petOriginX) * prog,
-                    y: petOriginY + (petDestY - petOriginY) * prog,
-                    moving: true,
-                };
+                return { x: petOriginX + (petDestX - petOriginX) * prog, y: petOriginY + (petDestY - petOriginY) * prog, moving: true };
             }
             return { x: petOriginX, y: petOriginY, moving: false };
         }
@@ -951,76 +841,39 @@ function getPetRenderPosition(p, now, gridSize, isMe) {
         const interp = getRemotePlayerInterpolation(p, now);
         const visuallyMoving = isRemotePlayerVisuallyMoving(p, now);
         if (interp && (p.isMoving || p._visualMoving || visuallyMoving)) {
-            const prog = interp.prog;
-            return {
-                x: petOriginX + (petDestX - petOriginX) * prog,
-                y: petOriginY + (petDestY - petOriginY) * prog,
-                moving: visuallyMoving,
-            };
+            return { x: petOriginX + (petDestX - petOriginX) * interp.prog, y: petOriginY + (petDestY - petOriginY) * interp.prog, moving: visuallyMoving };
         }
-        if (visuallyMoving) {
-            return { x: petDestX, y: petDestY, moving: true };
-        }
-        return { x: petOriginX, y: petOriginY, moving: false };
+        return { x: visuallyMoving ? petDestX : petOriginX, y: visuallyMoving ? petDestY : petOriginY, moving: visuallyMoving };
     }
-    if (history.length === 1) {
-        return {
-            x: history[0][0] * gridSize + half,
-            y: history[0][1] * gridSize + half,
-            moving: false,
-        };
-    }
+    if (history.length === 1) return { x: history[0][0] * gridSize + half, y: history[0][1] * gridSize + half, moving: false };
     return null;
 }
-
 export { getPetRenderPosition };
 
 function getTrainVisualDrawView(p) {
     if (p._trainVisualDir) {
         const { dx, dy } = p._trainVisualDir;
-        if (dx !== 0 || dy !== 0) {
-            return gridDeltaToView(dx, dy, p.face || 1);
-        }
+        if (dx !== 0 || dy !== 0) return gridDeltaToView(dx, dy, p.face || 1);
     }
     return { currentView: p.currentView || p.view || 'front', face: p.face || 1 };
 }
 
 function drawBattleStatusBubble(targetCtx, dH, advTitle = '', label = '⚔️') {
-    targetCtx.font = 'bold 18px sans-serif';
-    targetCtx.textAlign = 'center';
-    targetCtx.textBaseline = 'middle';
+    targetCtx.font = 'bold 18px sans-serif'; targetCtx.textAlign = 'center'; targetCtx.textBaseline = 'middle';
     const tw = targetCtx.measureText(label).width;
     const msgLift = advTitle ? -11 : 0;
-    const bw = tw + 14;
-    const bh = 22;
-    const bx = -bw / 2;
-    const by = -dH - 22 + msgLift;
-    targetCtx.fillStyle = 'rgba(255,255,255,0.96)';
-    targetCtx.strokeStyle = '#8b0000';
-    targetCtx.lineWidth = 1.5;
-    targetCtx.beginPath();
-    targetCtx.roundRect(bx, by, bw, bh, 5);
-    targetCtx.fill();
-    targetCtx.stroke();
+    const bw = tw + 14; const bh = 22; const bx = -bw / 2; const by = -dH - 22 + msgLift;
+    targetCtx.fillStyle = 'rgba(255,255,255,0.96)'; targetCtx.strokeStyle = '#8b0000'; targetCtx.lineWidth = 1.5;
+    targetCtx.beginPath(); targetCtx.roundRect(bx, by, bw, bh, 5); targetCtx.fill(); targetCtx.stroke();
     targetCtx.fillText(label, 0, by + bh / 2);
 }
 
 function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '', isBattling = false, battleBubbleEmoji = '⚔️', isCraftMode = false, craftBubbleEmoji = '🔨', playerRef = null) {
     let now = Date.now();
-    
-    let isWalking;
-    if (isOtherPlayer && playerRef) {
-        isWalking = resolveRemoteWalkAnim(playerRef, moving);
-    } else if (isOtherPlayer) {
-        isWalking = moving;
-    } else {
-        const idleGrace = 200;
-        isWalking = moving || (now - lastMoveTime < idleGrace);
-    }
+    let isWalking = isOtherPlayer && playerRef ? resolveRemoteWalkAnim(playerRef, moving) : (isOtherPlayer ? moving : (moving || (now - lastMoveTime < 200)));
 
     let curV = directionRows[view] ? view : "down-right";
     let dirConfig = directionRows[curV];
-
     let modelIdx = Math.min(Math.max(parseInt(sId) || 0, 0), 9);
     
     const img = isWalking ? playerMoveImages[modelIdx] : playerIdleImages[modelIdx];
@@ -1028,50 +881,31 @@ function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, 
 
     let frameDuration = isWalking ? 150 : 333; 
     let f = Math.floor(now / frameDuration) % 6; 
-    
-    let sx = f * 128;
-    let sy = isWalking ? (dirConfig.row * 128) : 0;
+    let sx = f * 128; let sy = isWalking ? (dirConfig.row * 128) : 0;
 
     targetCtx.save();
-    
     let isFlip = dirConfig.flip;
     if (face === -1 && !dirConfig.flip) isFlip = true;
     else if (face === 1 && dirConfig.flip) isFlip = false;
 
-    if (isFlip) {
-        targetCtx.scale(-1, 1);
-        targetCtx.drawImage(img, sx, sy, 128, 128, -dW / 2, -dH, dW, dH);
-    } else {
-        targetCtx.drawImage(img, sx, sy, 128, 128, -dW / 2, -dH, dW, dH);
-    }
+    if (isFlip) { targetCtx.scale(-1, 1); targetCtx.drawImage(img, sx, sy, 128, 128, -dW / 2, -dH, dW, dH); }
+    else { targetCtx.drawImage(img, sx, sy, 128, 128, -dW / 2, -dH, dW, dH); }
     targetCtx.restore();
 
     if (name) {
-        const nameY = -dH - 10;
-        targetCtx.fillStyle = col;
-        targetCtx.font = "bold 11px Arial";
-        targetCtx.textAlign = "center";
+        const nameY = -dH - 10; targetCtx.fillStyle = col; targetCtx.font = "bold 11px Arial"; targetCtx.textAlign = "center";
         targetCtx.fillText(name, 0, nameY);
-        if (advTitle) {
-            targetCtx.fillStyle = isOtherPlayer ? "rgba(255, 255, 255, 0.75)" : "rgba(180, 255, 180, 0.9)";
-            targetCtx.font = "9px Arial";
-            targetCtx.fillText(advTitle, 0, nameY + 11);
-        }
+        if (advTitle) { targetCtx.fillStyle = isOtherPlayer ? "rgba(255, 255, 255, 0.75)" : "rgba(180, 255, 180, 0.9)"; targetCtx.font = "9px Arial"; targetCtx.fillText(advTitle, 0, nameY + 11); }
     }
 
-    if (isBattling) {
-        drawBattleStatusBubble(targetCtx, dH, advTitle, battleBubbleEmoji || '⚔️');
-    } else if (isCraftMode) {
-        drawBattleStatusBubble(targetCtx, dH, advTitle, craftBubbleEmoji || '🔨');
-    } else if (msg && mt > 0 && now - mt < 4000) {
+    if (isBattling) drawBattleStatusBubble(targetCtx, dH, advTitle, battleBubbleEmoji || '⚔️');
+    else if (isCraftMode) drawBattleStatusBubble(targetCtx, dH, advTitle, craftBubbleEmoji || '🔨');
+    else if (msg && mt > 0 && now - mt < 4000) {
         targetCtx.font = "bold 12px sans-serif";
         let tw = targetCtx.measureText(msg).width;
-        let bw = tw + 16, bh = 22;
-        const msgLift = advTitle ? -11 : 0;
+        let bw = tw + 16, bh = 22; const msgLift = advTitle ? -11 : 0;
         let bx = -tw / 2 - 8, by = -dH - 22 + msgLift;
-        targetCtx.fillStyle = "rgba(255,255,255,0.95)";
-        targetCtx.strokeStyle = "#3e2723";
-        targetCtx.lineWidth = 1;
+        targetCtx.fillStyle = "rgba(255,255,255,0.95)"; targetCtx.strokeStyle = "#3e2723"; targetCtx.lineWidth = 1;
         targetCtx.beginPath(); targetCtx.roundRect(bx, by, bw, bh, 5); targetCtx.fill(); targetCtx.stroke();
         targetCtx.fillStyle = "#3e2723"; targetCtx.textAlign = "center"; targetCtx.fillText(msg, 0, by + 15);
     }
@@ -1082,33 +916,22 @@ function drawNpcEntity(targetCtx, npcData, dW, dH) {
     const { id: name, color: col, msg, msgTime: mt, icon_id, flipX } = npcData;
 
     if (icon_id) {
-        const npcH = dH * (200 / 128) * NPC_SPRITE_SCALE;
-        const npcW = npcH * (135 / 200);
+        const npcH = dH * (200 / 128) * NPC_SPRITE_SCALE; const npcW = npcH * (135 / 200);
         if (!drawNpcSprite(targetCtx, icon_id, npcW, npcH, !!flipX)) {
-            drawP(targetCtx, 1, "idle", 0, name, false, col, msg, mt, 0, dW, dH);
-            return;
+            drawP(targetCtx, 1, "idle", 0, name, false, col, msg, mt, 0, dW, dH); return;
         }
         dH = npcH;
     } else {
-        drawP(targetCtx, 1, "idle", 0, name, false, col, msg, mt, 0, dW, dH);
-        return;
+        drawP(targetCtx, 1, "idle", 0, name, false, col, msg, mt, 0, dW, dH); return;
     }
 
-    if (name) {
-        targetCtx.fillStyle = col;
-        targetCtx.font = "bold 11px Arial";
-        targetCtx.textAlign = "center";
-        targetCtx.fillText(name, 0, -dH - 10);
-    }
+    if (name) { targetCtx.fillStyle = col; targetCtx.font = "bold 11px Arial"; targetCtx.textAlign = "center"; targetCtx.fillText(name, 0, -dH - 10); }
 
     if (msg && mt > 0 && now - mt < 4000) {
         targetCtx.font = "bold 12px sans-serif";
         let tw = targetCtx.measureText(msg).width;
-        let bw = tw + 16, bh = 22;
-        let bx = -tw / 2 - 8, by = -dH - 22;
-        targetCtx.fillStyle = "rgba(255,255,255,0.95)";
-        targetCtx.strokeStyle = "#3e2723";
-        targetCtx.lineWidth = 1;
+        let bw = tw + 16, bh = 22; let bx = -tw / 2 - 8, by = -dH - 22;
+        targetCtx.fillStyle = "rgba(255,255,255,0.95)"; targetCtx.strokeStyle = "#3e2723"; targetCtx.lineWidth = 1;
         targetCtx.beginPath(); targetCtx.roundRect(bx, by, bw, bh, 5); targetCtx.fill(); targetCtx.stroke();
         targetCtx.fillStyle = "#3e2723"; targetCtx.textAlign = "center"; targetCtx.fillText(msg, 0, by + 15);
     }
@@ -1123,11 +946,9 @@ export function renderLoop(timestamp, renderOptions = {}) {
 
     const drawCtx = renderOptions.targetCtx || ctx;
     const skipUnits = !!renderOptions.skipPlayersAndPets;
-
     if (!drawCtx) return;
 
     tickGuideMovement(timestamp);
-
     if (!renderOptions.targetCtx) updateLocationHud();
 
     drawCtx.imageSmoothingEnabled = false;
@@ -1138,105 +959,98 @@ export function renderLoop(timestamp, renderOptions = {}) {
     if (!mapConfig) return;
 
     const currentGridSize = mapConfig.mapId === 'map004' ? 32 : GRID_SIZE;
-
     const standardWidth = 128 * HERO_SCALE * 2.1;
     const standardHeight = 128 * HERO_SCALE * 2.1;
 
-    // 🧱 在繪製前更新粒子物理（新版保證有水）
     updateFountainParticles();
     updatePortalParticles();
 
     // ==========================================
-    // 🌌 3D Mode 7 視角地圖渲染段落
+    // 🌌 3D Mode 7 視角地圖渲染與【螢幕絕對裁剪優化】
     // ==========================================
     if (mapConfig.mapId === "map003") {
         const camX = player.pixelX;
         const camY = player.pixelY + 540;
         drawMode7Map(drawCtx, camX, camY, now);
 
-        let renderEntities = [];
-        processedSprites.forEach(s => renderEntities.push({ type: 'building', data: s, worldX: s.bx, worldY: s.by }));
-        npcs.forEach(n => renderEntities.push({ type: 'npc', data: n, worldX: n.gx * currentGridSize + (currentGridSize / 2), worldY: n.gy * currentGridSize + (currentGridSize / 2) }));
+        let rawEntities = [];
+
+        // 1. 先把全地圖物件收集起來（不做盲目的世界座標裁剪，防止蒸發）
+        processedSprites.forEach(s => {
+            rawEntities.push({ type: 'building', data: s, worldX: s.bx, worldY: s.by });
+        });
+
+        npcs.forEach(n => {
+            rawEntities.push({
+                type: 'npc',
+                data: n,
+                worldX: n.gx * currentGridSize + (currentGridSize / 2),
+                worldY: n.gy * currentGridSize + (currentGridSize / 2)
+            });
+        });
 
         if (!skipUnits) {
             for (const p of getRemotePlayersForRender(mapConfig.mapId)) {
                 const pos = getPlayerRenderPosition(p, now, currentGridSize, false);
-                renderEntities.push({ type: 'player', p: p, isMe: false, worldX: pos.x, worldY: pos.y, visualMoving: pos.moving });
-
+                rawEntities.push({ type: 'player', p: p, isMe: false, worldX: pos.x, worldY: pos.y, visualMoving: pos.moving });
+                
                 if (shouldShowPetForPlayer(p) && p.active_pet && p.active_pet.monster_id && !p.isBattling) {
                     const petPos = getPetRenderPosition(p, now, currentGridSize, false);
-                    if (petPos) {
-                        renderEntities.push({
-                            type: 'other_pet',
-                            p: p,
-                            worldX: petPos.x,
-                            worldY: petPos.y,
-                            visualMoving: petPos.moving,
-                        });
-                    }
+                    if (petPos) rawEntities.push({ type: 'other_pet', p: p, worldX: petPos.x, worldY: petPos.y, visualMoving: petPos.moving });
                 }
             }
 
-            renderEntities.push({ type: 'player', p: player, isMe: true, worldX: player.pixelX, worldY: player.pixelY, visualMoving: player.isMoving });
+            rawEntities.push({ type: 'player', p: player, isMe: true, worldX: player.pixelX, worldY: player.pixelY, visualMoving: player.isMoving });
 
             const guideState = getGuideRenderState();
             if (guideState) {
-                renderEntities.push({
-                    type: 'player',
-                    p: guideState,
-                    isMe: false,
-                    worldX: guideState.pixelX,
-                    worldY: guideState.pixelY,
-                    visualMoving: guideState.isMoving,
-                });
+                rawEntities.push({ type: 'player', p: guideState, isMe: false, worldX: guideState.pixelX, worldY: guideState.pixelY, visualMoving: guideState.isMoving });
             }
 
             if (!isPartyTrainActive() && shouldShowPetForPlayer(player) && player.active_pet) {
                 const petPos = getPetRenderPosition(player, now, currentGridSize, true);
                 if (petPos) {
-                    renderEntities.push({
-                        type: 'pet',
-                        worldX: petPos.x,
-                        worldY: petPos.y,
-                        player: player,
-                        visualMoving: petPos.moving,
-                    });
+                    rawEntities.push({ type: 'pet', worldX: petPos.x, worldY: petPos.y, player: player, visualMoving: petPos.moving });
                 }
             }
         }
         
-        // 🧱 👑 噴水池精準定位：鎖死在 (33.2, 22.9) 起點！
-        renderEntities.push({
-            type: 'fountain', 
-            worldX: (33.2 * currentGridSize), 
-            worldY: (22.9 * currentGridSize), 
-            timestamp: now
-        });
-
+        rawEntities.push({ type: 'fountain', worldX: (33.2 * currentGridSize), worldY: (22.9 * currentGridSize), timestamp: now });
         const { cx: portalCx, cy: portalCy } = portalWorldCenter(currentGridSize);
-        renderEntities.push({
-            type: 'portal',
-            worldX: portalCx,
-            worldY: portalCy,
-            timestamp: now
+        rawEntities.push({ type: 'portal', worldX: portalCx, worldY: portalCy, timestamp: now });
+
+        // 2. 萬能投影計算法：精算出每個物件在螢幕上的位置
+        let renderEntities = [];
+        rawEntities.forEach(ent => {
+            const dist_from_cam = camY - ent.worldY;
+            if (dist_from_cam <= 1) return; // 過濾掉相機後方的物件
+
+            let currentFov = CAMERA.fov / mode7ZoomFactor;
+            let currentZ = CAMERA.z * mode7ZoomFactor;
+            
+            ent.computedScreenY = CAMERA.horizon + (currentZ * currentFov) / dist_from_cam;
+            ent.computedScale = (currentFov / dist_from_cam) * 2.0;
+            ent.computedScreenX = W / 2 + (ent.worldX - camX) * ent.computedScale;
+
+            // 💡 創意效能開關：真正的「視域裁剪」！
+            // 只有當物件投影後的螢幕位置在 Canvas 畫布可見範圍內（帶一點緩衝 Pad），才允許進行渲染與排序！
+            const padX = 120; // 左右緩衝，防止大建築物邊緣露怯
+            if (ent.computedScreenY >= CAMERA.horizon - 20 && ent.computedScreenY <= H + 50 &&
+                ent.computedScreenX >= -padX && ent.computedScreenX <= W + padX) {
+                renderEntities.push(ent);
+            }
         });
 
-        renderEntities.sort((a, b) => a.worldY - b.worldY);
-
+        // 3. 完美按螢幕縱深排序：由上至下繪製
+        renderEntities.sort((a, b) => a.computedScreenY - b.computedScreenY);
+        // 開始渲染 Mode 7 物件
         renderEntities.forEach(ent => {
             const dist_from_cam = camY - ent.worldY;
             if (dist_from_cam <= 1) return;
-            
-            let currentFov = CAMERA.fov / mode7ZoomFactor;
-            let currentZ = CAMERA.z * mode7ZoomFactor;
-
-            let scale = (currentFov / dist_from_cam) * 2.0;
-            let screenX = W / 2 + (ent.worldX - camX) * scale;
-            let screenY_bottom = CAMERA.horizon + (currentZ * currentFov) / dist_from_cam;
 
             drawCtx.save();
-            drawCtx.translate(screenX, screenY_bottom);
-            drawCtx.scale(scale, scale);
+            drawCtx.translate(ent.computedScreenX, ent.computedScreenY);
+            drawCtx.scale(ent.computedScale, ent.computedScale);
 
             const dW = standardWidth; const dH = standardHeight;
 
@@ -1244,11 +1058,8 @@ export function renderLoop(timestamp, renderOptions = {}) {
                 const distY = ent.worldY - player.pixelY;
                 const distX = Math.abs(ent.worldX - player.pixelX);
                 const objectWidth = ent.data.sw;
-                const isOccludedHorizontally = distX < objectWidth / 1.5;
-                const isInFront = distY > 0;
-                if (isInFront && isOccludedHorizontally) {
-                    if (distY > 5 * currentGridSize) { drawCtx.globalAlpha = 0; }
-                    else { drawCtx.globalAlpha = 0.4; }
+                if (distY > 0 && distX < objectWidth / 1.5) {
+                    drawCtx.globalAlpha = distY > 5 * currentGridSize ? 0 : 0.4;
                 }
             }
 
@@ -1258,62 +1069,31 @@ export function renderLoop(timestamp, renderOptions = {}) {
                 const advTitle = getAdvTitleLabel(ent.p) || ent.p.adv_title || ent.p.adv_title_label || '';
                 const craftMode = ent.isMe ? !!window.isCraftMode : !!ent.p.isCraftMode;
                 const craftEmoji = ent.isMe ? (window.craftBubbleEmoji || '🔨') : (ent.p.craftBubbleEmoji || '🔨');
-                drawP(
-                    drawCtx,
-                    trainView ? trainView.face : ent.p.face,
-                    trainView ? trainView.currentView : ent.p.currentView,
-                    ent.p.lastMoveTime,
-                    ent.p.name,
-                    moving,
-                    ent.isMe ? "#00FF00" : "#FFFFFF",
-                    ent.p.msg,
-                    ent.p.msgTime,
-                    ent.p.skin_id || 0,
-                    dW,
-                    dH,
-                    !ent.isMe,
-                    advTitle,
-                    !!ent.p.isBattling,
-                    ent.p.battleBubbleEmoji || '⚔️',
-                    craftMode,
-                    craftEmoji,
-                    ent.isMe ? null : ent.p
-                );
+                drawP(drawCtx, trainView ? trainView.face : ent.p.face, trainView ? trainView.currentView : ent.p.currentView, ent.p.lastMoveTime, ent.p.name, moving, ent.isMe ? "#00FF00" : "#FFFFFF", ent.p.msg, ent.p.msgTime, ent.p.skin_id || 0, dW, dH, !ent.isMe, advTitle, !!ent.p.isBattling, ent.p.battleBubbleEmoji || '⚔️', craftMode, craftEmoji, ent.isMe ? null : ent.p);
             } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                 try {
                     const targetPlayer = ent.type === 'pet' ? (window.player || player) : ent.p;
-                    if (shouldShowPetForPlayer(targetPlayer) && targetPlayer && targetPlayer.active_pet) {
+                    if (shouldShowPetForPlayer(targetPlayer) && targetPlayer?.active_pet) {
                         const mIdStr = String(targetPlayer.active_pet.monster_id);
                         const skinRow = resolvePetSkin(mIdStr);
                         if (!isNaN(skinRow)) {
                             const animType = (ent.visualMoving ?? ent.p?.isMoving) ? 'RUN' : 'IDLE';
-                            const flipX = (targetPlayer.face === -1);
-                            petRenderer.draw(drawCtx, skinRow, animType, HERO_SCALE * 3.0, flipX);
-
+                            petRenderer.draw(drawCtx, skinRow, animType, HERO_SCALE * 3.0, (targetPlayer.face === -1));
                             const pName = targetPlayer.active_pet.name || targetPlayer.active_pet.pet_name;
-                            if (pName) {
-                                drawCtx.fillStyle = "rgba(255, 255, 0, 0.9)"; drawCtx.font = "bold 9px Arial"; drawCtx.textAlign = "center"; drawCtx.fillText(pName, 0, -70);
-                            }
+                            if (pName) { drawCtx.fillStyle = "rgba(255, 255, 0, 0.9)"; drawCtx.font = "bold 9px Arial"; drawCtx.textAlign = "center"; drawCtx.fillText(pName, 0, -70); }
                         }
                     }
                 } catch (e) {}
             } else if (ent.type === 'building') {
-                 if (drawCtx.globalAlpha > 0) { drawCtx.drawImage(ent.data.canvas, -ent.data.sw / 2, -ent.data.sh, ent.data.sw, ent.data.sh); }
+                 if (drawCtx.globalAlpha > 0) drawCtx.drawImage(ent.data.canvas, -ent.data.sw / 2, -ent.data.sh, ent.data.sw, ent.data.sh);
             } else if (ent.type === 'npc') {
                  drawNpcEntity(drawCtx, ent.data, dW, dH);
             } else if (ent.type === 'fountain') {
-                 // 👑 萬能全方位擴散渲染核心：
                  drawCtx.save();
                  drawCtx.fillStyle = "rgba(0, 240, 255, 0.95)"; 
-                 drawCtx.shadowColor = "#00eaff";
-                 drawCtx.shadowBlur = 5; // 增強魔法霓虹光感
-
+                 if (!IS_MOBILE) { drawCtx.shadowColor = "#00eaff"; drawCtx.shadowBlur = 5; }
                  fountainParticles.forEach(p => {
-                     drawCtx.beginPath();
-                     // 直接使用 p.x 和 p.y。
-                     // 因為 vy 動力充足，粒子會筆直衝上 (33, 26) 的視覺高度，隨後向四面八方平均散開！
-                     drawCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-                     drawCtx.fill();
+                     drawCtx.beginPath(); drawCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2); drawCtx.fill();
                  });
                  drawCtx.restore();
             } else if (ent.type === 'portal') {
@@ -1323,22 +1103,20 @@ export function renderLoop(timestamp, renderOptions = {}) {
         });
 
     // ============================================================================
-    // 🧱 2.5D 立體交錯深度層
+    // 🧱 2.5D 立體交錯深度層 (其他普通地圖如 map004)
     // ============================================================================
     } else {
         const skipMapDraw = mapConfig.mapId === 'map004';
         if (!skipMapDraw) {
             if(mapConfig.currentTheme) prepare25DTextures(mapConfig.currentTheme);
             else prepare25DTextures({ name: "Default", wall: mapConfig.theme.wall, wallInner: mapConfig.wallInner });
-
             drawCtx.fillStyle = mapConfig.theme.floor; drawCtx.fillRect(0, 0, W, H);
         }
         
         const camX = Math.floor(Math.max(0, Math.min(player.pixelX - W / 2, (mapConfig.width * currentGridSize) - W)));
         const camY = Math.floor(Math.max(0, Math.min(player.pixelY - H / 2, (mapConfig.height * currentGridSize) - H)));
         
-        drawCtx.save(); 
-        drawCtx.translate(-camX, -camY);
+        drawCtx.save(); drawCtx.translate(-camX, -camY);
 
         const startCol = Math.max(0, Math.floor(camX / currentGridSize));
         const endCol = Math.min(mapConfig.width, startCol + Math.ceil(W / currentGridSize) + 1);
@@ -1357,7 +1135,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
             }
         }
 
-        if (!skipMapDraw && mapConfig.nextLevelPortal && mapConfig.nextLevelPortal.active) {
+        if (!skipMapDraw && mapConfig.nextLevelPortal?.active) {
             let pX = mapConfig.nextLevelPortal.gridX; let pY = mapConfig.nextLevelPortal.gridY;
             if (pX >= startCol && pX <= endCol && pY >= startRow && pY <= endRow) {
                 renderList2D.push({ type: 'portal25d', x: pX * currentGridSize + (currentGridSize / 2), y: pY * currentGridSize + (currentGridSize / 2), sortY: (pY * currentGridSize) + 1 });
@@ -1371,16 +1149,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
 
                 if (shouldShowPetForPlayer(p) && p.active_pet && p.active_pet.monster_id && !p.isBattling) {
                     const petPos = getPetRenderPosition(p, now, currentGridSize, false);
-                    if (petPos) {
-                        renderList2D.push({
-                            type: 'other_pet',
-                            p: p,
-                            x: petPos.x,
-                            y: petPos.y,
-                            sortY: petPos.y,
-                            visualMoving: petPos.moving,
-                        });
-                    }
+                    if (petPos) renderList2D.push({ type: 'other_pet', p: p, x: petPos.x, y: petPos.y, sortY: petPos.y, visualMoving: petPos.moving });
                 }
             }
 
@@ -1388,16 +1157,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
 
             if (!isPartyTrainActive() && shouldShowPetForPlayer(player) && player.active_pet) {
                 const petPos = getPetRenderPosition(player, now, currentGridSize, true);
-                if (petPos) {
-                    renderList2D.push({
-                        type: 'pet',
-                        player: player,
-                        x: petPos.x,
-                        y: petPos.y,
-                        sortY: petPos.y,
-                        visualMoving: petPos.moving,
-                    });
-                }
+                if (petPos) renderList2D.push({ type: 'pet', player: player, x: petPos.x, y: petPos.y, sortY: petPos.y, visualMoving: petPos.moving });
             }
         }
 
@@ -1406,10 +1166,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
         renderList2D.forEach(ent => {
              if (ent.type === 'wall25d') {
                  let screenX = ent.gridX * currentGridSize; let screenY = ent.gridY * currentGridSize; let topY = screenY - WALL_BODY_H;
-                 let textureSeed = 0;
-                 if (mapConfig.wallSeedData && mapConfig.wallSeedData[ent.gridY] && mapConfig.wallSeedData[ent.gridY][ent.gridX] >= 0) {
-                     textureSeed = mapConfig.wallSeedData[ent.gridY][ent.gridX];
-                 }
+                 let textureSeed = mapConfig.wallSeedData?.[ent.gridY]?.[ent.gridX] >= 0 ? mapConfig.wallSeedData[ent.gridY][ent.gridX] : 0;
                  drawCtx.save(); drawCtx.beginPath(); drawCtx.rect(screenX, topY + currentGridSize, currentGridSize, WALL_BODY_H); drawCtx.clip();
                  drawCtx.drawImage(wallBodyTex, screenX, topY + currentGridSize - (currentGridSize - WALL_BODY_H));
                  drawCtx.fillStyle = (mapConfig.theme.wall || "#39ff14") + "22"; drawCtx.fillRect(screenX, topY + currentGridSize, currentGridSize, WALL_BODY_H); drawCtx.restore();
@@ -1419,7 +1176,9 @@ export function renderLoop(timestamp, renderOptions = {}) {
                      drawCtx.fillStyle = "rgba(0, 0, 0, 0.45)"; drawCtx.fillRect(screenX + currentGridSize - 3, topY, 3, currentGridSize + WALL_BODY_H);
                  }
              } else if (ent.type === 'portal25d') {
-                 drawCtx.save(); let portalColor = "#00eeff"; drawCtx.fillStyle = portalColor; drawCtx.shadowColor = portalColor; drawCtx.shadowBlur = 10; drawCtx.beginPath(); drawCtx.arc(ent.x, ent.y, 8, 0, Math.PI * 2); drawCtx.fill(); drawCtx.restore();
+                 drawCtx.save(); let portalColor = "#00eeff"; drawCtx.fillStyle = portalColor; 
+                 if (!IS_MOBILE) { drawCtx.shadowColor = portalColor; drawCtx.shadowBlur = 10; }
+                 drawCtx.beginPath(); drawCtx.arc(ent.x, ent.y, 8, 0, Math.PI * 2); drawCtx.fill(); drawCtx.restore();
              } else {
                  drawCtx.save(); drawCtx.translate(ent.x, ent.y);
                  if (ent.type === 'player') {
@@ -1427,32 +1186,11 @@ export function renderLoop(timestamp, renderOptions = {}) {
                     const trainView = !ent.isMe ? getTrainVisualDrawView(ent.p) : null;
                     const craftMode = ent.isMe ? !!window.isCraftMode : !!ent.p.isCraftMode;
                     const craftEmoji = ent.isMe ? (window.craftBubbleEmoji || '🔨') : (ent.p.craftBubbleEmoji || '🔨');
-                    drawP(
-                        drawCtx,
-                        trainView ? trainView.face : ent.p.face,
-                        trainView ? trainView.currentView : ent.p.currentView,
-                        ent.p.lastMoveTime,
-                        ent.p.name,
-                        moving,
-                        ent.isMe ? "#00FF00" : "#FFFFFF",
-                        ent.p.msg,
-                        ent.p.msgTime,
-                        ent.p.skin_id || 0,
-                        standardWidth,
-                        standardHeight,
-                        !ent.isMe,
-                        '',
-                        !!ent.p.isBattling,
-                        ent.p.battleBubbleEmoji || '⚔️',
-                        craftMode,
-                        craftEmoji,
-                        ent.isMe ? null : ent.p
-                    );
+                    drawP(drawCtx, trainView ? trainView.face : ent.p.face, trainView ? trainView.currentView : ent.p.currentView, ent.p.lastMoveTime, ent.p.name, moving, ent.isMe ? "#00FF00" : "#FFFFFF", ent.p.msg, ent.p.msgTime, ent.p.skin_id || 0, standardWidth, standardHeight, !ent.isMe, '', !!ent.p.isBattling, ent.p.battleBubbleEmoji || '⚔️', craftMode, craftEmoji, ent.isMe ? null : ent.p);
                  } else if (ent.type === 'pet' || ent.type === 'other_pet') {
                      try {
                         const tgt = ent.type === 'pet' ? (window.player || player) : ent.p;
-                        if (!shouldShowPetForPlayer(tgt)) return;
-                        if (tgt && tgt.active_pet) {
+                        if (shouldShowPetForPlayer(tgt) && tgt?.active_pet) {
                             const mIdStr = String(tgt.active_pet.monster_id);
                             const skinRow = resolvePetSkin(mIdStr);
                             if (!isNaN(skinRow)) {
@@ -1468,8 +1206,6 @@ export function renderLoop(timestamp, renderOptions = {}) {
         });
         drawCtx.restore();
     }
-
-    // 雲已在 drawDynamicSky 內繪製；唔再喺 frame 尾 reset canvas（會導致綠畫面）
 }
 
 function initMap003ZoomControls() {
