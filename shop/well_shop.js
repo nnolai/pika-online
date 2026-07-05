@@ -186,7 +186,7 @@ function drawItemIconInBox(itemId, bx, by, bw, bh) {
     const scale = Math.min(bw / sprite.sw, bh / sprite.sh) * 0.92;
     const dw = sprite.sw * scale;
     const dh = sprite.sh * scale;
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = false; // 保持魔力像素顆粒感
     ctx.drawImage(
         sprite.sheet, sprite.sx, sprite.sy, sprite.sw, sprite.sh,
         bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh
@@ -323,6 +323,7 @@ function drawWellDetail() {
             drawInvSlot(ix, iy, sz);
             drawItemIconInBox(entry.itemId, ix, iy, sz, sz);
         },
+    // 傳入背景繪製函數及字型設置
     }, drawParchmentRect, FONT);
 }
 
@@ -620,10 +621,12 @@ function onPointerDown(clientX, clientY) {
     if (audioCtx.state === 'suspended') audioCtx.resume();
     const { px, py } = canvasPoint(clientX, clientY);
 
+    // 1. 彈出數量確認視窗時的點擊處理
     if (pendingBuy) {
         const btns = getBuyDialogButtons();
         const tut = isWellTutorialActive();
         const phase = window.TutorialSystem?.getWaterTutorialPhase?.() || 'browse';
+        
         if (tut && phase === 'qty') {
             if (handleQtyPointerDown(px, py, inRect, {
                 canvas,
@@ -645,6 +648,8 @@ function onPointerDown(clientX, clientY) {
             }
             return;
         }
+        
+        // 正常狀態下的數量加減與確認
         if (handleQtyPointerDown(px, py, inRect, {
             canvas,
             minus: btns.minus,
@@ -654,6 +659,7 @@ function onPointerDown(clientX, clientY) {
             setQty: (q) => { pendingBuy.qty = q; },
             getMaxQty: () => pendingBuy.maxQty,
         })) return;
+        
         if (inRect(px, py, btns.confirm)) {
             executeBuy();
             return;
@@ -666,36 +672,39 @@ function onPointerDown(clientX, clientY) {
         return;
     }
 
+    // 2. 詳情面板打開時的點擊處理
     if (detailOpen && detailLayout) {
         const { backBtn, primaryBtn } = detailLayout;
-        if (isWellTutorialActive()) {
-            if (inRect(px, py, primaryBtn)) {
-                closeWellDetail();
-                openBuyConfirm();
-            }
-            return;
-        }
-        if (inRect(px, py, backBtn)) {
-            closeWellDetail();
-            return;
-        }
+        
         if (inRect(px, py, primaryBtn)) {
             closeWellDetail();
             openBuyConfirm();
             return;
         }
+        
+        if (inRect(px, py, backBtn)) {
+            closeWellDetail();
+            if (isWellTutorialActive()) {
+                window.TutorialSystem?.refreshWellShopSpotlight?.();
+            }
+            return;
+        }
         return;
     }
 
+    // 3. 主介面點擊處理
     if (inRect(px, py, BACK_BTN)) {
         if (!isWellTutorialActive()) exitWellShop();
         return;
     }
+    
+    // 點擊商品目錄行
     if (inRect(px, py, BUY_ROW)) {
+        openWellDetail(); // 💡 萬能修正：不論教學定正常，點擊都一定會打開詳情面板！
         if (isWellTutorialActive()) {
-            openWellDetail();
             window.TutorialSystem?.refreshWellShopSpotlight?.();
         }
+        return;
     }
 }
 
