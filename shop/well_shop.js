@@ -5,6 +5,7 @@ import { handleQtyPointerDown, hideShopQtyInput } from './shop_qty.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
 import {
     drawShopDetailPanel,
+    layoutShopDetailPanel,
     getShopFooterHint,
     buildShopItemDetailLines,
     handleShopDetailWheel,
@@ -287,6 +288,10 @@ function openWellDetail() {
     detailOpen = true;
     detailScroll = 0;
     detailLayout = null;
+    if (window.TutorialSystem?.getStep?.() === 'buy_water') {
+        window.TutorialSystem.onEvent('water_detail_opened');
+        requestAnimationFrame(() => window.TutorialSystem?.refreshWellShopSpotlight?.());
+    }
 }
 
 function closeWellDetail() {
@@ -504,13 +509,20 @@ function openBuyConfirm() {
         showToast(`❌ 金幣不足 ${entry.price}G`);
         return;
     }
+    const inTutorial = window.TutorialSystem?.getStep?.() === 'buy_water';
     pendingBuy = {
         catalogIndex: 0,
         itemId: entry.itemId,
         price: entry.price,
-        qty: 1,
+        qty: inTutorial ? Math.min(3, maxQty) : 1,
         maxQty,
     };
+    if (inTutorial) {
+        window.TutorialSystem?.onEvent?.('water_buy_opened', { qty: pendingBuy.qty });
+        if (pendingBuy.qty >= 3) {
+            window.TutorialSystem?.onEvent?.('water_qty_ready');
+        }
+    }
 }
 
 async function executeBuy() {
@@ -547,11 +559,15 @@ async function executeBuy() {
             return;
         }
         shopGold = data.gold;
+        const boughtQty = data.quantity || 1;
         pendingBuy = null;
         playCoinSound();
         createSparks(W / 2, H * 0.45);
         const info = window.getItemInfo?.(entry.itemId);
-        showToast(`✅ 購入 ${info?.name || '井水'} ×${data.quantity || 1}`);
+        showToast(`✅ 購入 ${info?.name || '井水'} ×${boughtQty}`);
+        if (window.TutorialSystem?.getStep?.() === 'buy_water') {
+            window.TutorialSystem.onEvent('water_bought', { quantity: boughtQty });
+        }
     } catch (e) {
         console.error('[well_shop] buy failed', e);
         playDeclineSound();
@@ -595,6 +611,10 @@ function onPointerMove(clientX, clientY) {
     updateHover(px, py);
 }
 
+function isWellTutorialActive() {
+    return window.TutorialSystem?.getStep?.() === 'buy_water';
+}
+
 function onPointerDown(clientX, clientY) {
     if (!visible) return;
     if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -602,6 +622,29 @@ function onPointerDown(clientX, clientY) {
 
     if (pendingBuy) {
         const btns = getBuyDialogButtons();
+        const tut = isWellTutorialActive();
+        const phase = window.TutorialSystem?.getWaterTutorialPhase?.() || 'browse';
+        if (tut && phase === 'qty') {
+            if (handleQtyPointerDown(px, py, inRect, {
+                canvas,
+                minus: btns.minus,
+                plus: btns.plus,
+                qtyHit: btns.qtyHit,
+                getQty: () => pendingBuy.qty,
+                setQty: (q) => {
+                    pendingBuy.qty = q;
+                    if (q >= 3) window.TutorialSystem?.onEvent?.('water_qty_ready');
+                },
+                getMaxQty: () => pendingBuy.maxQty,
+            })) return;
+            return;
+        }
+        if (tut && phase === 'confirm') {
+            if (inRect(px, py, btns.confirm)) {
+                executeBuy();
+            }
+            return;
+        }
         if (handleQtyPointerDown(px, py, inRect, {
             canvas,
             minus: btns.minus,
@@ -625,6 +668,13 @@ function onPointerDown(clientX, clientY) {
 
     if (detailOpen && detailLayout) {
         const { backBtn, primaryBtn } = detailLayout;
+        if (isWellTutorialActive()) {
+            if (inRect(px, py, primaryBtn)) {
+                closeWellDetail();
+                openBuyConfirm();
+            }
+            return;
+        }
         if (inRect(px, py, backBtn)) {
             closeWellDetail();
             return;
@@ -638,11 +688,14 @@ function onPointerDown(clientX, clientY) {
     }
 
     if (inRect(px, py, BACK_BTN)) {
-        exitWellShop();
+        if (!isWellTutorialActive()) exitWellShop();
         return;
     }
     if (inRect(px, py, BUY_ROW)) {
-        openWellDetail();
+        if (isWellTutorialActive()) {
+            openWellDetail();
+            window.TutorialSystem?.refreshWellShopSpotlight?.();
+        }
     }
 }
 
@@ -690,6 +743,22 @@ export function initWellShop() {
         e.preventDefault();
     }, { passive: false });
     window.isInWellShop = false;
+
+    window.__wellShopTutorialBuyRowRect = () => ({ x: BUY_ROW.x, y: BUY_ROW.y, w: BUY_ROW.w, h: BUY_ROW.h });
+    window.__wellShopTutorialDetailPrimaryRect = () => {
+        if (!detailOpen) return null;
+        const layout = layoutShopDetailPanel(W, H, 1);
+        return layout.primaryBtn;
+    };
+    window.__wellShopTutorialQtyRects = () => {
+        if (!pendingBuy) return null;
+        const btns = getBuyDialogButtons();
+        return { minus: btns.minus, plus: btns.plus, qtyHit: btns.qtyHit };
+    };
+    window.__wellShopTutorialConfirmRect = () => {
+        if (!pendingBuy) return null;
+        return getBuyDialogButtons().confirm;
+    };
 }
 
 export async function openWellShop() {
@@ -700,6 +769,7 @@ export async function openWellShop() {
     await loadShopGold();
     showOverlay();
     window.isInWellShop = true;
+    window.TutorialSystem?.refreshWellShopSpotlight?.();
 }
 
 export function exitWellShop() {

@@ -15,6 +15,21 @@ const PET_ENGINE_CONFIG = {
     runFpsInterval:  1000 / 8  
 };
 
+/** MonsterDB[].id = pet skin row（pet_idle.webp 第幾行）；monster_056 等可共用 skin 051 */
+export function resolvePetSkin(monsterKey, monsterDb) {
+    const key = String(monsterKey ?? '');
+    const db = monsterDb || (typeof window !== 'undefined' ? window.MonsterDB : null);
+    if (db?.[key]?.id != null) return parseInt(db[key].id, 10) || 1;
+    if (key.includes('_')) return parseInt(key.split('_')[1], 10) || 1;
+    const n = parseInt(key, 10);
+    if (Number.isFinite(n) && n > 0) {
+        const padded = `monster_${String(n).padStart(3, '0')}`;
+        if (db?.[padded]?.id != null) return parseInt(db[padded].id, 10) || n;
+        return n;
+    }
+    return 1;
+}
+
 export class PetRenderer {
     constructor() {}
 

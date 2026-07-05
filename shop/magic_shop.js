@@ -131,6 +131,15 @@ let sellDropZone = null;
 
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
+function isMagicSkillTutorial() {
+    return window.TutorialSystem?.getStep?.() === 'learn_skill'
+        && window.TutorialSystem?.getClassChoice?.() === 'mage';
+}
+
+function magicSkillTutorialPhase() {
+    return window.TutorialSystem?.getSkillTutorialPhase?.() || 'main';
+}
+
 function getPlayerCharId() {
     if (player.char_id) return player.char_id;
     try {
@@ -586,6 +595,9 @@ function openLearnConfirm(index) {
     }
     pendingLearn = { catalogIndex: index, step: 1 };
     pendingForget = null;
+    if (window.TutorialSystem?.getStep?.() === 'learn_skill') {
+        window.TutorialSystem.onEvent('skill_learn_opened');
+    }
 }
 
 function findForgetEntry(skillKey) {
@@ -751,6 +763,9 @@ async function executeLearnSkill(index) {
         playCoinSound();
         createSparks(W / 2, H * 0.45);
         showToast(`✅ 學會 ${data.name}`);
+        if (window.TutorialSystem?.getStep?.() === 'learn_skill') {
+            window.TutorialSystem.onEvent('skill_learned');
+        }
         await loadSkillCatalog();
         await refreshPlayerSkills();
     } catch (e) {
@@ -912,8 +927,17 @@ function openBuyDetail(catalogIndex) {
 function openSkillDetail(catalogIndex) {
     if (currentView === VIEW.FORGET) {
         detailCtrl?.openForget(catalogIndex);
-    } else {
-        detailCtrl?.openSkill(catalogIndex);
+        return;
+    }
+    if (isMagicSkillTutorial()) {
+        const phase = magicSkillTutorialPhase();
+        const entry = skillCatalog[catalogIndex];
+        const target = window.TutorialSystem?.getSkillTutorialTargetKey?.();
+        if (phase !== 'pick' || entry?.skillKey !== target) return;
+    }
+    detailCtrl?.openSkill(catalogIndex);
+    if (isMagicSkillTutorial()) {
+        window.TutorialSystem?.onEvent?.('skill_detail_opened');
     }
 }
 
@@ -1538,7 +1562,14 @@ function handleMainClick(index) {
         pendingForget = null;
         closeShopDetail();
         loadShopGold();
-        loadSkillCatalog();
+        void loadSkillCatalog().then(() => {
+            if (isMagicSkillTutorial() && magicSkillTutorialPhase() === 'main') {
+                const target = window.TutorialSystem?.getSkillTutorialTargetKey?.();
+                const idx = skillCatalog.findIndex((e) => e.skillKey === target);
+                if (idx > 0) skillScrollOffset = Math.max(0, idx * SKILL_ROW_H - 40);
+                window.TutorialSystem?.onEvent?.('skill_menu_opened');
+            }
+        });
     } else if (opt.action === 'forget') {
         currentView = VIEW.FORGET;
         hoverIndex = -1;
@@ -1601,11 +1632,27 @@ function onPointerDown(clientX, clientY) {
     }
 
     if (detailCtrl?.isOpen) {
+        if (isMagicSkillTutorial() && magicSkillTutorialPhase() !== 'detail') return;
         if (detailCtrl.handleClick(px, py)) return;
     }
 
     if (pendingLearn) {
         const btns = getLearnDialogButtons();
+        if (isMagicSkillTutorial()) {
+            const phase = magicSkillTutorialPhase();
+            if (phase === 'learn1' && inRect(px, py, btns.confirm)) {
+                pendingLearn.step = 2;
+                window.TutorialSystem?.onEvent?.('skill_learn_step1');
+                return;
+            }
+            if (phase === 'confirm' && inRect(px, py, btns.confirm)) {
+                const idx = pendingLearn.catalogIndex;
+                pendingLearn = null;
+                executeLearnSkill(idx);
+                return;
+            }
+            return;
+        }
         if (inRect(px, py, btns.confirm)) {
             if (pendingLearn.step === 1) {
                 pendingLearn.step = 2;
@@ -1657,35 +1704,41 @@ function onPointerDown(clientX, clientY) {
     }
 
     if (currentView !== VIEW.MAIN && inRect(px, py, BACK_BTN)) {
-        currentView = VIEW.MAIN;
-        pendingSell = null;
-        pendingBuy = null;
-        pendingLearn = null;
-        pendingForget = null;
-        closeShopDetail();
-        hoverBtn = null;
+        if (!isMagicSkillTutorial()) {
+            currentView = VIEW.MAIN;
+            pendingSell = null;
+            pendingBuy = null;
+            pendingLearn = null;
+            pendingForget = null;
+            closeShopDetail();
+            hoverBtn = null;
+        }
         return;
     }
 
     if (currentView === VIEW.MAIN) {
+        if (isMagicSkillTutorial() && magicSkillTutorialPhase() !== 'main') return;
         const idx = hitTestMain(px, py);
         if (idx >= 0) handleMainClick(idx);
         return;
     }
 
     if (currentView === VIEW.BUY) {
+        if (isMagicSkillTutorial()) return;
         const idx = hitTestBuy(px, py);
         if (idx >= 0) openBuyDetail(idx);
         return;
     }
 
     if (currentView === VIEW.SKILL || currentView === VIEW.FORGET) {
+        if (isMagicSkillTutorial() && magicSkillTutorialPhase() !== 'pick') return;
         const idx = hitTestSkill(px, py);
         if (idx >= 0) openSkillDetail(idx);
         return;
     }
 
     if (currentView === VIEW.SELL) {
+        if (isMagicSkillTutorial()) return;
         computeSellLayout();
         if (pendingSell) {
             if (handleQtyPointerDown(px, py, inRect, {
@@ -1890,6 +1943,31 @@ export function initMagicShop() {
 
     window.isInMagicShop = false;
     window.magicShopEntryLock = false;
+
+    window.__magicShopTutorialSkillMenuRect = () => {
+        const p = MAIN_PANEL;
+        const startY = p.y + MAIN_OPTS_START;
+        const rowY = startY + 2 * MAIN_ROW_H;
+        return { x: p.x + 10, y: rowY - 4, w: p.w - 20, h: MAIN_ROW_H - 4 };
+    };
+
+    window.__magicShopTutorialSkillRowRect = (skillKey) => {
+        const idx = skillCatalog.findIndex((e) => e.skillKey === skillKey);
+        if (idx < 0) return null;
+        return skillRowRect(idx);
+    };
+
+    window.__magicShopTutorialSkillDetailLearnRect = () => {
+        if (!detailCtrl?.isOpen) return null;
+        return detailCtrl.getPrimaryBtnRect?.() || null;
+    };
+
+    window.__magicShopTutorialLearnConfirmRect = (step) => {
+        if (!pendingLearn) return null;
+        if (step === 1 && pendingLearn.step !== 1) return null;
+        if (step === 2 && pendingLearn.step !== 2) return null;
+        return getLearnDialogButtons().confirm;
+    };
 }
 
 export function startMagicShopEntry(gridX, gridY) {
@@ -1912,6 +1990,7 @@ export function startMagicShopEntry(gridX, gridY) {
         showOverlay();
         window.isInMagicShop = true;
         window.magicShopEntryLock = false;
+        window.TutorialSystem?.refreshSkillShopSpotlight?.();
     });
 }
 

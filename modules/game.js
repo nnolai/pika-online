@@ -18,6 +18,7 @@ import { initHospital, startHospitalEntry, exitHospital, initWeaponShop, startWe
 import { initGuardQuest } from './guard_quest.js';
 import { getAdvTitleLabel } from './adventure_rank.js';
 import { returnToGameplay, playReloginFadeIn } from './relogin.js';
+import { tryStartTutorial } from './tutorial/tutorial_system.js';
 import { registerBattleLauncher } from './battle_launcher.js';
 
 function pushBattleChatBubble(playerData, text) {
@@ -285,6 +286,10 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
     player.isMoving = false;
     player.currentMapId = targetMapId;
 
+    if (targetMapId === 'map004' && window.TutorialSystem?.onEvent) {
+        window.TutorialSystem.onEvent('map004_entered');
+    }
+
     if (targetMapId === 'map004') {
         const targetLevel = options.map004Level ?? 1;
         const needsLayer = fromOtherMap || newMapConfig.currentLevel !== targetLevel;
@@ -548,6 +553,7 @@ async function initGame() {
         }
         setConnectionStatusUI('connecting');
         if (bgm) bgm.volume = 0.5;
+        tryStartTutorial().catch((e) => console.warn('[Tutorial]', e));
         requestAnimationFrame(gameLoop);
     } catch (error) { console.error("Game init failed:", error); setConnectionStatusUI('offline'); requestAnimationFrame(gameLoop); }
 }
@@ -649,6 +655,10 @@ function gameLoop(timestamp) {
         updatePartyFollow(timestamp);
         updateRemotePlayers(timestamp);
         renderLoop(timestamp);
+        const zoomStep = window.TutorialSystem?.getStep?.();
+        if (zoomStep === 'zoom_out' || zoomStep === 'zoom_in') {
+            window.TutorialSystem?.checkZoomProgress?.();
+        }
     } else {
         // 3D 地圖：主循環負責數據處理，渲染交俾 3D 引擎
         updatePartyFollow(timestamp);

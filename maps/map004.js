@@ -1,7 +1,7 @@
 import { updateLocationHud } from '../modules/hud.js';
 import { allPlayers, myId, getRemotePlayerInterpolation, getRemotePlayersForRender, sendPartyJoin, sendPartyEncounter, isRemotePlayerVisuallyMoving } from '../modules/network.js';
 import { getAdvTitleLabel } from '../modules/adventure_rank.js';
-import { PetRenderer } from '../pet/pet_renderer.js';
+import { PetRenderer, resolvePetSkin } from '../pet/pet_renderer.js';
 import { createMap004MiniPortalState, drawMap004MiniPortal, createMap004Portal3DParticleState, updateMap004Portal3DParticles, syncMap004Portal3DPoints } from './map004_portal.js';
 import {
     isPartyTrainMember as isPartyTrainMemberShared,
@@ -1247,17 +1247,17 @@ export const map004Config = {
         remote.petSprite.visible = true;
 
         let mIdStr = String(p.active_pet.monster_id);
-        const monsterId = mIdStr.includes('_') ? parseInt(mIdStr.split('_')[1], 10) : parseInt(mIdStr, 10);
+        const petSkin = resolvePetSkin(mIdStr);
         const anim = petPos.moving ? 'RUN' : 'IDLE';
-        if (!Number.isFinite(monsterId)) return;
-        if (remote.lastPetMonsterId === monsterId && remote.lastPetAnim === anim) return;
-        remote.lastPetMonsterId = monsterId;
+        if (!Number.isFinite(petSkin)) return;
+        if (remote.lastPetMonsterId === petSkin && remote.lastPetAnim === anim) return;
+        remote.lastPetMonsterId = petSkin;
         remote.lastPetAnim = anim;
         const ctx = remote.petCanvas.getContext('2d');
         ctx.clearRect(0, 0, 128, 128);
         ctx.save();
         ctx.translate(64, 124);
-        map004PetRenderer.draw(ctx, monsterId, anim, 1.2, p.face === -1);
+        map004PetRenderer.draw(ctx, petSkin, anim, 1.2, p.face === -1);
         ctx.restore();
         remote.petTexture.needsUpdate = true;
     },
@@ -1439,6 +1439,15 @@ export const map004Config = {
 
     setupMap3D2TouchAndMouseControls: function(element) {
         const self = this;
+        const notifyTutorialCam = () => {
+            if (typeof window.TutorialSystem?.onDungeonCameraChange !== 'function') return;
+            const t = self.three;
+            window.TutorialSystem.onDungeonCameraChange({
+                angleX: t.cameraAngleX,
+                angleY: t.cameraAngleY,
+                distance: t.cameraDistance,
+            });
+        };
         element.addEventListener('mousedown', e => { self.three.isViewDragging = true; self.three.lastTouchX = e.clientX; self.three.lastTouchY = e.clientY; });
         window.addEventListener('mousemove', e => {
             if (self.three.isViewDragging) {
@@ -1447,10 +1456,15 @@ export const map004Config = {
                 self.three.cameraAngleY += dy * 0.007;
                 self.three.cameraAngleY = Math.max(0.2, Math.min(1.4, self.three.cameraAngleY));
                 self.three.lastTouchX = e.clientX; self.three.lastTouchY = e.clientY;
+                notifyTutorialCam();
             }
         });
         window.addEventListener('mouseup', () => self.three.isViewDragging = false);
-        element.addEventListener('wheel', e => { e.preventDefault(); self.three.cameraDistance = Math.max(2.5, Math.min(15, self.three.cameraDistance + e.deltaY * 0.005)); }, { passive: false });
+        element.addEventListener('wheel', e => {
+            e.preventDefault();
+            self.three.cameraDistance = Math.max(2.5, Math.min(15, self.three.cameraDistance + e.deltaY * 0.005));
+            notifyTutorialCam();
+        }, { passive: false });
         element.addEventListener('touchstart', e => {
             e.preventDefault();
             for (let i = 0; i < e.changedTouches.length; i++) {
@@ -1483,10 +1497,12 @@ export const map004Config = {
                 self.three.cameraAngleY += dy * 0.01;
                 self.three.cameraAngleY = Math.max(0.2, Math.min(1.4, self.three.cameraAngleY));
                 self.three.lastTouchX = t.x; self.three.lastTouchY = t.y;
+                notifyTutorialCam();
             } else if (keys.length >= 2) {
                 let t1 = self.three.activeViewTouches[keys[0]], t2 = self.three.activeViewTouches[keys[1]], d = Math.sqrt((t1.x - t2.x) ** 2 + (t1.y - t2.y) ** 2);
                 self.three.cameraDistance = Math.max(2.5, Math.min(15, self.three.cameraDistance + (self.three.startTouchDist - d) * 0.015));
                 self.three.startTouchDist = d;
+                notifyTutorialCam();
             }
         }, { passive: false });
         window.addEventListener('touchend', e => {
@@ -2243,7 +2259,11 @@ export const map004Config = {
                 }
                 if (!fromParty) {
                     this.checkPortalTrigger(this.three.px, this.three.py);
-                    this.checkRandomEncounter();
+                    if (window.TutorialSystem?.getStep?.() === 'walk_encounter') {
+                        window.TutorialSystem.onTutorialMapStep();
+                    } else {
+                        this.checkRandomEncounter();
+                    }
                 } else if (this.isLocalPartyMember()) {
                     this.update3DPartyFollowTick();
                 }

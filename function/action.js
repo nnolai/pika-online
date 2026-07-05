@@ -180,6 +180,9 @@ function initActionSystem() {
 
         open: function() {
             if (window.isInTrade) return;
+            if (window.TutorialSystem?.isActive?.() && !window.TutorialSystem.allowGameAction('open_action')) {
+                return;
+            }
             if (window.BookSystem && typeof window.BookSystem.close === 'function') {
                 window.BookSystem.close();
             }
@@ -192,6 +195,7 @@ function initActionSystem() {
             this.renderMainMenu();
             overlay.style.display = 'block';
             setTimeout(() => { overlay.classList.add('active'); }, 10);
+            window.TutorialSystem?.onEvent?.('action_opened');
         },
 
         close: function() {
@@ -229,7 +233,7 @@ function initActionSystem() {
             if (!menu) return;
             menu.innerHTML =
                 '<div class="action-menu-title">⚡ 指令功能</div>' +
-                '<div class="action-menu-item" onclick="ActionSystem.action(\'加入隊伍\')">🤝 加入隊伍</div>' +
+                '<div class="action-menu-item" id="action-menu-join-party" onclick="ActionSystem.action(\'加入隊伍\')">🤝 加入隊伍</div>' +
                 '<div class="action-menu-item" onclick="ActionSystem.action(\'離開隊伍\')">🏃 離開隊伍</div>' +
                 '<div class="action-menu-item" onclick="ActionSystem.action(\'加入好友\')">➕ 加入好友</div>' +
                 '<div class="action-menu-item" onclick="ActionSystem.action(\'提出交易\')">💱 提出交易</div>' +

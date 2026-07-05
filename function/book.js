@@ -552,12 +552,21 @@ function initBookSystem() {
             },
 
             add: function(canvas, monsterId, scale = 1.0, animType = 'idle') {
-                let mIdStr = String(monsterId);
-                const monsterIdNumber = mIdStr.includes('_') ? parseInt(mIdStr.split('_')[1]) : parseInt(mIdStr);
-                if (isNaN(monsterIdNumber)) return;
+                const mIdStr = String(monsterId);
+                const mdb = window.MonsterDB;
+                if (!mdb && !this._monsterDbWarned) {
+                    this._monsterDbWarned = true;
+                    console.warn('[BookSystem] window.MonsterDB 未載入，寵物 skin 可能顯示錯誤');
+                }
+                let skinRow = (mdb && mdb[mIdStr] && mdb[mIdStr].id != null)
+                    ? parseInt(mdb[mIdStr].id, 10) : NaN;
+                if (isNaN(skinRow)) {
+                    skinRow = mIdStr.includes('_') ? parseInt(mIdStr.split('_')[1], 10) : parseInt(mIdStr, 10);
+                }
+                if (isNaN(skinRow)) return;
                 this.canvasesToUpdate.push({ 
                     ctx: canvas.getContext('2d'), 
-                    monsterId: monsterIdNumber, 
+                    monsterId: skinRow, 
                     w: canvas.width, 
                     h: canvas.height, 
                     scale: scale,
@@ -790,6 +799,21 @@ function initBookSystem() {
             };
         },
 
+        getEquippedAccBonuses: function() {
+            const slots = ['acc1', 'acc2', 'acc3', 'acc4'];
+            const out = { atk: 0, def: 0, agi: 0, hp: 0, mp: 0 };
+            for (const key of slots) {
+                const eq = window.playerEquipment && window.playerEquipment[key];
+                if (!eq || !eq.stats) continue;
+                out.atk += Number(eq.stats.atk) || 0;
+                out.def += Number(eq.stats.def) || 0;
+                out.agi += Number(eq.stats.agi) || 0;
+                out.hp += Number(eq.stats.hp) || 0;
+                out.mp += Number(eq.stats.mp) || 0;
+            }
+            return out;
+        },
+
         calculateCombatStats: function(bp) {
             const bpRef = this.getBpRefinementBonuses();
             const v = (bp.vit || 0) + (bpRef.vit || 0);
@@ -802,15 +826,16 @@ function initBookSystem() {
             const armor = this.getEquippedArmorBonuses();
             const feet = this.getEquippedFeetBonuses();
             const head = this.getEquippedHeadBonuses();
+            const acc = this.getEquippedAccBonuses();
             const armorMastery = this.getMasteryArmorBonuses();
             const baseMaxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
-            const maxHp = baseMaxHp + this.getMasteryHpBonus() + head.hp + armorMastery.hp;
+            const maxHp = baseMaxHp + this.getMasteryHpBonus() + head.hp + armorMastery.hp + acc.hp;
             const baseMaxMp = f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20);
-            const maxMp = baseMaxMp + this.getMasteryMpBonus() + head.mp;
+            const maxMp = baseMaxMp + this.getMasteryMpBonus() + head.mp + acc.mp;
             const baseAtk = f(20 + v + s * 3 + t * 0.5 + a * 0.5 + m * 1.5);
-            const atk = baseAtk + this.getMasteryAtkBonus() + weapon.atk;
-            const def = f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75) + armor.def + feet.def + head.def + armorMastery.def;
-            const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75) + weapon.agi + feet.agi;
+            const atk = baseAtk + this.getMasteryAtkBonus() + weapon.atk + acc.atk;
+            const def = f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75) + armor.def + feet.def + head.def + armorMastery.def + acc.def;
+            const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75) + weapon.agi + feet.agi + acc.agi;
             const minDmg = Math.max(1, f(atk * 0.1));
             const refAgi = 40;
             const hitRefBonus = this.getRefinementHitBonus();
@@ -967,6 +992,9 @@ function initBookSystem() {
                 alert('交易中無法開啟手冊');
                 return;
             }
+            if (window.TutorialSystem?.isActive?.() && !window.TutorialSystem.allowGameAction('open_book')) {
+                return;
+            }
             if (window.ActionSystem && typeof window.ActionSystem.close === 'function') {
                 window.ActionSystem.close();
             }
@@ -983,6 +1011,8 @@ function initBookSystem() {
             this.renderMainMenu();
             el.style.display = 'block';
             setTimeout(() => { el.classList.add('active'); }, 10);
+            window.TutorialSystem?.onEvent?.('book_opened');
+            window.TutorialSystem?.refreshSpotlight?.();
             
             this.boundHandleMove = this.handleMove.bind(this);
             this.boundHandleEnd = this.handleEnd.bind(this);
@@ -996,13 +1026,14 @@ function initBookSystem() {
             this.petAnimationManager.stop();
             document.getElementById('parchment-menu').innerHTML = 
                 '<div class="menu-title">📜 ' + _tx('冒險手冊') + '</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'人物狀態\')">👤 ' + _tx('人物狀態') + '</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'裝備物品\')">🎒 ' + _tx('裝備物品') + '</div>' +
+                '<div class="menu-item" id="book-menu-status" onclick="BookSystem.action(\'人物狀態\')">👤 ' + _tx('人物狀態') + '</div>' +
+                '<div class="menu-item" id="book-menu-equip" onclick="BookSystem.action(\'裝備物品\')">🎒 ' + _tx('裝備物品') + '</div>' +
                 '<div class="menu-item" onclick="BookSystem.action(\'技能列表\')">📖 ' + _tx('技能列表') + '</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'我的寵物\')">🐾 ' + _tx('我的寵物') + '</div>' +
+                '<div class="menu-item" id="book-menu-pets" onclick="BookSystem.action(\'我的寵物\')">🐾 ' + _tx('我的寵物') + '</div>' +
                 '<div class="menu-item" onclick="BookSystem.action(\'我的好友\')">👥 ' + _tx('我的好友') + '</div>' +
-                '<div class="menu-item" onclick="BookSystem.action(\'登出回城\')">🏠 ' + _tx('登出回城') + '</div>' +
+                '<div class="menu-item" id="book-menu-logout" onclick="BookSystem.action(\'登出回城\')">🏠 ' + _tx('登出回城') + '</div>' +
                 '<div style="text-align:center; margin-top:8px; cursor:pointer; font-size:11px; font-weight:bold; color:#8a6f48;" onclick="BookSystem.close()">[ ' + _tx('關閉手冊') + ' ]</div>';
+            window.TutorialSystem?.refreshSpotlight?.();
         },
 
         loadPlayerInventoryFromServer: async function() {
@@ -1040,6 +1071,15 @@ function initBookSystem() {
                             };
                         }
                     }
+                    if (slot >= 25 && slot <= 28) {
+                        stats = {
+                            atk: Number(item.atk) || 0,
+                            def: Number(item.def) || 0,
+                            agi: Number(item.ext_agi) || 0,
+                            hp: Number(item.ext_tgh) || 0,
+                            mp: Number(item.ext_mag) || 0,
+                        };
+                    }
                     const itemData = {
                         id: item.item_id,
                         count: item.quantity,
@@ -1063,6 +1103,7 @@ function initBookSystem() {
         renderInventoryPage: async function() {
             this.petAnimationManager.stop();
             this.closeItemDetail();
+            window.TutorialSystem?.clearSpotlight?.();
             const menu = document.getElementById('parchment-menu');
             menu.innerHTML = '<div class="menu-title">🎒 裝備物品</div><div style="text-align:center; padding:30px; font-weight:bold; color:#5c4731;">🎒 正在翻找包包...</div>';
 
@@ -2035,6 +2076,13 @@ function initBookSystem() {
                 const result = await res.json();
                 if (result.success) {
                     await this.renderInventoryPage();
+                    if (window.TutorialSystem?.isActive?.()) {
+                        const eq = window.playerEquipment || {};
+                        if (Number(eq.weapon?.id) === 27 && Number(eq.body?.id) === 28
+                            && Number(eq.head?.id) === 29 && Number(eq.feet?.id) === 30) {
+                            window.TutorialSystem.onEvent('gear_equipped');
+                        }
+                    }
                 } else {
                     alert(result.message || '裝備失敗');
                 }
@@ -2221,6 +2269,7 @@ function initBookSystem() {
             let contentHTML = "";
             if (tab === 'basic') {
                 const attrMap = { vit: "體力", str: "力量", tgh: "強度", agi: "速度", mag: "魔法" };
+                contentHTML += '<div id="book-bp-add-panel">';
                 for (let key in attrMap) {
                     contentHTML += '<div class="stat-row">' +
                         '<span>' + attrMap[key] + '</span>' +
@@ -2228,6 +2277,7 @@ function initBookSystem() {
                         (p.bp_points > 0 ? '<button class="add-btn" onclick="BookSystem.addPoint(\'' + key + '\')">+</button>' : '<span></span>') +
                     '</div>';
                 }
+                contentHTML += '</div>';
             } else {
                 const wb = combat.weaponBonus || {};
                 const atkHint = wb.atk ? ' <span style="font-size:9px;color:#b15b00">(+' + wb.atk + ' 裝備)</span>' : '';
@@ -2297,6 +2347,10 @@ function initBookSystem() {
                 `<div style="font-size: 10px; color: #5c4731; text-align: center; margin: 4px 0; font-weight:bold;">${isPetActive ? '寵物出戰中，自動佔據 2 號前排位' : '選擇站位 (1→4 排列)'}</div>` +
                 this.getBattlePositionButtonsHTML(currentPos) +
                 '<div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #bdab8c, #8d6e63); color:white; padding:6px;" onclick="BookSystem.renderMainMenu()">⬅️ 返回</div>';
+            window.TutorialSystem?.refreshSpotlight?.();
+            if (tab === 'basic') {
+                window.TutorialSystem?.checkAddBpComplete?.(p.bp_points);
+            }
         },
 
         computeAdvRankLabel: function(reputation) {
@@ -2409,6 +2463,9 @@ function initBookSystem() {
                         const battleCache = { bp: window.myBattleBP, skin: window.mySelectedSkin || 0 };
                         sessionStorage.setItem('player_battle_data', JSON.stringify(battleCache));
                     }
+                    if (window.TutorialSystem?.getStep?.() === 'add_bp') {
+                        window.TutorialSystem.noteBpPointAdded?.(data.new_points);
+                    }
                 }
             } catch (err) { alert("通訊失敗"); }
         },
@@ -2428,6 +2485,8 @@ function initBookSystem() {
                 const petDataString = JSON.stringify(pet).replace(/"/g, '&quot;');
                 const deployBtnLabel = isActive ? '休息' : (isDead ? '無法出戰' : '出戰');
                 const deployBtnDisabled = !isActive && isDead;
+                const deployBtnClass = (window.TutorialSystem?.getStep?.() === 'deploy_pet' && !isActive && !isDead)
+                    ? ' tutorial-pet-deploy-btn' : '';
 
                 return `
                     <div class="pet-card ${isActive ? 'active' : ''}" data-pet-id="${pet.pet_id}" onclick='BookSystem.renderPetStatusPage(${petDataString})'>
@@ -2439,7 +2498,7 @@ function initBookSystem() {
                             <div class="pet-status-tag ${isActive ? 'status-active' : (isDead ? 'status-dead' : 'status-resting')}">${isActive ? '出戰中' : (isDead ? '力竭' : '休息中')}</div>
                         </div>
                         <div class="pet-actions">
-                             <button ${deployBtnDisabled ? 'disabled style="opacity:0.45;cursor:not-allowed;"' : ''} onclick="BookSystem.updatePetStatus(event, ${pet.pet_id}, ${!isActive})">${deployBtnLabel}</button>
+                             <button class="${deployBtnClass.trim()}" ${deployBtnDisabled ? 'disabled style="opacity:0.45;cursor:not-allowed;"' : ''} onclick="BookSystem.updatePetStatus(event, ${pet.pet_id}, ${!isActive})">${deployBtnLabel}</button>
                         </div>
                     </div>
                 `;
@@ -2459,6 +2518,10 @@ function initBookSystem() {
                 this.petAnimationManager.add(canvas, canvas.dataset.monsterId, 0.45, 'idle');
             });
             this.petAnimationManager.start();
+            if (window.TutorialSystem?.getStep?.() === 'open_pets') {
+                window.TutorialSystem.onEvent('pets_opened');
+            }
+            window.TutorialSystem?.refreshSpotlight?.();
         },
 
         renderPetStatusPage: function(pet, isRenaming = false) {
@@ -2787,6 +2850,7 @@ function initBookSystem() {
         
                 if (result.success) {
                     console.log(`✅ [Book] 後端確認寵物 ${petId} 狀態已變更！`);
+                    if (toBeActive) window.TutorialSystem?.onEvent?.('pet_deployed');
                     
                     const pets = await this.fetchPets(charId);
                     const currentPet = pets.find(p => p.is_active);
@@ -3441,6 +3505,13 @@ function initBookSystem() {
         },
 
         action: function(type) {
+            if (window.TutorialSystem?.isActive?.()) {
+                if (type === '人物狀態' && !window.TutorialSystem.allowGameAction('book_bp')) return;
+                if (type === '登出回城' && !window.TutorialSystem.allowGameAction('book_logout')) return;
+                const step = window.TutorialSystem.getStep();
+                if (step === 'add_bp' && type !== '人物狀態') return;
+                if (step === 'logout_town' && type !== '登出回城') return;
+            }
             if (type === '人物狀態') this.showStatus('basic');
             else if (type === '裝備物品') this.renderInventoryPage();
             else if (type === '技能列表') this.renderSkillsPage();

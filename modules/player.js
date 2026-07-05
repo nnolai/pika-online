@@ -124,6 +124,7 @@ export function snapPlayerToGrid(gx, gy) {
 
 export function tryStepMove(dx, dy, timestamp, opts = {}) {
     if (window.isInTrade) return false;
+    if (!opts.fromParty && window.TutorialSystem?.isMoveLocked?.()) return false;
     if (window.hospitalEntryLock || window.isInHospital) return false;
     if (window.weaponShopEntryLock || window.isInWeaponShop) return false;
     if (window.magicShopEntryLock || window.isInMagicShop) return false;
@@ -363,7 +364,11 @@ export function interpolatePlayerPosition(timestamp) {
         player._moveDuration = MOVE_DURATION;
 
         if (!fromParty) {
-            checkEncounter();
+            if (window.TutorialSystem?.isActive?.() && window.TutorialSystem.getStep?.() === 'walk_encounter') {
+                window.TutorialSystem.onTutorialMapStep();
+            } else {
+                checkEncounter();
+            }
         }
 
         if (!fromParty && mapTransitionCallback && window.currentMapConfig && window.currentMapConfig.triggers) {
@@ -376,6 +381,18 @@ export function interpolatePlayerPosition(timestamp) {
                 if (trigger.type === 'hospital' && player.gridX === trigger.x && player.gridY === trigger.y) {
                     if (!window.isInHospital && !window.hospitalEntryLock && typeof window.startHospitalEntry === 'function') {
                         window.startHospitalEntry(player.gridX, player.gridY);
+                    }
+                    break;
+                }
+                if (trigger.type === 'pet_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInPetShop && !window.petShopEntryLock && typeof window.startPetShopEntry === 'function') {
+                        window.startPetShopEntry(player.gridX, player.gridY);
+                    }
+                    break;
+                }
+                if (trigger.type === 'armor_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInArmorShop && !window.armorShopEntryLock && typeof window.startArmorShopEntry === 'function') {
+                        window.startArmorShopEntry(player.gridX, player.gridY);
                     }
                     break;
                 }
@@ -400,18 +417,6 @@ export function interpolatePlayerPosition(timestamp) {
                 if (trigger.type === 'item_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
                     if (!window.isInItemShop && !window.itemShopEntryLock && typeof window.startItemShopEntry === 'function') {
                         window.startItemShopEntry(player.gridX, player.gridY);
-                    }
-                    break;
-                }
-                if (trigger.type === 'pet_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
-                    if (!window.isInPetShop && !window.petShopEntryLock && typeof window.startPetShopEntry === 'function') {
-                        window.startPetShopEntry(player.gridX, player.gridY);
-                    }
-                    break;
-                }
-                if (trigger.type === 'armor_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
-                    if (!window.isInArmorShop && !window.armorShopEntryLock && typeof window.startArmorShopEntry === 'function') {
-                        window.startArmorShopEntry(player.gridX, player.gridY);
                     }
                     break;
                 }

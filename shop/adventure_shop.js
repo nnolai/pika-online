@@ -128,6 +128,14 @@ const shopBridge = {
 
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
+function isAdventureQuestTutorial() {
+    return window.TutorialSystem?.getStep?.() === 'adventure_quest';
+}
+
+function adventureQuestTutorialPhase() {
+    return window.TutorialSystem?.getQuestTutorialPhase?.() || 'menu';
+}
+
 function getPlayerCharId() {
     if (player.char_id) return player.char_id;
     try {
@@ -828,6 +836,12 @@ function handleMainClick(index) {
                 pendingLearn = null;
                 pendingForget = null;
                 closeShopDetail();
+                if (isAdventureQuestTutorial()) {
+                    const pending = questMod().isAdventureQuestRegisterPending?.();
+                    window.TutorialSystem.onEvent('quest_menu_opened', {
+                        alreadyAdventurer: !pending,
+                    });
+                }
             }
         });
     } else if (opt.action === 'learn') {
@@ -893,6 +907,21 @@ function onPointerDown(clientX, clientY) {
     if (!visible) return;
     if (audioCtx.state === 'suspended') audioCtx.resume();
     const { px, py } = canvasPoint(clientX, clientY);
+
+    if (isAdventureQuestTutorial()) {
+        const phase = adventureQuestTutorialPhase();
+        if (phase === 'menu') {
+            if (currentView !== VIEW.MAIN) return;
+            const idx = hitTestMain(px, py);
+            if (idx === 0) handleMainClick(0);
+            return;
+        }
+        if (phase === 'register' && currentView === VIEW.QUEST) {
+            if (questMod().handleAdventureQuestPointerDown(px, py, shopBridge, W, H)) return;
+            return;
+        }
+        return;
+    }
 
     if (detailCtrl?.isOpen) {
         if (detailCtrl.handleClick(px, py)) return;
@@ -1156,6 +1185,13 @@ export function initAdventureShop() {
 
     window.isInAdventureShop = false;
     window.adventureShopEntryLock = false;
+
+    window.__adventureShopTutorialQuestMenuRect = () => {
+        const p = MAIN_PANEL;
+        const startY = p.y + MAIN_OPTS_START;
+        const rowY = startY;
+        return { x: p.x + 10, y: rowY - 4, w: p.w - 20, h: MAIN_ROW_H - 4 };
+    };
 }
 
 export function startAdventureShopEntry(gridX, gridY) {
@@ -1176,6 +1212,7 @@ export function startAdventureShopEntry(gridX, gridY) {
         showOverlay();
         window.isInAdventureShop = true;
         window.adventureShopEntryLock = false;
+        window.TutorialSystem?.refreshAdventureShopSpotlight?.();
     });
 }
 

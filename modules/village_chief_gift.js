@@ -141,6 +141,7 @@ async function claimGift(npc) {
         const { addSystemChatMessage } = await import('./chat.js');
         addSystemChatMessage(questTx('獲得初心者禮包：新手妖草 + 垃圾初心者套裝（劍・衣・帽・鞋）'));
         await syncInventoryCache(username);
+        window.TutorialSystem?.onEvent?.('chief_claimed');
     } catch {
         showBubble(npc, '連線失敗，稍後再試');
     }
@@ -168,6 +169,11 @@ export async function handleVillageChiefClick(npc) {
     }
 
     if (status.completed) {
+        if (window.TutorialSystem?.isActive?.()
+            && window.TutorialSystem.getStep?.() === 'click_chief') {
+            window.TutorialSystem.onEvent('chief_claimed');
+            return;
+        }
         showLines(npc, pickRandom(WELCOME_LINES, 2));
         return;
     }

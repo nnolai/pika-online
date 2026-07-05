@@ -177,6 +177,7 @@ function showConfirm(npc, questKey, text) {
     pendingQuestKey = questKey;
     el.querySelector('#guardQuestConfirmText').textContent = text;
     el.style.display = 'block';
+    window.TutorialSystem?.refreshSpotlight?.();
 }
 
 function hideConfirm() {
@@ -305,6 +306,9 @@ async function deliverWater(npc, questKey) {
             if (goldEl) goldEl.textContent = String(data.gold);
         }
         await syncInventoryCache(username);
+        if (window.TutorialSystem?.onEvent) {
+            window.TutorialSystem.onEvent(questKey);
+        }
     } catch {
         showBubble(npc, '連線失敗，稍後再試');
     }

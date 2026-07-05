@@ -4,6 +4,7 @@
 // 🌟 萬能拍檔粒子特效聯調版：點擊攻擊鍵播 7 幕選敵鏡頭，出手時衝到敵人正前方並在 3D 坐標觸發 2D 粒子與跳字！
 
 import { BattleRenderer3D, BATTLE_VISUAL_SCALE } from './BattleRenderer3D.js';
+import { injectTutorialAllies, pushTutorialGuideHealCommand } from '../modules/tutorial/tutorial_battle.js';
 import { getV2MagicImpactMs, getV2MagicStrikeMs } from './skill_v2_effects.js';
 import { MonsterDB } from './MonsterDB.js';
 import {
@@ -54,6 +55,10 @@ import {
     applyRefinementBonusesToUnit,
 } from './BattleEngine.js';
 import { getSkillMeta } from '../skill/skill_database.js';
+
+if (typeof window !== 'undefined') {
+    window.MonsterDB = MonsterDB;
+}
 
 /** 客戶端內建：避免 NAS 靜態快取舊版 BattleEngine.js 缺 export */
 function pickMonsterCombatAction(monsterKey, monsterDb, rng = Math.random) {
@@ -468,10 +473,10 @@ export class GameController {
                 pointer-events: auto;
             }
             .battle-result-panel {
-                width: 320px;
+                width: min(340px, 92vw);
                 max-height: 80vh;
                 overflow-y: auto;
-                padding: 14px 16px 12px;
+                padding: 10px 12px 10px;
                 border: 2px solid #cca93a;
                 border-radius: 8px;
                 background: linear-gradient(to bottom, #3a2613, #1f1409);
@@ -493,11 +498,20 @@ export class GameController {
                 background: linear-gradient(to right, transparent, #cca93a, transparent);
                 margin: 10px 0;
             }
+            .br-units-grid {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 8px;
+                margin-bottom: 6px;
+            }
             .br-section {
                 text-align: left;
-                margin-bottom: 8px;
-                padding-left: 8px;
+                margin-bottom: 6px;
+                padding-left: 6px;
                 border-left: 3px solid #cca93a;
+            }
+            .br-units-grid .br-section {
+                margin-bottom: 0;
             }
             .br-section-title {
                 font-size: 13px;
@@ -505,10 +519,15 @@ export class GameController {
                 color: #ebd068;
                 margin-bottom: 4px;
             }
-            .br-section-name {
-                font-size: 12px;
-                color: #c9b896;
+            .br-section-header {
+                font-size: 13px;
+                font-weight: bold;
+                color: #ebd068;
                 margin-bottom: 4px;
+            }
+            .br-section-header .br-section-name {
+                font-weight: normal;
+                color: #c9b896;
             }
             .br-row {
                 display: flex;
@@ -516,30 +535,18 @@ export class GameController {
                 justify-content: space-between;
                 gap: 8px;
                 font-size: 12px;
-                line-height: 1.7;
+                line-height: 1.45;
                 padding: 0 2px;
             }
-            .br-row-label { color: #a89878; flex-shrink: 0; }
-            .br-row-value { color: #7fff7f; font-weight: bold; text-align: right; }
+            .br-row-label { color: #a89878; flex-shrink: 0; min-width: 0; }
+            .br-row-value { color: #7fff7f; font-weight: bold; text-align: right; flex-shrink: 0; }
             .br-row-note { color: #8a7a62; font-size: 11px; margin-left: 4px; }
-            .br-total-row {
-                display: flex;
-                justify-content: space-between;
-                align-items: baseline;
-                margin-top: 4px;
-                padding-top: 4px;
-                border-top: 1px dashed rgba(204,169,58,0.4);
-                font-size: 13px;
-                font-weight: bold;
-            }
-            .br-total-row .br-row-label { color: #f5deb3; }
-            .br-total-row .br-row-value { color: #ebd068; font-size: 14px; }
             .br-levelup {
                 color: #7fff7f;
                 font-size: 12px;
                 font-weight: bold;
                 text-align: center;
-                margin-top: 6px;
+                margin-top: 4px;
                 text-shadow: 0 0 6px rgba(127,255,127,0.5);
             }
             .br-empty {
@@ -878,7 +885,8 @@ export class GameController {
                 this.units.push(unit);
             });
         } else {
-            const slotNumber = this.partyBattle ? SLOT_HERO_DEFAULT : this.getPlayerHomeSlotNumber();
+            const slotNumber = this.partyBattle ? SLOT_HERO_DEFAULT
+                : (this.tierInfo?.tutorialBattle ? 2 : this.getPlayerHomeSlotNumber());
             const hpMp = resolveBattleHeroHpMp(rawData, heroStats);
             const unit = {
                 id: 'player-main', side: 'blue', isHero: true, slotNumber,
@@ -908,13 +916,16 @@ export class GameController {
             const petStats = this.engine.calcStats(absoluteBP);
             const monsterIdNumber = resolvePetMonsterId(pet.monster_id);
 
+            const petSlot = this.tierInfo?.tutorialBattle ? 7 : SLOT_PET_DEFAULT;
             const unit = {
-                id: `player-pet-${pet.pet_id || ''}`, side: 'blue', isHero: false, slotNumber: SLOT_PET_DEFAULT,
+                id: `player-pet-${pet.pet_id || ''}`, side: 'blue', isHero: false, slotNumber: petSlot,
                 name: pet.name || pet.pet_name || '寵物', level: petLevel, ...petStats,
                 curHp: pet.hp ?? petStats.hp, maxHp: petStats.hp,
                 curMp: pet.mp ?? petStats.mp, maxMp: petStats.mp,
                 alive: true, isDefending: false, isFleeing: false,
-                pet_id: monsterIdNumber, ai_commands: pet.ai_commands || []
+                pet_id: monsterIdNumber,
+                monsterKey: pet.monster_id,
+                ai_commands: pet.ai_commands || []
             };
             this.initUnitPos3D(unit, true);
             this.units.push(unit);
@@ -1018,6 +1029,10 @@ export class GameController {
             });
         }
 
+        if (this.tierInfo?.tutorialBattle) {
+            injectTutorialAllies(this);
+        }
+
         if (window.myId) {
             if (this.pvpBattle) {
                 const mine = this.partyMembers.find(m => m.socketId === window.myId);
@@ -1038,7 +1053,7 @@ export class GameController {
             const owned = this.getOwnerUnitIds();
             return this.units.filter(u => u.isHero && u.alive && owned.includes(u.id));
         }
-        return this.units.filter(u => u.side === 'blue' && u.isHero && u.alive);
+        return this.units.filter(u => u.side === 'blue' && u.isHero && u.alive && !u.tutorialAlly);
     }
 
     getCurrentDecisionUnit() {
@@ -1854,6 +1869,16 @@ export class GameController {
         const curUnit = this.getCurrentDecisionUnit();
         if (!curUnit) return;
 
+        const menuKeys = ['attack', 'defense', 'skill', 'item', 'position', 'flee'];
+        const allowed = this.tierInfo?.allowedMenus;
+        if (allowed && !allowed.includes(menuKeys[cmdIndex])) return;
+        if (this.tierInfo?.disableFlee && cmdIndex === 5) return;
+
+        if (this.tierInfo?.tutorialBattle && window.TutorialSystem?.onEvent) {
+            if (cmdIndex === 4) window.TutorialSystem.onEvent('battle_position');
+            if (cmdIndex === 0) window.TutorialSystem.onEvent('battle_attack');
+        }
+
         switch (cmdIndex) {
             case 0:
                 this.gameState.phase = 'select_target';
@@ -2347,18 +2372,13 @@ export class GameController {
         return `組隊加成 (${summary.partySize}人 ${rate}%)`;
     }
 
-    _buildExpUnitSection({ sectionLabel, name, rows, total, leveledUp, showWhenLose = false }) {
+    _buildExpUnitSection({ sectionLabel, name, rows, leveledUp, showWhenLose = false }) {
         if (!rows.length && !showWhenLose) return '';
         const rowHtml = rows.map(r => this._buildExpRow(r.label, r.value, r.note || '')).join('');
-        const totalHtml = total > 0 || showWhenLose
-            ? `<div class="br-total-row"><span class="br-row-label">合計</span><span class="br-row-value">+${total} EXP</span></div>`
-            : '';
         const levelHtml = leveledUp ? '<div class="br-levelup">★ 升級了！</div>' : '';
         return `<div class="br-section">
-            <div class="br-section-title">${sectionLabel}</div>
-            <div class="br-section-name">${name}</div>
+            <div class="br-section-header">${sectionLabel} · <span class="br-section-name">${name}</span></div>
             ${rowHtml}
-            ${totalHtml}
             ${levelHtml}
         </div>`;
     }
@@ -2372,15 +2392,14 @@ export class GameController {
         }
 
         const heroRows = [];
-        if (summary.killExp > 0) heroRows.push({ label: '尾刀擊殺', value: summary.killExp, note: `(${summary.heroKills} 擊)` });
+        if (summary.killExp > 0) heroRows.push({ label: `尾刀 ${summary.heroKills} 隻`, value: summary.killExp });
         if (summary.healCharExp > 0) {
             const healNotes = [];
-            if (summary.recoverUses > 0) healNotes.push(`單體 ${summary.recoverUses}`);
-            if (summary.groupHealUses > 0) healNotes.push(`三連 ${summary.groupHealUses}`);
+            if (summary.recoverUses > 0) healNotes.push(`單體${summary.recoverUses}`);
+            if (summary.groupHealUses > 0) healNotes.push(`三連${summary.groupHealUses}`);
             heroRows.push({
-                label: '治療魔法',
+                label: healNotes.length ? `治療 · ${healNotes.join('·')}` : '治療',
                 value: summary.healCharExp,
-                note: healNotes.length ? `(${healNotes.join(' · ')} 次)` : '',
             });
         }
         if (summary.partyBonusExp > 0) heroRows.push({ label: this._partyBonusLabel(summary), value: summary.partyBonusExp });
@@ -2389,7 +2408,6 @@ export class GameController {
             sectionLabel: '角色',
             name: summary.heroName,
             rows: heroRows,
-            total: summary.heroExp || 0,
             leveledUp: summary.heroLeveledUp,
             showWhenLose: summary.win,
         });
@@ -2398,22 +2416,25 @@ export class GameController {
         const hasPet = summary.hasPet ?? !!(this.tierInfo?.pet || window.player?.active_pet);
         if (hasPet) {
             const petRows = [];
-            if ((summary.petKillExp ?? 0) > 0) petRows.push({ label: '尾刀擊殺', value: summary.petKillExp, note: `(${summary.petKills} 擊)` });
+            if ((summary.petKillExp ?? 0) > 0) petRows.push({ label: `尾刀 ${summary.petKills} 隻`, value: summary.petKillExp });
             if (summary.partyBonusExp > 0) petRows.push({ label: this._partyBonusLabel(summary), value: summary.partyBonusExp });
             petSection = this._buildExpUnitSection({
                 sectionLabel: '寵物',
                 name: summary.petName,
                 rows: petRows,
-                total: summary.petExp || 0,
                 leveledUp: summary.petLeveledUp,
                 showWhenLose: summary.win,
             });
         }
 
+        const unitsHtml = heroSection && petSection
+            ? `<div class="br-units-grid">${heroSection}${petSection}</div>`
+            : [heroSection, petSection].filter(Boolean).join('');
+
         const lootSection = this._buildLootResultHtml(summary.lootItems, summary.win);
         const skillSection = this._buildSkillExpResultHtml(summary.skillExpReport);
 
-        return [heroSection, petSection, lootSection, skillSection].filter(Boolean).join('');
+        return [unitsHtml, lootSection, skillSection].filter(Boolean).join('');
     }
 
     _buildSkillExpResultHtml(skillExpReport) {
@@ -2732,8 +2753,11 @@ export class GameController {
         this.menuZone.style.display = 'none';
         if (this.timerDisplayEl) this.timerDisplayEl.style.display = 'none';
 
-        const aiUnits = this.units.filter(u => u.alive && (!u.isHero || u.side === 'red'));
+        const aiUnits = this.units.filter(u => u.alive && (u.tutorialAlly || !u.isHero || u.side === 'red'));
         aiUnits.forEach(unit => {
+            if (unit.id === 'tutorial-guide') {
+                if (pushTutorialGuideHealCommand(this, unit, this.commandQueue)) return;
+            }
             const isPetUnit = unit.id.startsWith('player-pet') || unit.id === 'pet-main'
                 || (unit.side === 'blue' && unit.id.startsWith('pet-'));
             if (this.tierInfo?.gatherBattle && unit.side === 'red') {
@@ -2816,7 +2840,8 @@ export class GameController {
                 if (aliveHeroes.length === 0) return;
                 const traitAction = pickMonsterCombatAction(unit.monsterKey, MonsterDB);
                 if (traitAction) {
-                    if (traitAction.type === 'skip') return;
+                    if (traitAction.type === 'skip'
+                        || (this.tierInfo?.tutorialBattle && traitAction.type === 'skill')) return;
                     if (traitAction.type === 'defense') {
                         this.commandQueue.push({ attackerId: unit.id, type: 'defense' });
                         return;
@@ -4367,7 +4392,10 @@ export class GameController {
                 const groupHealUses = this.skillUseCounts?.ml_v2_group_heal || 0;
                 const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
                 const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
-                const heroExp = killExp + healCharExp + partyBonusExp;
+                let heroExp = killExp + healCharExp + partyBonusExp;
+                if (this.tierInfo?.minHeroExpGain) {
+                    heroExp = Math.max(heroExp, this.tierInfo.minHeroExpGain);
+                }
                 const kills = win
                     ? this.killLog.filter(k => k.monsterKey).map(k => ({ monsterKey: k.monsterKey }))
                     : [];
@@ -4512,6 +4540,9 @@ export class GameController {
             && window.currentMapConfig.currentLevel === 10
             && typeof window.currentMapConfig.onFloor10GuardVictory === 'function') {
             window.currentMapConfig.onFloor10GuardVictory();
+        }
+        if (win && this.tierInfo?.tutorialBattle && window.TutorialSystem?.onEvent) {
+            window.TutorialSystem.onEvent('battle_won');
         }
     }
 

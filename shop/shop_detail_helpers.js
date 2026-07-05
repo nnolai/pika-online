@@ -260,6 +260,10 @@ export function createShopDetailController(deps) {
         return true;
     }
 
+    function getPrimaryBtnRect() {
+        return state.layout?.primaryBtn || null;
+    }
+
     return {
         get isOpen() { return !!state.pending; },
         get scroll() { return state.scroll; },
@@ -272,6 +276,7 @@ export function createShopDetailController(deps) {
         openForget,
         openSell,
         buildContent,
+        getPrimaryBtnRect,
         draw,
         getScrollMax,
         handleWheel,

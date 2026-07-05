@@ -731,6 +731,10 @@ async function performHeal(index, { partialMp = false } = {}) {
         } else {
             showToast('✨ 治療完成');
         }
+        if (window.TutorialSystem?.getStep?.() === 'hospital') {
+            if (index === 1) window.TutorialSystem.onEvent('hospital_hp_done');
+            else if (index === 2) window.TutorialSystem.onEvent('hospital_pet_done');
+        }
     } catch (e) {
         console.error('[hospital] heal failed', e);
         playDeclineSound();
@@ -740,7 +744,20 @@ async function performHeal(index, { partialMp = false } = {}) {
 
 async function executeHeal(index) {
     const preview = getOptionPreview(index);
+    const tutorialDemo = window.TutorialSystem?.getStep?.() === 'hospital';
     if (!preview.canHeal) {
+        if (tutorialDemo && index === 1) {
+            playHealSound();
+            showToast('✨ 教學示範：回復 HP');
+            window.TutorialSystem?.onEvent?.('hospital_hp_done');
+            return;
+        }
+        if (tutorialDemo && index === 2) {
+            playHealSound();
+            showToast('✨ 教學示範：寵物全恢復');
+            window.TutorialSystem?.onEvent?.('hospital_pet_done');
+            return;
+        }
         if (index === 2) {
             showToast(allPetsState.length === 0 ? 'ℹ️ 無寵物' : 'ℹ️ 寵物已滿');
         } else {
@@ -873,6 +890,11 @@ export function initHospital() {
 
     window.isInHospital = false;
     window.hospitalEntryLock = false;
+
+    window.__hospitalTutorialHealRects = () => ({
+        hp: getOptionRowRect(1),
+        pet: getOptionRowRect(2),
+    });
 }
 
 export function startHospitalEntry(gridX, gridY) {
@@ -889,6 +911,7 @@ export function startHospitalEntry(gridX, gridY) {
         showOverlay();
         window.isInHospital = true;
         window.hospitalEntryLock = false;
+        window.TutorialSystem?.onHospitalEnter?.();
     });
 }
 
@@ -903,5 +926,8 @@ export function exitHospital() {
         snapPlayerToGrid(entryGridX, 23);
         sendPlayerState(player);
         window.hospitalEntryLock = false;
+        if (window.TutorialSystem?.getStep?.() === 'hospital') {
+            window.TutorialSystem.onEvent('hospital_exit');
+        }
     });
 }

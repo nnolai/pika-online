@@ -3,7 +3,7 @@
 // 🌟 萬能拍檔極致融合版：出手攻擊時換上你指定的 2 幕精確追蹤特寫！
 // 🌟 原生 3D 震屏 ＋ Canvas 2D 特效動態投影，打擊感爽快度直接拉滿！
 
-import { PetRenderer } from '../pet/pet_renderer.js';
+import { PetRenderer, resolvePetSkin } from '../pet/pet_renderer.js';
 import { AttackEffects } from './attack_effects.js';
 import { CounterGatherFX } from './counter_effects.js';
 import { SpeechBubbleFX } from './speech_bubble.js';
@@ -2040,7 +2040,8 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             const charPos = u.pos3D || this.getSlot3D(u.slotNumber);
             const petFlip = this.getPetFlip(u, charPos);
             const petAnimSpeed = (u.moving || u.isFleeing) ? 1 : (u.combatSlowMove ? 2 : 1);
-            this.petRenderer.draw(targetCtx, u.pet_id, petAnim, PET_DRAW_SCALE, petFlip, petAnimSpeed);
+            const petSkin = resolvePetSkin(u.monsterKey || (u.pet_id ? `monster_${String(u.pet_id).padStart(3, '0')}` : null));
+            this.petRenderer.draw(targetCtx, petSkin, petAnim, PET_DRAW_SCALE, petFlip, petAnimSpeed);
             targetCtx.restore();
         }
 

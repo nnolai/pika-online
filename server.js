@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_4_7_2026_28';
+const CLIENT_BUILD = 'ver_5_7_2026_20';
 
 const express = require('express');
 const https = require('https'); 
@@ -780,6 +780,10 @@ const VILLAGE_CHIEF_QUEST_KEY = 'village_chief_starter';
 const VILLAGE_CHIEF_PERIOD = 'lifetime';
 const VILLAGE_CHIEF_PET = 'monster_056';
 const VILLAGE_CHIEF_ITEMS = [27, 28, 29, 30];
+const TUTORIAL_DONE_KEY = 'newbie_tutorial_done';
+const TUTORIAL_DONE_PERIOD = 'lifetime';
+const TUTORIAL_GOLD_KEY = 'tutorial_water_gold';
+const TUTORIAL_RING_ITEM = 31;
 const VILLAGE_CHIEF_MAX_PETS = 5;
 const VILLAGE_CHIEF_REQUIRED_BAG = 4;
 
@@ -1051,6 +1055,21 @@ async function grantShopItem(username, itemId, qty, tx) {
         grantedQty++;
     }
     return { itemId, qty: grantedQty };
+}
+
+async function grantTutorialRing(username, tx) {
+    const { all, run } = tx;
+    const slot = await findEmptyBagSlot(all, username);
+    if (slot == null) throw new Error('背包已滿');
+    const db = loadItemDatabase();
+    const meta = db[String(TUTORIAL_RING_ITEM)] || db[TUTORIAL_RING_ITEM];
+    const maxDur = meta?.durability ?? 20;
+    const cols = statsToDbColumns(meta?.stats);
+    await run(
+        'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity, current_dur, max_dur, atk, def, ext_mag, ext_str, ext_tgh, ext_agi, ext_vit) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [username, TUTORIAL_RING_ITEM, slot, maxDur, maxDur, cols.atk, cols.def, cols.ext_mag, cols.ext_str, cols.ext_tgh, cols.ext_agi, cols.ext_vit]
+    );
+    return { itemId: TUTORIAL_RING_ITEM, slotId: slot };
 }
 
 async function grantCraftedWeapon(username, itemId, creatorName, skillLv, weaponTier, tx) {
@@ -2171,6 +2190,112 @@ app.post('/village-chief-gift-claim', async (req, res) => {
             return res.status(400).json({ success: false, message: '背包空位不足（需要 4 格），整理後再來領取' });
         }
         res.status(500).json({ success: false, message: msg });
+    }
+});
+
+app.get('/tutorial-status', async (req, res) => {
+    const charId = parseInt(req.query.charId, 10);
+    if (!charId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const userRows = await dbAll('SELECT level, exp FROM users WHERE id = ?', [charId]);
+        if (userRows.length === 0) {
+            return res.status(404).json({ success: false, message: '找不到角色' });
+        }
+        const user = userRows[0];
+        const doneRows = await dbAll(
+            'SELECT id FROM Player_Daily_Quests WHERE char_id = ? AND quest_key = ? AND period_key = ?',
+            [charId, TUTORIAL_DONE_KEY, TUTORIAL_DONE_PERIOD]
+        );
+        const done = doneRows.length > 0;
+        const eligible = !done && Number(user.level) === 1 && Number(user.exp) === 0;
+        res.json({ success: true, eligible, done, level: user.level, exp: user.exp });
+    } catch (err) {
+        console.error('[API /tutorial-status]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/tutorial-complete', async (req, res) => {
+    const { charId, username } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || !username) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id FROM users WHERE id = ? AND username = ?', [cid, username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+
+            const doneRows = await all(
+                'SELECT id FROM Player_Daily_Quests WHERE char_id = ? AND quest_key = ? AND period_key = ?',
+                [cid, TUTORIAL_DONE_KEY, TUTORIAL_DONE_PERIOD]
+            );
+            if (doneRows.length > 0) {
+                return { success: false, message: '已完成新手教學' };
+            }
+
+            const emptyBagSlots = await countEmptyBagSlots(all, username);
+            if (emptyBagSlots < 1) {
+                return { success: false, message: '背包空位不足，整理後再領取獎勵' };
+            }
+
+            const granted = await grantTutorialRing(username, { all, run });
+            await run(
+                'INSERT INTO Player_Daily_Quests (char_id, quest_key, period_key) VALUES (?, ?, ?)',
+                [cid, TUTORIAL_DONE_KEY, TUTORIAL_DONE_PERIOD]
+            );
+            return { success: true, itemId: granted.itemId, slotId: granted.slotId };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /tutorial-complete]', err);
+        const msg = err.message || 'DB error';
+        if (msg.includes('背包已滿')) {
+            return res.status(400).json({ success: false, message: '背包空位不足，整理後再領取獎勵' });
+        }
+        res.status(500).json({ success: false, message: msg });
+    }
+});
+
+app.post('/tutorial-grant-gold', async (req, res) => {
+    const { charId, amount } = req.body;
+    const cid = parseInt(charId, 10);
+    const goldAmount = Math.max(0, parseInt(amount, 10) || 0);
+    if (!cid || goldAmount <= 0) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id, gold FROM users WHERE id = ?', [cid]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+
+            const doneRows = await all(
+                'SELECT id FROM Player_Daily_Quests WHERE char_id = ? AND quest_key = ? AND period_key = ?',
+                [cid, TUTORIAL_GOLD_KEY, TUTORIAL_DONE_PERIOD]
+            );
+            if (doneRows.length > 0) {
+                return { success: true, alreadyGranted: true, gold: userRows[0].gold };
+            }
+
+            await run('UPDATE users SET gold = COALESCE(gold, 0) + ? WHERE id = ?', [goldAmount, cid]);
+            await run(
+                'INSERT INTO Player_Daily_Quests (char_id, quest_key, period_key) VALUES (?, ?, ?)',
+                [cid, TUTORIAL_GOLD_KEY, TUTORIAL_DONE_PERIOD]
+            );
+            const updated = await all('SELECT gold FROM users WHERE id = ?', [cid]);
+            return { success: true, gold: updated[0]?.gold ?? 0, granted: goldAmount };
+        });
+        res.json(result);
+    } catch (err) {
+        console.error('[API /tutorial-grant-gold]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
     }
 });
 

@@ -136,6 +136,15 @@ let sellDropZone = null;
 
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
+function isWeaponSkillTutorial() {
+    return window.TutorialSystem?.getStep?.() === 'learn_skill'
+        && window.TutorialSystem?.getClassChoice?.() !== 'mage';
+}
+
+function weaponSkillTutorialPhase() {
+    return window.TutorialSystem?.getSkillTutorialPhase?.() || 'main';
+}
+
 function getPlayerCharId() {
     if (player.char_id) return player.char_id;
     try {
@@ -562,6 +571,9 @@ function openLearnConfirm(index) {
         return;
     }
     pendingLearn = { catalogIndex: index, step: 1 };
+    if (window.TutorialSystem?.getStep?.() === 'learn_skill') {
+        window.TutorialSystem.onEvent('skill_learn_opened');
+    }
 }
 
 function drawLearnConfirmDialog() {
@@ -667,6 +679,9 @@ async function executeLearnSkill(index) {
         playCoinSound();
         createSparks(W / 2, H * 0.45);
         showToast(`✅ 學會 ${data.name}`);
+        if (window.TutorialSystem?.getStep?.() === 'learn_skill') {
+            window.TutorialSystem.onEvent('skill_learned');
+        }
         await loadSkillCatalog();
     } catch (e) {
         playDeclineSound();
@@ -766,11 +781,23 @@ function openBuyDetail(catalogIndex) {
 }
 
 function openSkillDetail(catalogIndex) {
+    if (isWeaponSkillTutorial()) {
+        const phase = weaponSkillTutorialPhase();
+        const entry = skillCatalog[catalogIndex];
+        const target = window.TutorialSystem?.getSkillTutorialTargetKey?.();
+        if (phase !== 'pick' || entry?.skillKey !== target) return;
+    }
     detailCtrl?.openSkill(catalogIndex);
+    if (isWeaponSkillTutorial()) {
+        window.TutorialSystem?.onEvent?.('skill_detail_opened');
+    }
 }
 
 function openSellDetail(slotIndex) {
     detailCtrl?.openSell(slotIndex);
+    if (window.TutorialSystem?.getStep?.() === 'sell_mark') {
+        window.TutorialSystem.onEvent('weapon_mark_detail_opened');
+    }
 }
 
 function drawPendingDetail() {
@@ -1180,6 +1207,11 @@ function openSellConfirm(slotIndex) {
         qty: 1,
         unitPrice,
     };
+    computeSellLayout();
+    if (window.TutorialSystem?.getStep?.() === 'sell_mark') {
+        window.TutorialSystem.onEvent('weapon_mark_selected');
+        requestAnimationFrame(() => window.TutorialSystem?.refreshWeaponShopSpotlight?.());
+    }
 }
 
 function hitTestMain(px, py) {
@@ -1337,6 +1369,9 @@ async function executeSell() {
         playCoinSound();
         createSparks(SELL_COUNTER_X + SELL_COUNTER_W / 2, sellCounterLayout.y + 40);
         showToast(`✅ 賣出 +${data.earned}G`);
+        if (window.TutorialSystem?.getStep?.() === 'sell_mark') {
+            window.TutorialSystem.onEvent('mark_sold');
+        }
     } catch (e) {
         console.error('[weapon_shop] sell failed', e);
         playDeclineSound();
@@ -1363,14 +1398,25 @@ function handleMainClick(index) {
         hoverIndex = -1;
         pendingSell = null;
         loadShopGold();
-        loadShopInventory();
+        void loadShopInventory().then(() => {
+            if (window.TutorialSystem?.getStep?.() === 'sell_mark') {
+                window.TutorialSystem.onEvent('weapon_sell_opened');
+            }
+        });
     } else if (opt.action === 'skill') {
         currentView = VIEW.SKILL;
         hoverIndex = -1;
         skillScrollOffset = 0;
         pendingLearn = null;
         loadShopGold();
-        loadSkillCatalog();
+        void loadSkillCatalog().then(() => {
+            if (isWeaponSkillTutorial() && weaponSkillTutorialPhase() === 'main') {
+                const target = window.TutorialSystem?.getSkillTutorialTargetKey?.();
+                const idx = skillCatalog.findIndex((e) => e.skillKey === target);
+                if (idx > 0) skillScrollOffset = Math.max(0, idx * SKILL_ROW_H - 40);
+                window.TutorialSystem?.onEvent?.('skill_menu_opened');
+            }
+        });
     }
 }
 
@@ -1425,11 +1471,27 @@ function onPointerDown(clientX, clientY) {
     }
 
     if (detailCtrl?.isOpen) {
+        if (isWeaponSkillTutorial() && weaponSkillTutorialPhase() !== 'detail') return;
         if (detailCtrl.handleClick(px, py)) return;
     }
 
     if (pendingLearn) {
         const btns = getLearnDialogButtons();
+        if (isWeaponSkillTutorial()) {
+            const phase = weaponSkillTutorialPhase();
+            if (phase === 'learn1' && inRect(px, py, btns.confirm)) {
+                pendingLearn.step = 2;
+                window.TutorialSystem?.onEvent?.('skill_learn_step1');
+                return;
+            }
+            if (phase === 'confirm' && inRect(px, py, btns.confirm)) {
+                const idx = pendingLearn.catalogIndex;
+                pendingLearn = null;
+                executeLearnSkill(idx);
+                return;
+            }
+            return;
+        }
         if (inRect(px, py, btns.confirm)) {
             if (pendingLearn.step === 1) {
                 pendingLearn.step = 2;
@@ -1455,33 +1517,39 @@ function onPointerDown(clientX, clientY) {
     }
 
     if (currentView !== VIEW.MAIN && inRect(px, py, BACK_BTN)) {
-        currentView = VIEW.MAIN;
-        pendingSell = null;
-        pendingBuy = null;
-        pendingLearn = null;
-        hoverBtn = null;
+        if (!isWeaponSkillTutorial()) {
+            currentView = VIEW.MAIN;
+            pendingSell = null;
+            pendingBuy = null;
+            pendingLearn = null;
+            hoverBtn = null;
+        }
         return;
     }
 
     if (currentView === VIEW.MAIN) {
+        if (isWeaponSkillTutorial() && weaponSkillTutorialPhase() !== 'main') return;
         const idx = hitTestMain(px, py);
         if (idx >= 0) handleMainClick(idx);
         return;
     }
 
     if (currentView === VIEW.BUY) {
+        if (isWeaponSkillTutorial()) return;
         const idx = hitTestBuy(px, py);
         if (idx >= 0) openBuyDetail(idx);
         return;
     }
 
     if (currentView === VIEW.SKILL) {
+        if (isWeaponSkillTutorial() && weaponSkillTutorialPhase() !== 'pick') return;
         const idx = hitTestSkill(px, py);
         if (idx >= 0) openSkillDetail(idx);
         return;
     }
 
     if (currentView === VIEW.SELL) {
+        if (isWeaponSkillTutorial()) return;
         computeSellLayout();
         if (pendingSell) {
             if (handleQtyPointerDown(px, py, inRect, {
@@ -1710,6 +1778,68 @@ export function initWeaponShop() {
 
     window.isInWeaponShop = false;
     window.weaponShopEntryLock = false;
+
+    window.__weaponShopTutorialMarkRect = () => {
+        computeSellLayout();
+        for (let i = 0; i < INV_SLOTS; i++) {
+            const item = shopInventory[i];
+            if (item && (String(item.id) === '251' || Number(item.id) === 251)) return slotRect(i);
+        }
+        return null;
+    };
+
+    window.__weaponShopTutorialSellBtnRect = () => {
+        const p = MAIN_PANEL;
+        const startY = p.y + MAIN_OPTS_START;
+        const sellRowY = startY + 1 * MAIN_ROW_H;
+        return {
+            x: p.x + 10,
+            y: sellRowY - 4,
+            w: p.w - 20,
+            h: MAIN_ROW_H - 4,
+        };
+    };
+
+    window.__weaponShopTutorialConfirmRect = () => {
+        computeSellLayout();
+        if (!sellBtnConfirm) return null;
+        return {
+            x: sellBtnConfirm.x,
+            y: sellBtnConfirm.y,
+            w: sellBtnConfirm.w,
+            h: sellBtnConfirm.h,
+        };
+    };
+
+    window.__weaponShopTutorialSkillMenuRect = () => {
+        const p = MAIN_PANEL;
+        const startY = p.y + MAIN_OPTS_START;
+        const rowY = startY + 3 * MAIN_ROW_H;
+        return { x: p.x + 10, y: rowY - 4, w: p.w - 20, h: MAIN_ROW_H - 4 };
+    };
+
+    window.__weaponShopTutorialSkillRowRect = (skillKey) => {
+        const idx = skillCatalog.findIndex((e) => e.skillKey === skillKey);
+        if (idx < 0) return null;
+        return skillRowRect(idx);
+    };
+
+    window.__weaponShopTutorialSellDetailRect = () => {
+        if (!detailCtrl?.isOpen) return null;
+        return detailCtrl.getPrimaryBtnRect?.() || null;
+    };
+
+    window.__weaponShopTutorialSkillDetailLearnRect = () => {
+        if (!detailCtrl?.isOpen) return null;
+        return detailCtrl.getPrimaryBtnRect?.() || null;
+    };
+
+    window.__weaponShopTutorialLearnConfirmRect = (step) => {
+        if (!pendingLearn) return null;
+        if (step === 1 && pendingLearn.step !== 1) return null;
+        if (step === 2 && pendingLearn.step !== 2) return null;
+        return getLearnDialogButtons().confirm;
+    };
 }
 
 export function startWeaponShopEntry(gridX, gridY) {
@@ -1729,6 +1859,8 @@ export function startWeaponShopEntry(gridX, gridY) {
         showOverlay();
         window.isInWeaponShop = true;
         window.weaponShopEntryLock = false;
+        window.TutorialSystem?.refreshWeaponShopSpotlight?.();
+        window.TutorialSystem?.refreshSkillShopSpotlight?.();
     });
 }
 

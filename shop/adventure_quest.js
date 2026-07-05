@@ -596,6 +596,9 @@ async function executeRegister(shop) {
         shop.showToast('✅ 歡迎，F級冒險家！');
         questState.pendingRegister = false;
         await loadAdventureQuestStatus(shop);
+        if (window.TutorialSystem?.getStep?.() === 'adventure_quest') {
+            window.TutorialSystem.onEvent('quest_registered');
+        }
         if (window.player) {
             window.player.is_adventurer = 1;
             window.player.adv_title = data.rankLabel || 'F級冒險家';
@@ -758,10 +761,12 @@ export function updateAdventureQuestHover(px, py, shop, W, H) {
 export function handleAdventureQuestPointerDown(px, py, shop, W, H) {
     if (questState.pendingRegister) {
         const btns = getRegisterDialogButtons();
+        const tut = window.TutorialSystem?.getStep?.() === 'adventure_quest';
         if (shop.inRect(px, py, btns.yes)) {
             executeRegister(shop);
             return true;
         }
+        if (tut) return true;
         if (shop.inRect(px, py, btns.no)) {
             questState.pendingRegister = false;
             shop.setCurrentViewMain();
@@ -855,3 +860,5 @@ export function isAdventureQuestTouchScrollActive() {
 export function isAdventureQuestRegisterPending() {
     return questState.pendingRegister;
 }
+
+window.__adventureQuestRegisterYesRect = () => getRegisterDialogButtons().yes;

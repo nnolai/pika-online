@@ -817,12 +817,18 @@ function openBookFromChat() {
         alert('交易中無法開啟手冊');
         return;
     }
+    if (window.TutorialSystem?.isActive?.() && !window.TutorialSystem.allowGameAction('open_book')) {
+        return;
+    }
     if (window.BookSystem && typeof window.BookSystem.open === 'function') {
         window.BookSystem.open();
     }
 }
 
 function openActionFromChat() {
+    if (window.TutorialSystem?.isActive?.() && !window.TutorialSystem.allowGameAction('open_action')) {
+        return;
+    }
     if (window.ActionSystem && typeof window.ActionSystem.open === 'function') {
         window.ActionSystem.open();
     }

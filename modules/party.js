@@ -21,6 +21,7 @@ import {
     getWorldTravelVector,
     sanitizeTrailHistory,
 } from './party_trail.js';
+import { TUTORIAL_GUIDE_ID, getGuide } from './tutorial/tutorial_guide.js';
 
 let trainState = { frontId: null, lastFrontGrid: null };
 let lastMapSyncKey = '';
@@ -157,8 +158,9 @@ function getFrontMoveSync(front, now) {
         startTime = player.moveStartTime;
         duration = player._moveDuration || MOVE_DURATION;
     } else {
-        if (front.localMoveStartTime <= 0) return null;
-        startTime = front.localMoveStartTime;
+        const startField = front.id === TUTORIAL_GUIDE_ID ? 'moveStartTime' : 'localMoveStartTime';
+        if (front[startField] <= 0) return null;
+        startTime = front[startField];
         duration = MOVE_DURATION;
     }
     const prog = Math.min((now - startTime) / duration, 1);
@@ -221,6 +223,7 @@ function getFrontPlayerId(party) {
 
 function getFrontPlayer(frontId) {
     if (frontId === myId) return player;
+    if (frontId === TUTORIAL_GUIDE_ID) return getGuide();
     return allPlayers[frontId] || null;
 }
 
@@ -361,11 +364,29 @@ async function handleCanvasPointer(clientX, clientY) {
         window.isJoinMode = false;
         const canvas = document.getElementById('gCanvas');
         if (canvas) canvas.style.cursor = 'default';
+        if (targetId === TUTORIAL_GUIDE_ID && window.TutorialSystem?.getStep?.() === 'click_guide') {
+            window.myCurrentParty = {
+                leader: TUTORIAL_GUIDE_ID,
+                leaderName: '新手解說員',
+                members: [myId],
+                tutorial: true,
+            };
+            player.disablePetStroll = true;
+            window.TutorialSystem?.onEvent?.('guide_joined');
+            return;
+        }
         sendPartyJoin(targetId);
         return;
     }
 
-    const { pickNpcAtCanvas, handleNpcClick } = await import('./rendering.js');
+    const { pickNpcAtCanvas, handleNpcClick, findNpcByAction, isTutorialNpcClick } = await import('./rendering.js');
+    if (window.TutorialSystem?.getStep?.() === 'click_chief') {
+        const chief = findNpcByAction('village_chief_gift');
+        if (chief && isTutorialNpcClick(clientX, clientY, chief, { expand: 1.4 })) {
+            handleNpcClick(chief);
+            return;
+        }
+    }
     const npc = pickNpcAtCanvas(clientX, clientY);
     if (npc) handleNpcClick(npc);
     } finally {
@@ -377,6 +398,9 @@ window.setJoinMode = setJoinMode;
 
 export function setJoinMode(enabled) {
     window.isJoinMode = !!enabled;
+    if (enabled && window.TutorialSystem?.onEvent) {
+        window.TutorialSystem.onEvent('join_mode');
+    }
     if (enabled && window.setGatherTargetMode) window.setGatherTargetMode(false);
     if (enabled && window.setFriendMode) window.setFriendMode(false);
     if (enabled && window.setTradeMode) window.setTradeMode(false);

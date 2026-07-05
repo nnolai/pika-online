@@ -14,8 +14,9 @@ import {
 import { processedSprites, map006Img, initMode7Assets } from './mode7.js';
 import { heroConfig as cfg } from '../model/player_move.js';
 import { updateLocationHud } from './hud.js';
-import { PetRenderer } from '../pet/pet_renderer.js';
+import { PetRenderer, resolvePetSkin } from '../pet/pet_renderer.js';
 import { shouldShowPetForPlayer, isPartyTrainActive } from './party.js';
+import { getGuideRenderState, TUTORIAL_GUIDE_ID, pickGuideAtCanvas, tickGuideMovement } from './tutorial/tutorial_guide.js';
 import {
     shouldUsePartyTrainVisual,
     getPartyLeaderRef,
@@ -59,6 +60,15 @@ let zoomAnimFrame = null;
 
 export function getMode7ZoomFactor() {
     return mode7ZoomFactor;
+}
+
+export function getMode7ZoomLimits() {
+    return { min: MIN_ZOOM, max: MAX_ZOOM };
+}
+
+export function setMode7ZoomFactor(value) {
+    if (zoomAnimating) return;
+    mode7ZoomFactor = clampMode7Zoom(value);
 }
 
 export function isMode7ZoomAnimating() {
@@ -320,6 +330,10 @@ export function pickPlayerAtCanvas(clientX, clientY, now) {
     let bestId = null;
     let bestDist = hitPx;
 
+    if (mapConfig.mapId === 'map003' && window.isJoinMode && window.TutorialSystem?.getStep?.() === 'click_guide') {
+        if (pickGuideAtCanvas(clientX, clientY)) return TUTORIAL_GUIDE_ID;
+    }
+
     function consider(id, worldX, worldY) {
         if (id === myId) return;
         let screenX, screenY;
@@ -351,6 +365,10 @@ export function pickPlayerAtCanvas(clientX, clientY, now) {
         const pos = getPlayerRenderPosition(p, ts, currentGridSize, false);
         consider(id, pos.x, pos.y);
     }
+    const guide = getGuideRenderState();
+    if (guide && window.isJoinMode && pickGuideAtCanvas(clientX, clientY)) {
+        return TUTORIAL_GUIDE_ID;
+    }
     return bestId;
 }
 
@@ -365,6 +383,74 @@ function map003WorldToScreen(worldX, worldY) {
     const screenX = W / 2 + (worldX - camX) * scale;
     const screenY = CAMERA.horizon + (currentZ * currentFov) / distFromCam;
     return { screenX, screenY, scale };
+}
+
+export { map003WorldToScreen };
+
+function getMap003PlayerSpriteH() {
+    return 128 * HERO_SCALE * 2.1;
+}
+
+function npcCanvasHitMetrics(npc) {
+    if (!npc) return null;
+    const currentGridSize = GRID_SIZE;
+    const worldX = npc.gx * currentGridSize + (currentGridSize / 2);
+    const worldY = npc.gy * currentGridSize + (currentGridSize / 2);
+    const pos = map003WorldToScreen(worldX, worldY);
+    if (!pos) return null;
+    const playerSpriteH = getMap003PlayerSpriteH();
+    const spriteH = npc.icon_id ? playerSpriteH * (200 / 128) * NPC_SPRITE_SCALE : playerSpriteH;
+    const hitX = pos.screenX;
+    const hitY = pos.screenY - spriteH * pos.scale * 0.52;
+    const hitRadius = Math.max(52, spriteH * pos.scale * 0.55);
+    return { hitX, hitY, hitRadius };
+}
+
+function canvasHitToViewport(hitX, hitY, hitRadius, pad = 8) {
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width / canvas.width;
+    const scaleY = rect.height / canvas.height;
+    const size = (hitRadius + pad) * 2;
+    return {
+        left: rect.left + (hitX - hitRadius - pad) * scaleX,
+        top: rect.top + (hitY - hitRadius - pad) * scaleY,
+        width: size * scaleX,
+        height: size * scaleY,
+    };
+}
+
+export function npcHitRectViewport(npc) {
+    const m = npcCanvasHitMetrics(npc);
+    if (!m) return null;
+    return canvasHitToViewport(m.hitX, m.hitY, m.hitRadius);
+}
+
+export function guideHitRectViewport(guide) {
+    if (!guide || !canvas) return null;
+    const gs = GRID_SIZE;
+    const wx = guide.gridX * gs + gs / 2;
+    const wy = guide.gridY * gs + gs / 2;
+    const pos = map003WorldToScreen(wx, wy);
+    if (!pos) return null;
+    const hitX = pos.screenX;
+    const hitY = pos.screenY - getMap003PlayerSpriteH() * pos.scale * 0.52;
+    const hitRadius = Math.max(52, gs * pos.scale * 0.8);
+    return canvasHitToViewport(hitX, hitY, hitRadius);
+}
+
+export function isTutorialNpcClick(clientX, clientY, npc, opts = {}) {
+    const expand = opts.expand ?? 1;
+    const m = npcCanvasHitMetrics(npc);
+    if (!m || !canvas) return false;
+    const rect = canvas.getBoundingClientRect();
+    const sx = (clientX - rect.left) * (canvas.width / rect.width);
+    const sy = (clientY - rect.top) * (canvas.height / rect.height);
+    return Math.hypot(sx - m.hitX, sy - m.hitY) <= m.hitRadius * expand;
+}
+
+export function findNpcByAction(action, questKey = null) {
+    return npcs.find((n) => n.action === action && (questKey == null || n.questKey === questKey)) || null;
 }
 
 export function pickNpcAtCanvas(clientX, clientY) {
@@ -460,6 +546,21 @@ export function playNpcLines(npc, lines, { onComplete, lineDelay = NPC_LINE_DELA
 
 export async function handleNpcClick(npc) {
     if (!npc) return;
+    if (window.TutorialSystem?.isActive?.()) {
+        const step = window.TutorialSystem.getStep?.();
+        if (npc.action === 'village_chief_gift') {
+            if (step !== 'click_chief' && !window.TutorialSystem.allowGameAction('click_chief')) {
+                return;
+            }
+        } else if (npc.action === 'guard_water') {
+            const guardSteps = { guard_north: 'guard_north', guard_east: 'guard_east', guard_south: 'guard_south' };
+            if (step !== guardSteps[npc.questKey]) return;
+        } else if (npc.action === 'well_shop') {
+            if (!window.TutorialSystem.allowGameAction('well_shop')) return;
+        } else if (!window.TutorialSystem.allowGameAction('click_npc')) {
+            return;
+        }
+    }
     if (!beginNpcTalk(npc)) return;
 
     try {
@@ -1025,6 +1126,8 @@ export function renderLoop(timestamp, renderOptions = {}) {
 
     if (!drawCtx) return;
 
+    tickGuideMovement(timestamp);
+
     if (!renderOptions.targetCtx) updateLocationHud();
 
     drawCtx.imageSmoothingEnabled = false;
@@ -1075,6 +1178,18 @@ export function renderLoop(timestamp, renderOptions = {}) {
             }
 
             renderEntities.push({ type: 'player', p: player, isMe: true, worldX: player.pixelX, worldY: player.pixelY, visualMoving: player.isMoving });
+
+            const guideState = getGuideRenderState();
+            if (guideState) {
+                renderEntities.push({
+                    type: 'player',
+                    p: guideState,
+                    isMe: false,
+                    worldX: guideState.pixelX,
+                    worldY: guideState.pixelY,
+                    visualMoving: guideState.isMoving,
+                });
+            }
 
             if (!isPartyTrainActive() && shouldShowPetForPlayer(player) && player.active_pet) {
                 const petPos = getPetRenderPosition(player, now, currentGridSize, true);
@@ -1168,12 +1283,12 @@ export function renderLoop(timestamp, renderOptions = {}) {
                 try {
                     const targetPlayer = ent.type === 'pet' ? (window.player || player) : ent.p;
                     if (shouldShowPetForPlayer(targetPlayer) && targetPlayer && targetPlayer.active_pet) {
-                        let mIdStr = String(targetPlayer.active_pet.monster_id);
-                        const monsterIdNumber = mIdStr.includes('_') ? parseInt(mIdStr.split('_')[1]) : parseInt(mIdStr);
-                        if (!isNaN(monsterIdNumber)) {
+                        const mIdStr = String(targetPlayer.active_pet.monster_id);
+                        const skinRow = resolvePetSkin(mIdStr);
+                        if (!isNaN(skinRow)) {
                             const animType = (ent.visualMoving ?? ent.p?.isMoving) ? 'RUN' : 'IDLE';
                             const flipX = (targetPlayer.face === -1);
-                            petRenderer.draw(drawCtx, monsterIdNumber, animType, HERO_SCALE * 3.0, flipX);
+                            petRenderer.draw(drawCtx, skinRow, animType, HERO_SCALE * 3.0, flipX);
 
                             const pName = targetPlayer.active_pet.name || targetPlayer.active_pet.pet_name;
                             if (pName) {
@@ -1338,9 +1453,10 @@ export function renderLoop(timestamp, renderOptions = {}) {
                         const tgt = ent.type === 'pet' ? (window.player || player) : ent.p;
                         if (!shouldShowPetForPlayer(tgt)) return;
                         if (tgt && tgt.active_pet) {
-                            let mIdStr = String(tgt.active_pet.monster_id); const mNum = mIdStr.includes('_') ? parseInt(mIdStr.split('_')[1]) : parseInt(mIdStr);
-                            if (!isNaN(mNum)) {
-                                const anim = (ent.visualMoving ?? tgt.isMoving) ? 'RUN' : 'IDLE'; petRenderer.draw(drawCtx, mNum, anim, HERO_SCALE * 3.0, (tgt.face === -1));
+                            const mIdStr = String(tgt.active_pet.monster_id);
+                            const skinRow = resolvePetSkin(mIdStr);
+                            if (!isNaN(skinRow)) {
+                                const anim = (ent.visualMoving ?? tgt.isMoving) ? 'RUN' : 'IDLE'; petRenderer.draw(drawCtx, skinRow, anim, HERO_SCALE * 3.0, (tgt.face === -1));
                                 const pName = tgt.active_pet.name || tgt.active_pet.pet_name;
                                 if (pName) { drawCtx.fillStyle = "rgba(255, 255, 0, 0.9)"; drawCtx.font = "bold 10px Arial"; drawCtx.textAlign = "center"; drawCtx.fillText(pName, 0, -70); }
                             }
@@ -1366,6 +1482,7 @@ function initMap003ZoomControls() {
         if (zoomAnimating || window.isInTrade || window.hospitalEntryLock || window.isInHospital || window.weaponShopEntryLock || window.isInWeaponShop || window.magicShopEntryLock || window.isInMagicShop || window.adventureShopEntryLock || window.isInAdventureShop || window.isInWellShop || window.itemShopEntryLock || window.isInItemShop || window.petShopEntryLock || window.isInPetShop || window.armorShopEntryLock || window.isInArmorShop || window.groceryShopEntryLock || window.isInGroceryShop) return;
         e.preventDefault();
         mode7ZoomFactor = clampMode7Zoom(mode7ZoomFactor + e.deltaY * 0.002);
+        window.TutorialSystem?.checkZoomProgress?.();
     }, { passive: false });
 
     let startTouchDist = 0;
@@ -1380,22 +1497,35 @@ function initMap003ZoomControls() {
             startTouchDist = Math.sqrt(dx * dx + dy * dy);
             baseZoom = mode7ZoomFactor;
         }
-    }, { passive: true });
+    }, { passive: false });
 
     gCanvas.addEventListener('touchmove', (e) => {
         const mapConfig = window.currentMapConfig;
         if (!mapConfig || mapConfig.mapId !== 'map003') return;
         if (zoomAnimating || window.isInTrade || window.hospitalEntryLock || window.isInHospital || window.weaponShopEntryLock || window.isInWeaponShop || window.magicShopEntryLock || window.isInMagicShop || window.adventureShopEntryLock || window.isInAdventureShop || window.isInWellShop || window.itemShopEntryLock || window.isInItemShop || window.petShopEntryLock || window.isInPetShop || window.armorShopEntryLock || window.isInArmorShop || window.groceryShopEntryLock || window.isInGroceryShop) return;
-        if (e.touches.length === 2 && startTouchDist > 0) {
+        if (e.touches.length === 2) {
             let dx = e.touches[0].clientX - e.touches[1].clientX;
             let dy = e.touches[0].clientY - e.touches[1].clientY;
             let thisDist = Math.sqrt(dx * dx + dy * dy);
+            if (startTouchDist <= 0) {
+                startTouchDist = thisDist;
+                baseZoom = mode7ZoomFactor;
+                return;
+            }
+            e.preventDefault();
             let factor = startTouchDist / thisDist;
             mode7ZoomFactor = clampMode7Zoom(baseZoom * factor);
+            window.TutorialSystem?.checkZoomProgress?.();
         }
-    }, { passive: true });
+    }, { passive: false });
 
-    gCanvas.addEventListener('touchend', () => { startTouchDist = 0; });
+    gCanvas.addEventListener('touchend', () => {
+        startTouchDist = 0;
+        const mapConfig = window.currentMapConfig;
+        if (mapConfig?.mapId === 'map003') {
+            window.TutorialSystem?.checkZoomProgress?.();
+        }
+    });
 }
 initMap003ZoomControls();
 
