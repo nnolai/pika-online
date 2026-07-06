@@ -73,6 +73,7 @@ let weaponTutorialPhase = 'main';
 let waterTutorialPhase = 'browse';
 let skillTutorialPhase = 'main';
 let questTutorialPhase = 'menu';
+let playerLevelAtBattleStart = 0;
 
 const ESCORT_RESET_STEPS = [
     'buy_water', 'guard_north', 'guard_east', 'guard_south',
@@ -1034,8 +1035,20 @@ export function onTutorialEvent(event, payload) {
         setTimeout(() => goToStep('dungeon_tip'), 800);
         return;
     }
+    if (event === 'battle_start' && currentStep === 'battle_start') {
+        playerLevelAtBattleStart = window.player.level || 1;
+        advanceStep();
+        return;
+    }
     if (event === 'battle_won' && ['battle_attack', 'battle_position'].includes(currentStep)) {
-        goToStep('battle_win');
+        setTimeout(() => {
+            if ((window.player.level || 1) > playerLevelAtBattleStart) {
+                goToStep('battle_win');
+            } else {
+                // If no level up, skip the BP allocation tutorial
+                advanceStep();
+            }
+        }, 500); // 500ms delay to allow battle cleanup
         return;
     }
     if (event === 'battle_position' && currentStep === 'battle_position') { advanceStep(); return; }
@@ -1191,11 +1204,11 @@ export function onTutorialEvent(event, payload) {
 }
 
 function isZoomOutComplete(z) {
-    return z > zoomBaseline + ZOOM_DELTA || z >= MODE7_MAX_ZOOM - 0.02;
+    return z < zoomBaseline - ZOOM_DELTA || z <= MODE7_MIN_ZOOM - 0.02;
 }
 
 function isZoomInComplete(z) {
-    return z < zoomBaseline - ZOOM_DELTA || z <= MODE7_MIN_ZOOM + 0.02;
+    return z > zoomBaseline + ZOOM_DELTA || z >= MODE7_MAX_ZOOM + 0.02;
 }
 
 export function checkZoomProgress() {

@@ -124,6 +124,10 @@ export class GameBot {
     this._statsCacheValid = false;
     this._pendingSquadRejoin = false;
     this._pendingEncounter = false;
+    
+    // 互斥鎖狀態，防止網路 API 密集轟炸
+    this._processingSpot = false;
+
     const baseTick = config.moveDurationMs + (index % 7) * 25;
     this.moveTickMs = baseTick + Math.floor(Math.random() * 120);
     this.moveStepMs = 300 + (index % 5) * 30 + Math.floor(Math.random() * 80);
@@ -201,6 +205,19 @@ export class GameBot {
       });
       this.socket.on('party_error', (data) => {
         console.warn(`[${this.username}] party_error: ${data?.message}`);
+        if (data?.message?.includes('隊伍已滿')) {
+          console.log(`[${this.username}] Party is full, re-evaluating party status.`);
+          this._pendingSquadRejoin = true;
+        } else if (data?.message?.includes('不在隊伍中')) {
+          console.log(`[${this.username}] Not in party, resetting party status.`);
+          this.squadJoined = false;
+          this.humanPartyJoined = false;
+          this.humanPartyLeaderId = null;
+          this.partyLeaderId = null;
+          this.partyRole = 'solo';
+          this.partyLeaderBot = null;
+          this._pendingSquadRejoin = true;
+        }
       });
     });
 
@@ -312,7 +329,9 @@ export class GameBot {
   async tickMove() {
     if (!this._running || this.isBattling || this._pendingStep) return;
 
-    await this.refreshStats();
+    // 背景異步刷數據，不影響 Bot 移動
+    void this.refreshStats().catch(() => {});
+    
     tickMemoryTime(this);
 
     const healAction = await tickEmergencyHeal(this);
@@ -401,7 +420,7 @@ export class GameBot {
     
     saveMemory(this);
     this.sendPlayerState();
-    console.log(`[${this.username}] 醫院補給完成，繼續差事進度：${this.errandIdx}`);
+    console.log(`[${this.username}] 醫院補給完成，繼續村莊行程`);
   }
 
   async tickVillageHeal(healAction) {
@@ -410,7 +429,7 @@ export class GameBot {
 
     if (distToTarget <= 2) {
       const action = await onReachVillageSpot(this, healAction === 'healed' ? 'heal' : 'emergency_heal').catch(() => null);
-      if (action === 'enter_dungeon' && this.isPartyLeader) {
+      if (action === 'enter_dungeon') {
         void this.enterDungeon(false).catch(console.error);
       }
       return;
@@ -423,6 +442,8 @@ export class GameBot {
     if (maybeFlavorPause(this)) return;
     wandererTimeLimit(this);
     
+    if (this._processingSpot) return;
+
     if (this.isPartyLeader && this.humanPartyJoined) {
       if (!this.humanPartyWaitStartedAt) this.humanPartyWaitStartedAt = Date.now();
       if (Date.now() - this.humanPartyWaitStartedAt > config.humanPartyWaitMs) {
@@ -460,26 +481,51 @@ export class GameBot {
       }
     }
 
-    const { spot, kind } = getVillageMoveTarget(this);
-    const distToTarget = Math.abs(spot.gridX - this.gridX) + Math.abs(spot.gridY - this.gridY);
+    const { spot, kind } = getVillageMoveTarget(this); // 原有代碼
+    const distToTarget = Math.abs(spot.gridX - this.gridX) + Math.abs(spot.gridY - this.gridY); // 原有代碼[cite: 19]
 
     if (distToTarget <= 2) {
-      this._goalStartedAt = Date.now();
-      if (this._agendaOverride) this._agendaOverride = null;
+      this._goalStartedAt = Date.now(); // 原有代碼[cite: 19]
+      if (this._agendaOverride) this._agendaOverride = null; // 原有代碼[cite: 19]
 
-      const action = await onReachVillageSpot(this, kind).catch(() => null);
-      if (action === 'enter_dungeon' && this.isPartyLeader) {
-        void this.enterDungeon(false).catch(console.error);
+      this._processingSpot = true; // 原有代碼[cite: 19]
+
+      try {
+        const action = await onReachVillageSpot(this, kind); // 原有代碼[cite: 19]
+
+        // 💡 核心修正：如果旅館交互後回傳需要進地下城破局，立刻 await 執行並中斷村莊 tick
+        if (action === 'enter_dungeon') {
+          this._processingSpot = false; // 先提前解鎖防止被鎖死[cite: 19]
+          await this.enterDungeon(false); 
+          return; 
+        }
+
+        const jitterDwell = 2000 + Math.floor(Math.random() * 2000); // 原有代碼[cite: 19]
+        this.dwellUntil = Date.now() + jitterDwell; // 原有代碼[cite: 19]
+
+      } catch (err) {
+        console.error(`[${this.username}] 處理村莊交互出錯:`, err.message); // 原有代碼[cite: 19]
+      } finally {
+        this._processingSpot = false; // 原有代碼[cite: 19]
       }
-      return;
+      return; // 原有代碼[cite: 19]
     }
 
-    if (atGrid(this, DUNGEON_TELEPORT, 0) && this.isPartyLeader && kind === 'errand') {
-      const action = await onReachVillageSpot(this, kind).catch(() => null);
-      if (action === 'enter_dungeon') {
-        void this.enterDungeon(false).catch(console.error);
+    if (atGrid(this, DUNGEON_TELEPORT, 0) && kind === 'errand') {
+      this._processingSpot = true; // 原有代碼[cite: 19]
+      try {
+        const action = await onReachVillageSpot(this, kind); // 原有代碼[cite: 19]
+        
+        // 💡 核心修正：改為 await 並加上 return 攔截
+        if (action === 'enter_dungeon') {
+          this._processingSpot = false; // 先提前解鎖[cite: 19]
+          await this.enterDungeon(false); 
+          return; 
+        }
+      } finally {
+        this._processingSpot = false; // 原有代碼[cite: 19]
       }
-      return;
+      return; // 原有代碼[cite: 19]
     }
 
     const step = pickVillageMoveStep(this, spot.gridX, spot.gridY);
@@ -495,9 +541,9 @@ export class GameBot {
   }
 
   async enterDungeon(forceBotSquad = false) {
-    if (!this.isPartyLeader) return;
     if (needsHealBeforeDungeon(this)) return;
-
+// 💡 核心修正：進入地下城時清空強制覆蓋狀態，讓下次村莊行程正常研判
+this._agendaOverride = null;
     if (!forceBotSquad) {
       const joinedHuman = await tryJoinHumanParty(this).catch(() => false);
       if (joinedHuman) {
@@ -540,16 +586,18 @@ export class GameBot {
   }
 
   async refreshStats(force = false) {
-    const interval = config.statsRefreshMs || 10_000;
-    const stagger = (this.index % 5) * 800;
     const now = Date.now();
-    if (!force && this._lastStatsRefresh && now - this._lastStatsRefresh < interval + stagger) {
+    const interval = (config.statsRefreshMs || 10_000) + ((this.index % 10) * 500);
+    
+    if (!force && this._lastStatsRefresh && (now - this._lastStatsRefresh < interval)) {
       return;
     }
+    
     const prevLevel = this.level;
     try {
       const ability = await api.getAbility(this.charId);
-      if (!ability.success) return;
+      if (!ability || !ability.success) return;
+      
       const a = ability.ability;
       this.level = a.level;
       this.gold = a.gold ?? 0;
@@ -559,11 +607,12 @@ export class GameBot {
       this.maxMp = a.max_mp;
       this._lastStatsRefresh = now;
       this._statsCacheValid = true;
+      
       if (checkLevelUp(this, prevLevel)) {
         speakEvent(this, 'levelUp');
       }
     } catch (err) {
-      if (this._statsCacheValid) return;
+      if (this._statsCacheValid) return; 
       console.warn(`[${this.username}] refreshStats:`, err.message);
     }
   }
@@ -598,7 +647,7 @@ export class GameBot {
     if (this.isBattling || this._pendingEncounter) return;
 
     const enc = rollEncounter(this);
-    if (enc?.fight && canStartEncounter(this)) {
+    if (this.isPartyLeader && enc?.fight && canStartEncounter(this)) {
       this._pendingEncounter = true;
       this.socket.emit('party_encounter', { tierInfo: { ...enc.tier } });
       setTimeout(() => { this._pendingEncounter = false; }, 5000);
@@ -619,18 +668,14 @@ export class GameBot {
     if (mapId === 'map003') {
       const distToDungeon = Math.abs(DUNGEON_TELEPORT.gridX - nx) + Math.abs(DUNGEON_TELEPORT.gridY - ny);
       if (distToDungeon <= 2) {
-        if (this.isPartyLeader) {
-          void this.enterDungeon().catch(console.error);
-          return;
-        }
+        void this.enterDungeon().catch(console.error);
+        return;
       }
     }
 
     if (mapId === 'map003' && nx === DUNGEON_TELEPORT.gridX && ny === DUNGEON_TELEPORT.gridY) {
-      if (this.isPartyLeader) {
-        void this.enterDungeon().catch(console.error);
-        return;
-      }
+      void this.enterDungeon().catch(console.error);
+      return;
     }
 
     const fromX = this.gridX;

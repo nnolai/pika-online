@@ -1,6 +1,6 @@
 import { config } from './config.js';
 
-async function request(path, options = {}) {
+async function request(path, options = {}, retries = 3, delay = 1000) {
   const url = `${config.serverUrl}${path}`;
   const fetchOpts = {
     ...options,
@@ -12,9 +12,21 @@ async function request(path, options = {}) {
   if (config.tlsInsecure && url.startsWith('https:')) {
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
   }
-  const res = await fetch(url, fetchOpts);
-  const data = await res.json().catch(() => ({}));
-  return { res, data };
+
+  for (let i = 0; i < retries; i++) {
+    try {
+      const res = await fetch(url, fetchOpts);
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    } catch (error) {
+      if (i < retries - 1) {
+        console.warn(`[API] Fetch failed for ${url}, retrying in ${delay / 1000}s... (attempt ${i + 1}/${retries})`, error.message);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      } else {
+        throw error; // Re-throw the error if all retries fail
+      }
+    }
+  }
 }
 
 export async function register(username, password) {
