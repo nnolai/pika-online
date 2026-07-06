@@ -3807,7 +3807,7 @@ export class GameController {
     }
 
     pickRandomEnemy(attacker) {
-        const enemies = this.units.filter(u => u.side !== attacker.side && u.alive);
+        const enemies = this.units.filter(u => u.side !== attacker.side && u.alive && getUnitHp(u) > 0);
         if (!enemies.length) return null;
         const picked = pickAttackTarget(
             this._unitForRules(attacker),

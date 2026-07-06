@@ -50,9 +50,10 @@ import { tickEmergencyHeal } from './heal-brain.js';
 import { needsHealBeforeDungeon } from './heal-brain.js';
 import { recomputeTargetFloor, shouldLeaderEnterDungeon } from './goal-brain.js';
 import { refreshSkillGoal } from './skill-brain.js';
-import { initSelf, reflectOnEvent, checkLevelUp, checkStagnation } from './agent-brain.js';
+import { checkLevelUp, checkStagnation, reflectOnEvent } from './agent-brain.js';
 import { shouldMemberBreakFollow } from './agenda-brain.js';
 import { maybeFlavorPause, wandererTimeLimit, socialMoveStep } from './flavor-brain.js';
+import { pickBuildPreset, petMonsterForBot } from './build-presets.js';
 
 export class GameBot {
   constructor(account, index) {
@@ -122,6 +123,7 @@ export class GameBot {
     this._lastStatsRefresh = 0;
     this._statsCacheValid = false;
     this._pendingSquadRejoin = false;
+    this._pendingEncounter = false;
     const baseTick = config.moveDurationMs + (index % 7) * 25;
     this.moveTickMs = baseTick + Math.floor(Math.random() * 120);
     this.moveStepMs = 300 + (index % 5) * 30 + Math.floor(Math.random() * 80);
@@ -187,6 +189,7 @@ export class GameBot {
       });
 
       this.socket.on('party_encounter_start', (data) => {
+        this._pendingEncounter = false;
         if (this.currentMapId === 'map003') syncFromLeaderIfNeeded(this);
         if (data?.payload) handlePartyBattleStart(this, data.payload);
       });
@@ -202,8 +205,6 @@ export class GameBot {
     });
 
     loadMemory(this);
-    initSelf(this);
-    recomputeTargetFloor(this);
     this.sendPlayerState();
     console.log(`[${this.username}] 連線 ${this.charName} (${this.socketId})`);
   }
@@ -264,10 +265,10 @@ export class GameBot {
     this._running = true;
     this.modeEnteredAt = Date.now();
     await ensurePet(this);
-    await refreshQuestState(this);
-    await refreshLearnedSkills(this);
-    await runGrowthTick(this);
-    await refreshSkillGoal(this);
+    await refreshQuestState(this).catch(() => null);
+    await refreshLearnedSkills(this).catch(() => null);
+    await runGrowthTick(this).catch(() => null);
+    await refreshSkillGoal(this).catch(() => null);
     this.scheduleLoops();
   }
 
@@ -344,10 +345,71 @@ export class GameBot {
     }
   }
 
+  async retreatToVillage() {
+    const hadQuest = this.activeQuest && !this.activeQuest.completed;
+    const squadRef = this.squad;
+    
+    if (this.squadJoined && this.squad) {
+      await leaveSquad(this.squad);
+    }
+    
+    if (this.humanPartyJoined && this.socket?.connected) {
+      this.socket.emit('party_leave');
+      this.humanPartyJoined = false;
+      this.humanPartyLeaderId = null;
+      this.humanPartyWaitStartedAt = null;
+    }
+
+    this._accumulateModeTime();
+    this.mode = 'village';
+    this.modeEnteredAt = Date.now();
+    this.currentMapId = 'map003';
+    this.map004Level = 1;
+    
+    initVillageState(this);
+    
+    const spawn = randomWalkableNear(6, 22, 2);
+    this.gridX = spawn.gridX;
+    this.gridY = spawn.gridY;
+    this.pushTrail(this.gridX, this.gridY);
+    
+    await healIfNeeded(this).catch(() => null);
+    
+    this.hp = this.maxHp || this.hp;
+    this.mp = this.maxMp || this.mp;
+    this.pendingHeal = false;
+    this.healDoneAt = Date.now();
+    this.dwellUntil = Date.now() + 1500;
+    
+    await refreshQuestState(this).catch(() => null);
+    const turnInsBefore = (this.questList || []).filter((q) => q.canTurnIn).length;
+    await visitAdventurerInn(this).catch(() => null);
+    
+    if (hadQuest) speakEvent(this, 'questRetreat');
+    
+    const turnInsAfter = (this.questList || []).filter((q) => q.canTurnIn).length;
+    if (turnInsBefore > turnInsAfter) reflectOnEvent(this, 'quest_turnin');
+    reflectOnEvent(this, 'retreat');
+    
+    await smartSellMarks(this).catch(() => null);
+    await refreshLearnedSkills(this).catch(() => null);
+    await runGrowthTick(this).catch(() => null);
+    
+    if (squadRef && this.isPartyLeader) {
+      this._pendingSquadRejoin = true;
+    }
+    
+    saveMemory(this);
+    this.sendPlayerState();
+    console.log(`[${this.username}] 醫院補給完成，繼續差事進度：${this.errandIdx}`);
+  }
+
   async tickVillageHeal(healAction) {
     const { spot } = getVillageMoveTarget(this);
-    if (spot.gridX === this.gridX && spot.gridY === this.gridY) {
-      const action = await onReachVillageSpot(this, healAction === 'healed' ? 'heal' : 'emergency_heal');
+    const distToTarget = Math.abs(spot.gridX - this.gridX) + Math.abs(spot.gridY - this.gridY);
+
+    if (distToTarget <= 2) {
+      const action = await onReachVillageSpot(this, healAction === 'healed' ? 'heal' : 'emergency_heal').catch(() => null);
       if (action === 'enter_dungeon' && this.isPartyLeader) {
         void this.enterDungeon(false).catch(console.error);
       }
@@ -360,6 +422,7 @@ export class GameBot {
   async tickVillage() {
     if (maybeFlavorPause(this)) return;
     wandererTimeLimit(this);
+    
     if (this.isPartyLeader && this.humanPartyJoined) {
       if (!this.humanPartyWaitStartedAt) this.humanPartyWaitStartedAt = Date.now();
       if (Date.now() - this.humanPartyWaitStartedAt > config.humanPartyWaitMs) {
@@ -387,7 +450,7 @@ export class GameBot {
 
     if (this.isPartyLeader && this.squad && !this.squadJoined && atGrid(this, DUNGEON_TELEPORT, 2)) {
       if (this._pendingSquadRejoin || shouldLeaderEnterDungeon(this)) {
-        await joinSquad(this.squad);
+        await joinSquad(this.squad).catch(() => null);
         this._pendingSquadRejoin = false;
         if (this.squad?.members) {
           for (let j = 0; j < this.squad.members.length; j++) {
@@ -398,9 +461,13 @@ export class GameBot {
     }
 
     const { spot, kind } = getVillageMoveTarget(this);
+    const distToTarget = Math.abs(spot.gridX - this.gridX) + Math.abs(spot.gridY - this.gridY);
 
-    if (spot.gridX === this.gridX && spot.gridY === this.gridY) {
-      const action = await onReachVillageSpot(this, kind);
+    if (distToTarget <= 2) {
+      this._goalStartedAt = Date.now();
+      if (this._agendaOverride) this._agendaOverride = null;
+
+      const action = await onReachVillageSpot(this, kind).catch(() => null);
       if (action === 'enter_dungeon' && this.isPartyLeader) {
         void this.enterDungeon(false).catch(console.error);
       }
@@ -408,7 +475,7 @@ export class GameBot {
     }
 
     if (atGrid(this, DUNGEON_TELEPORT, 0) && this.isPartyLeader && kind === 'errand') {
-      const action = await onReachVillageSpot(this, kind);
+      const action = await onReachVillageSpot(this, kind).catch(() => null);
       if (action === 'enter_dungeon') {
         void this.enterDungeon(false).catch(console.error);
       }
@@ -432,7 +499,7 @@ export class GameBot {
     if (needsHealBeforeDungeon(this)) return;
 
     if (!forceBotSquad) {
-      const joinedHuman = await tryJoinHumanParty(this);
+      const joinedHuman = await tryJoinHumanParty(this).catch(() => false);
       if (joinedHuman) {
         this.humanPartyWaitStartedAt = Date.now();
         console.log(`[${this.username}] 等真人隊長帶隊入迷宮`);
@@ -445,7 +512,7 @@ export class GameBot {
     }
 
     if (this.squad && !this.squadJoined) {
-      await joinSquad(this.squad);
+      await joinSquad(this.squad).catch(() => null);
       if (this.squad?.members) {
         for (let j = 0; j < this.squad.members.length; j++) {
           this.squad.members[j].partySlotIndex = j;
@@ -470,49 +537,6 @@ export class GameBot {
     speakEvent(this, 'enterDungeon');
     saveMemory(this);
     console.log(`[${this.username}] 入迷宮 L1 (目標 L${this.targetFloor})`);
-  }
-
-  async retreatToVillage() {
-    const hadQuest = this.activeQuest && !this.activeQuest.completed;
-    const squadRef = this.squad;
-    if (this.squadJoined && this.squad) {
-      await leaveSquad(this.squad);
-    }
-    if (this.humanPartyJoined && this.socket?.connected) {
-      this.socket.emit('party_leave');
-      this.humanPartyJoined = false;
-      this.humanPartyLeaderId = null;
-      this.humanPartyWaitStartedAt = null;
-    }
-
-    this._accumulateModeTime();
-    this.mode = 'village';
-    this.modeEnteredAt = Date.now();
-    this.currentMapId = 'map003';
-    this.map004Level = 1;
-    initVillageState(this);
-    const spawn = randomWalkableNear(25, 25, 8);
-    this.gridX = spawn.gridX;
-    this.gridY = spawn.gridY;
-    this.pushTrail(this.gridX, this.gridY);
-    await healIfNeeded(this);
-    this.healDoneAt = Date.now();
-    await refreshQuestState(this);
-    const turnInsBefore = (this.questList || []).filter((q) => q.canTurnIn).length;
-    await visitAdventurerInn(this);
-    if (hadQuest) speakEvent(this, 'questRetreat');
-    const turnInsAfter = (this.questList || []).filter((q) => q.canTurnIn).length;
-    if (turnInsBefore > turnInsAfter) reflectOnEvent(this, 'quest_turnin');
-    reflectOnEvent(this, 'retreat');
-    await smartSellMarks(this);
-    await refreshLearnedSkills(this);
-    await runGrowthTick(this);
-    if (squadRef && this.isPartyLeader) {
-      this._pendingSquadRejoin = true;
-    }
-    saveMemory(this);
-    this.sendPlayerState();
-    console.log(`[${this.username}] 返村回血`);
   }
 
   async refreshStats(force = false) {
@@ -567,9 +591,17 @@ export class GameBot {
       }
     }
 
+    if (this.currentMapId !== 'map004' || (!this.isPartyLeader && this.inParty())) {
+      return;
+    }
+
+    if (this.isBattling || this._pendingEncounter) return;
+
     const enc = rollEncounter(this);
-    if (enc?.fight && this.inParty() && canStartEncounter(this)) {
+    if (enc?.fight && canStartEncounter(this)) {
+      this._pendingEncounter = true;
       this.socket.emit('party_encounter', { tierInfo: { ...enc.tier } });
+      setTimeout(() => { this._pendingEncounter = false; }, 5000);
       return;
     }
 
@@ -583,6 +615,16 @@ export class GameBot {
     const ny = this.gridY + dy;
     const floor = mapId === 'map004' ? this.map004Level : 1;
     if (!canWalkOnMap(mapId, nx, ny, floor)) return;
+
+    if (mapId === 'map003') {
+      const distToDungeon = Math.abs(DUNGEON_TELEPORT.gridX - nx) + Math.abs(DUNGEON_TELEPORT.gridY - ny);
+      if (distToDungeon <= 2) {
+        if (this.isPartyLeader) {
+          void this.enterDungeon().catch(console.error);
+          return;
+        }
+      }
+    }
 
     if (mapId === 'map003' && nx === DUNGEON_TELEPORT.gridX && ny === DUNGEON_TELEPORT.gridY) {
       if (this.isPartyLeader) {
@@ -599,7 +641,7 @@ export class GameBot {
 
     const stepMs = Math.max(
       250,
-      Math.round(this.moveStepMs * (1 + (Math.random() * 2 - 1) * 0.12)),
+      Math.round(this.moveStepMs * (1 + (Math.random() * 2 - 1) * 0.12))
     );
 
     const now = Date.now();
