@@ -1368,6 +1368,9 @@ async function initializeDatabase() {
                 KEY idx_char_period (char_id, period_key)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         `);
+        await dbPromise.query(`ALTER TABLE Player_Skills ADD INDEX IF NOT EXISTS idx_char_skill (char_id, skill_id)`);
+await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_user_slot (username, slot_id)`);
+await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_user_item (username, item_id)`);
         console.log('--- 🐬 MariaDB Connected & Link OK ---');
         await ensureSkillSchema();
         await ensureSkillDefinitionsSeed();
@@ -2415,6 +2418,13 @@ app.post('/adventure-quest-turnin', async (req, res) => {
             if (user.is_adventurer !== 1) {
                 return { success: false, message: '請先註冊成為冒險者' };
             }
+
+            // 🔒 防禦優化修正 2：加載 FOR UPDATE 前做一次輕量化快速物品量校驗，大幅緩解高併發死鎖
+            const preCheckQty = await countBagItemQty(all, username, questDef.itemId);
+            if (preCheckQty < questDef.qty) {
+                return { success: false, message: `${questDef.itemName}不足（需要 ${questDef.qty} 個）` };
+            }
+
             const requiredRank = questDef.requiredRank || 1;
             const playerRank = computeAdvRank(user.reputation || 0, true).rank;
             if (playerRank < requiredRank) {
@@ -6121,7 +6131,8 @@ io.on('connection', socket => {
             const prevMap004Level = socket.data.map004Level;
             const charId = data.state.char_id || socket.data.char_id;
 
-            if (charId) {
+            if (charId && !socket.data.char_name) {
+                // 💡 只有在快取完全空白（剛開機登入首幀）才查詢一次完整聯表狀態庫
                 const fullState = await getFullPlayerState(charId);
                 if (fullState) {
                     socket.data = { ...data.state, ...fullState, id: clientId };
@@ -6129,6 +6140,7 @@ io.on('connection', socket => {
                     socket.data = { ...socket.data, ...data.state, id: clientId };
                 }
             } else {
+                // 💡 其餘高頻同步、每步位移等一律走純內存覆蓋，不重新刷資料庫！
                 socket.data = { ...socket.data, ...data.state, id: clientId };
             }
 

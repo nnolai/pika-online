@@ -222,7 +222,6 @@ export class GameBot {
     });
 
     loadMemory(this);
-    this.sendPlayerState();
     console.log(`[${this.username}] 連線 ${this.charName} (${this.socketId})`);
   }
 
@@ -299,7 +298,7 @@ export class GameBot {
       refreshSkillGoal(this).catch(console.error);
       checkStagnation(this);
       this.refreshStats(true).catch(() => {});
-    }, 60_000);
+    }, 60_000 + (this.index % 10) * 3000); // 💡 高併發優化：將背景定時器時間錯開，防 Server 同秒炸裂
     this._memoryTimer = setInterval(() => {
       tickMemoryTime(this);
       saveMemory(this);
@@ -348,6 +347,28 @@ export class GameBot {
 
       if (healAction === 'healing' || healAction === 'healed') {
         await this.tickVillageHeal(healAction);
+        return;
+      }
+
+      // 💡 終極防鬼打牆追加：在正式 tickVillage 移動前，如果卡死直接強制入迷宮破局！
+      const { isGoalStuck, forceNextAgenda } = await import('./agenda-brain.js');
+      if (this.isPartyLeader && isGoalStuck(this)) {
+        // ✨ 追加防重複擊發狀態鎖：如果正在進行切換或異步處理，直接攔截阻斷
+        if (this._processingSpot) return; 
+        this._processingSpot = true; 
+
+        console.log(`[${this.username}] 偵測到村莊路徑或目標卡死，強行轉移目標至地下城破局！`);
+        
+        try {
+          forceNextAgenda(this); 
+          this._agendaOverride = 'enter_dungeon';
+          this.errandsDone = true;
+          await this.enterDungeon(true); 
+        } catch (err) {
+          console.error(`[${this.username}] 卡死強進副本出錯:`, err.message);
+        } finally {
+          this._processingSpot = false; // 地圖切換完畢或報錯後解鎖
+        }
         return;
       }
 
@@ -481,51 +502,51 @@ export class GameBot {
       }
     }
 
-    const { spot, kind } = getVillageMoveTarget(this); // 原有代碼
-    const distToTarget = Math.abs(spot.gridX - this.gridX) + Math.abs(spot.gridY - this.gridY); // 原有代碼[cite: 19]
+    const { spot, kind } = getVillageMoveTarget(this); 
+    const distToTarget = Math.abs(spot.gridX - this.gridX) + Math.abs(spot.gridY - this.gridY); 
 
     if (distToTarget <= 2) {
-      this._goalStartedAt = Date.now(); // 原有代碼[cite: 19]
-      if (this._agendaOverride) this._agendaOverride = null; // 原有代碼[cite: 19]
+      this._goalStartedAt = Date.now(); 
+      if (this._agendaOverride) this._agendaOverride = null; 
 
-      this._processingSpot = true; // 原有代碼[cite: 19]
+      this._processingSpot = true; 
 
       try {
-        const action = await onReachVillageSpot(this, kind); // 原有代碼[cite: 19]
+        const action = await onReachVillageSpot(this, kind); 
 
-        // 💡 核心修正：如果旅館交互後回傳需要進地下城破局，立刻 await 執行並中斷村莊 tick
+        // 💡 核心修正：旅館破局進入地下城時保持狀態鎖，防背景 Tick 爆發連擊 call
         if (action === 'enter_dungeon') {
-          this._processingSpot = false; // 先提前解鎖防止被鎖死[cite: 19]
           await this.enterDungeon(false); 
+          this._processingSpot = false; // 傳送完成後安全解鎖
           return; 
         }
 
-        const jitterDwell = 2000 + Math.floor(Math.random() * 2000); // 原有代碼[cite: 19]
-        this.dwellUntil = Date.now() + jitterDwell; // 原有代碼[cite: 19]
+        const jitterDwell = 2000 + Math.floor(Math.random() * 2000); 
+        this.dwellUntil = Date.now() + jitterDwell; 
 
       } catch (err) {
-        console.error(`[${this.username}] 處理村莊交互出錯:`, err.message); // 原有代碼[cite: 19]
+        console.error(`[${this.username}] 處理村莊交互出錯:`, err.message); 
       } finally {
-        this._processingSpot = false; // 原有代碼[cite: 19]
+        this._processingSpot = false; 
       }
-      return; // 原有代碼[cite: 19]
+      return; 
     }
 
     if (atGrid(this, DUNGEON_TELEPORT, 0) && kind === 'errand') {
-      this._processingSpot = true; // 原有代碼[cite: 19]
+      this._processingSpot = true; 
       try {
-        const action = await onReachVillageSpot(this, kind); // 原有代碼[cite: 19]
+        const action = await onReachVillageSpot(this, kind); 
         
-        // 💡 核心修正：改為 await 並加上 return 攔截
+        // 💡 核心修正：門口傳送也改為 Await 且完成後再解鎖
         if (action === 'enter_dungeon') {
-          this._processingSpot = false; // 先提前解鎖[cite: 19]
           await this.enterDungeon(false); 
+          this._processingSpot = false;
           return; 
         }
       } finally {
-        this._processingSpot = false; // 原有代碼[cite: 19]
+        this._processingSpot = false; 
       }
-      return; // 原有代碼[cite: 19]
+      return; 
     }
 
     const step = pickVillageMoveStep(this, spot.gridX, spot.gridY);
@@ -542,8 +563,10 @@ export class GameBot {
 
   async enterDungeon(forceBotSquad = false) {
     if (needsHealBeforeDungeon(this)) return;
-// 💡 核心修正：進入地下城時清空強制覆蓋狀態，讓下次村莊行程正常研判
-this._agendaOverride = null;
+    
+    // 💡 核心修正：進入地下城時徹底清除 Override 計劃覆蓋鎖
+    this._agendaOverride = null;
+
     if (!forceBotSquad) {
       const joinedHuman = await tryJoinHumanParty(this).catch(() => false);
       if (joinedHuman) {
@@ -586,6 +609,9 @@ this._agendaOverride = null;
   }
 
   async refreshStats(force = false) {
+    // 💡 修正 1：如果上一次的 API 還沒 Fetch 完（鎖定中），直接彈走，不允許重複併發轟炸
+    if (this._fetchingStats) return;
+
     const now = Date.now();
     const interval = (config.statsRefreshMs || 10_000) + ((this.index % 10) * 500);
     
@@ -594,6 +620,8 @@ this._agendaOverride = null;
     }
     
     const prevLevel = this.level;
+    this._fetchingStats = true; // 💡 修正 2：立刻上鎖！
+
     try {
       const ability = await api.getAbility(this.charId);
       if (!ability || !ability.success) return;
@@ -605,7 +633,7 @@ this._agendaOverride = null;
       this.maxHp = a.max_hp;
       this.mp = a.mp;
       this.maxMp = a.max_mp;
-      this._lastStatsRefresh = now;
+      this._lastStatsRefresh = now; // 更新時間
       this._statsCacheValid = true;
       
       if (checkLevelUp(this, prevLevel)) {
@@ -614,6 +642,8 @@ this._agendaOverride = null;
     } catch (err) {
       if (this._statsCacheValid) return; 
       console.warn(`[${this.username}] refreshStats:`, err.message);
+    } finally {
+      this._fetchingStats = false; // 💡 修正 3：無論成功或網絡失敗，最終必定解鎖
     }
   }
 

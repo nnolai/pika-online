@@ -25,8 +25,15 @@ export function isGoalStuck(bot) {
 }
 
 export function forceNextAgenda(bot) {
-  reflectOnEvent(bot, 'stuck', { note: '目標卡住，換計劃' });
-  bot._agendaOverride = bot._agendaOverride === 'enter_dungeon' ? 'earn_gold' : 'enter_dungeon';
+  reflectOnEvent(bot, 'stuck', { note: '目標卡住，強行切換計劃進地下城' });
+  
+  // 💡 修正：不再盲目來回切換。
+  // 如果已經是進地下城但半路卡住，或者是其他任務卡住，一律強行蓋成進地下城打怪爆印記！
+  bot._agendaOverride = 'enter_dungeon';
+  
+  // 如果是隊長，可以直接在這裡清空 errandsDone 讓牠別再做村莊差事，立刻視為可以進副本地圖
+  bot.errandsDone = true; 
+  
   bot._goalStartedAt = Date.now();
   bot._goalStartGrid = [bot.gridX, bot.gridY];
   bot.dwellUntil = 0;
