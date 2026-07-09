@@ -45,60 +45,58 @@ export async function applyPartyMapSync(payload) {
     const party = window.myCurrentParty;
     if (!party || party.leader !== payload.leaderId) return;
 
-    const map004Level = payload.mapId === 'map004' ? Number(payload.map004Level ?? 1) : 0;
+    const map004Level = payload.mapId === 'map004' ? (payload.map004Level ?? 1) : 0;
     const localFloor = payload.mapId === 'map004'
-        ? Number(window.currentMapConfig?.currentLevel ?? 1)
+        ? (window.currentMapConfig?.currentLevel ?? 1)
         : null;
     const floorMismatch = payload.mapId === 'map004' && localFloor !== map004Level;
     const syncKey = `${payload.mapId}:${map004Level}:${payload.gridX}:${payload.gridY}:${payload.trailHistory?.length || 0}`;
     if (!floorMismatch && lastMapSyncKey === syncKey && player.currentMapId === payload.mapId) return;
     lastMapSyncKey = syncKey;
 
-    window.__partyMapSyncPending = payload;
-    try {
-        const chain = getPartyChain(party);
-        const myIdx = Math.max(0, chain.indexOf(myId));
+    const chain = getPartyChain(party);
+    const myIdx = Math.max(0, chain.indexOf(myId));
 
-        const safeTrail = sanitizeTrailHistory(payload.gridX, payload.gridY, payload.trailHistory);
+    const safeTrail = sanitizeTrailHistory(payload.gridX, payload.gridY, payload.trailHistory);
 
-        const leaderRef = {
-            gridX: payload.gridX,
-            gridY: payload.gridY,
-            face: payload.face,
-            currentView: payload.view,
-            positionHistory: safeTrail || [[payload.gridX, payload.gridY]],
-            lastMoveDx: payload.lastMoveDx,
-            lastMoveDy: payload.lastMoveDy,
-        };
+    const leaderRef = {
+        gridX: payload.gridX,
+        gridY: payload.gridY,
+        face: payload.face,
+        currentView: payload.view,
+        positionHistory: safeTrail || [[payload.gridX, payload.gridY]],
+        lastMoveDx: payload.lastMoveDx,
+        lastMoveDy: payload.lastMoveDy,
+    };
 
-        // generateLayer 只由 executeMapTransition 負責，避免雙重 regenerate
-        const slot = payload.mapId === 'map004'
-            ? resolveWalkableChainSlot(map004Config, leaderRef, myIdx, payload)
-            : getPartySlotGrid(payload.gridX, payload.gridY, myIdx, payload.face ?? 1, payload.view || 'front');
-
-        const transition = window.executeMapTransition;
-        if (!transition) return;
-
-        player.isMoving = false;
-        await transition(payload.mapId, slot.x, slot.y, { map004Level, partyMapSync: payload });
-
-        player.positionHistory = seedMemberTrailHistory(slot.x, slot.y, leaderRef, payload);
-
-        if (payload.mapId === 'map004' && window.currentMapConfig?.syncLocalPlayerFromGrid) {
-            window.currentMapConfig.syncLocalPlayerFromGrid(slot.x, slot.y, player.positionHistory);
-            if (window.player) {
-                window.player.positionHistory = player.positionHistory.slice();
-            }
-        }
-
-        resetTrainState();
-        trainState.frontId = getFrontPlayerId(party) || party.leader;
-        trainState.lastFrontGrid = [payload.gridX, payload.gridY];
-
-        addChatMessage({ name: '系統' }, `已跟隨隊長進入 ${payload.mapId}`, false);
-    } finally {
-        window.__partyMapSyncPending = null;
+    if (payload.mapId === 'map004' && (map004Config.currentLevel ?? 1) !== map004Level) {
+        map004Config.generateLayer(map004Level);
     }
+
+    const slot = payload.mapId === 'map004'
+        ? resolveWalkableChainSlot(map004Config, leaderRef, myIdx, payload)
+        : getPartySlotGrid(payload.gridX, payload.gridY, myIdx, payload.face ?? 1, payload.view || 'front');
+
+    const transition = window.executeMapTransition;
+    if (!transition) return;
+
+    player.isMoving = false;
+    await transition(payload.mapId, slot.x, slot.y, { map004Level, partyMapSync: payload });
+
+    player.positionHistory = seedMemberTrailHistory(slot.x, slot.y, leaderRef, payload);
+
+    if (payload.mapId === 'map004' && window.currentMapConfig?.syncLocalPlayerFromGrid) {
+        window.currentMapConfig.syncLocalPlayerFromGrid(slot.x, slot.y, player.positionHistory);
+        if (window.player) {
+            window.player.positionHistory = player.positionHistory.slice();
+        }
+    }
+
+    resetTrainState();
+    trainState.frontId = getFrontPlayerId(party) || party.leader;
+    trainState.lastFrontGrid = [payload.gridX, payload.gridY];
+
+    addChatMessage({ name: '系統' }, `已跟隨隊長進入 ${payload.mapId}`, false);
 }
 
 export function getPartyChain(party) {
@@ -123,17 +121,15 @@ export function isPlayerInPartyTrain(p) {
     return false;
 }
 
-/** 無隊伍或僅隊長一人時顯示寵物；火車隊伍中全員（含隊長）隱藏寵物；map004 唔顯示跟隨寵物 */
+/** 無隊伍或僅隊長一人時顯示寵物；火車隊伍中全員（含隊長）隱藏寵物 */
 export function shouldShowPetForPlayer(p) {
     if (!p?.active_pet?.monster_id) return false;
     if (Number(p.active_pet.hp) <= 0) return false;
-    if (p.currentMapId === 'map004') return false;
     return !isPlayerInPartyTrain(p);
 }
 
 export function shouldShowPetLocal() {
     if (!player.active_pet?.monster_id) return false;
-    if (window.currentMapConfig?.mapId === 'map004') return false;
     return !isPartyTrainActive();
 }
 

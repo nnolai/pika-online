@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_10_7_2026_4';
+const CLIENT_BUILD = 'ver_9_7_2026_7';
 
 const express = require('express');
 const https = require('https'); 
@@ -374,39 +374,6 @@ async function grantMasteryBattleExpForKey(charId, masteryKey, tx) {
     };
 }
 
-/** 馴獸師之王：有派寵物出戰且勝利時 +BEAST_KING_BATTLE_EXP */
-async function grantBeastKingVictoryExp(charId, hadPetDeployed, win, tx) {
-    if (!charId || !win || !hadPetDeployed) return null;
-    const be = await loadBattleEngine();
-    const skillDb = await loadSkillDB();
-    const gained = skillDb.BEAST_KING_BATTLE_EXP ?? 10;
-    const rows = await tx.all(
-        `SELECT ps.level, ps.exp, ps.skill_id, sd.skill_key, sd.name, sd.max_level
-         FROM Player_Skills ps
-         JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
-         WHERE ps.char_id = ? AND sd.skill_key = 'life_beast_king'`,
-        [charId]
-    );
-    if (rows.length === 0) return null;
-    const row = rows[0];
-    const applied = be.applySkillExpGain(row.level, row.exp, gained, row.max_level || skillDb.SKILL_MAX_LEVEL);
-    await tx.run(
-        'UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
-        [applied.level, applied.exp, charId, row.skill_id]
-    );
-    const meta = skillDb.getSkillMeta('life_beast_king');
-    return {
-        skillKey: 'life_beast_king',
-        name: row.name,
-        gained,
-        level: applied.level,
-        exp: applied.exp,
-        leveledUp: applied.leveledUp,
-        expProgress: be.calcSkillExpProgress(applied.level, applied.exp, row.max_level || skillDb.SKILL_MAX_LEVEL),
-        computedStats: be.buildSkillComputedStats(meta, applied.level),
-    };
-}
-
 async function applyMasteryBattleExp(charId, weaponClass, tx, username = null) {
     if (!charId) return [];
     const skillDb = await loadSkillDB();
@@ -547,80 +514,7 @@ function skillShopDetailLabel(meta) {
     if (meta.skillKind === 'weapon_mastery') {
         return '被動 · 攻擊 +20/LV · 裝備同類武器戰鬥練功';
     }
-    if (meta.skillKind === 'pet_affinity') return '被動 · 寵物戰鬥EXP倍率 Lv1=1.5x，每升+0.2x';
-    if (meta.skillKind === 'beast_king') return '生活技能 · 5格多寵配置（組隊失效）';
-    if (meta.skillKind === 'pet_summon') return 'MP 20 · 消耗20印記召喚寵物';
     return `MP ${meta.baseMp ?? 0}`;
-}
-
-const PET_SUMMON_TOKEN_COST = 20;
-const PET_SUMMON_MP_COST = 20;
-const PET_SUMMON_POOLS = {
-    1: ['monster_001', 'monster_003', 'monster_017', 'monster_020', 'monster_051', 'monster_002'],
-    2: ['monster_016', 'monster_019', 'monster_021', 'monster_027', 'monster_028'],
-    3: [],
-};
-
-let _beKingCache = null;
-async function initBeKingHelpers() {
-    const be = await loadBattleEngine();
-    _beKingCache = {
-        parsePetFormation: be.parsePetFormation,
-        beastKingUnlockedSlots: be.beastKingUnlockedSlots,
-        normalizeBeastKingFormation: be.normalizeBeastKingFormation,
-        BEAST_KING_SLOT_TO_BATTLE_SLOT: be.BEAST_KING_SLOT_TO_BATTLE_SLOT,
-        resolveBeastKingDeployPets: be.resolveBeastKingDeployPets,
-    };
-    return _beKingCache;
-}
-function beKing() {
-    if (!_beKingCache) throw new Error('beKing helpers not initialized');
-    return _beKingCache;
-}
-function parsePetFormation(raw) { return beKing().parsePetFormation(raw); }
-function beastKingUnlockedSlots(level) { return beKing().beastKingUnlockedSlots(level); }
-function normalizeBeastKingFormation(formation, level) {
-    return beKing().normalizeBeastKingFormation(formation, level);
-}
-
-async function ensureFormationSlot3(charId, formation, { persist = false, txDb, beastKingLv = null } = {}) {
-    const all = txDb?.all || dbAll;
-    const run = txDb?.run || dbRun;
-    const activeRows = await all(
-        'SELECT pet_id FROM Player_Pets WHERE owner_id = ? AND is_active = 1 LIMIT 1',
-        [charId]
-    );
-    let next = parsePetFormation(formation);
-    const activeId = activeRows.length ? Number(activeRows[0].pet_id) : null;
-    const prevJson = JSON.stringify(next);
-    next['3'] = activeId;
-
-    let lv = beastKingLv;
-    if (lv == null) {
-        try {
-            const skillRows = await all(
-                `SELECT ps.level
-                 FROM Player_Skills ps
-                 JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
-                 WHERE ps.char_id = ? AND sd.skill_key = 'life_beast_king'
-                 LIMIT 1`,
-                [charId]
-            );
-            lv = Number(skillRows[0]?.level || 0);
-        } catch (_) {
-            lv = 0;
-        }
-    }
-    if (lv > 0) {
-        const normalized = normalizeBeastKingFormation(next, lv);
-        next = normalized.formation;
-        next['3'] = activeId;
-    }
-
-    if (persist && JSON.stringify(next) !== prevJson) {
-        await run('UPDATE users SET pet_formation_json = ? WHERE id = ?', [JSON.stringify(next), charId]);
-    }
-    return next;
 }
 
 async function dbUserGoldAndSlots(charId, query = dbAll) {
@@ -965,19 +859,7 @@ const ADVENTURE_E_QUESTS = [
     { questKey: 'adv_e_reg_201', type: 'regular', itemId: 201, qty: 10, reward: 200, monsterId: 1, itemName: '國度哥布林印記', requiredRank: 2 },
     { questKey: 'adv_e_reg_203', type: 'regular', itemId: 203, qty: 10, reward: 200, monsterId: 3, itemName: '紅帽哥布林印記', requiredRank: 2 },
 ];
-const ADVENTURE_D_QUESTS = [
-    { questKey: 'adv_d_daily_216', type: 'daily', itemId: 216, qty: 10, reward: 400, monsterId: 16, itemName: '寒冰苔蘚印記', requiredRank: 3 },
-    { questKey: 'adv_d_daily_219', type: 'daily', itemId: 219, qty: 10, reward: 400, monsterId: 19, itemName: '荊棘藤蔓印記', requiredRank: 3 },
-    { questKey: 'adv_d_daily_221', type: 'daily', itemId: 221, qty: 10, reward: 400, monsterId: 21, itemName: '虎紋大黃蜂印記', requiredRank: 3 },
-    { questKey: 'adv_d_daily_227', type: 'daily', itemId: 227, qty: 10, reward: 400, monsterId: 27, itemName: '劇毒蠍子印記', requiredRank: 3 },
-    { questKey: 'adv_d_daily_228', type: 'daily', itemId: 228, qty: 10, reward: 400, monsterId: 28, itemName: '跳躍蝗蟲印記', requiredRank: 3 },
-    { questKey: 'adv_d_reg_216', type: 'regular', itemId: 216, qty: 10, reward: 200, monsterId: 16, itemName: '寒冰苔蘚印記', requiredRank: 3 },
-    { questKey: 'adv_d_reg_219', type: 'regular', itemId: 219, qty: 10, reward: 200, monsterId: 19, itemName: '荊棘藤蔓印記', requiredRank: 3 },
-    { questKey: 'adv_d_reg_221', type: 'regular', itemId: 221, qty: 10, reward: 200, monsterId: 21, itemName: '虎紋大黃蜂印記', requiredRank: 3 },
-    { questKey: 'adv_d_reg_227', type: 'regular', itemId: 227, qty: 10, reward: 200, monsterId: 27, itemName: '劇毒蠍子印記', requiredRank: 3 },
-    { questKey: 'adv_d_reg_228', type: 'regular', itemId: 228, qty: 10, reward: 200, monsterId: 28, itemName: '跳躍蝗蟲印記', requiredRank: 3 },
-];
-const ADVENTURE_QUEST_TIERS = [ADVENTURE_D_QUESTS, ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
+const ADVENTURE_QUEST_TIERS = [ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
 const ADVENTURE_ALL_QUESTS = ADVENTURE_QUEST_TIERS.flat();
 const ADVENTURE_QUEST_KEYS = new Set(ADVENTURE_ALL_QUESTS.map((q) => q.questKey));
 
@@ -1484,18 +1366,6 @@ function petHpDeployable(hp) {
     return Number(hp) > 0;
 }
 
-function normalizePetScale(rawScale, fallback = 1) {
-    const parsed = Number(rawScale);
-    const base = Number.isFinite(parsed) ? parsed : Number(fallback);
-    const safeBase = Number.isFinite(base) ? base : 1;
-    return Math.max(0.5, Math.min(2.5, Number(safeBase.toFixed(2))));
-}
-
-function rollPetSpawnScale(min = 0.8, max = 2.2) {
-    const raw = min + Math.random() * (max - min);
-    return normalizePetScale(raw, 1);
-}
-
 async function autoRestPetIfDead(petId, charId, hp, run) {
     if (!petId || !charId || petHpDeployable(hp)) return false;
     await run('UPDATE Player_Pets SET is_active = 0 WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
@@ -1526,7 +1396,6 @@ function formatActivePet(petRow, { persistMissingAi = false } = {}) {
         monster_id: petRow.monster_id,
         name: petName,
         pet_name: petName,
-        scale: normalizePetScale(petRow.scale, 1),
         level: petRow.level,
         hp: petRow.hp,
         mp: petRow.mp,
@@ -1555,7 +1424,6 @@ async function initializeDatabase() {
         await dbPromise.query(`ALTER TABLE Player_Skills ADD INDEX IF NOT EXISTS idx_char_skill (char_id, skill_id)`);
 await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_user_slot (username, slot_id)`);
 await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_user_item (username, item_id)`);
-        await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS scale DECIMAL(3,2) NOT NULL DEFAULT 1.00`);
         console.log('--- 🐬 MariaDB Connected & Link OK ---');
         await ensureSkillSchema();
         await ensureSkillDefinitionsSeed();
@@ -1673,13 +1541,6 @@ async function ensureSkillSchema() {
     } catch (err) {
         if (err.code !== 'ER_DUP_FIELDNAME') throw err;
     }
-    try {
-        await dbPromise.query(
-            'ALTER TABLE users ADD COLUMN pet_formation_json text DEFAULT NULL'
-        );
-    } catch (err) {
-        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
-    }
 }
 
 async function upsertSkillDefinition(skillKey, run = dbRun) {
@@ -1738,26 +1599,15 @@ async function givePetToPlayerTx(ownerId, monsterId, creatorName, tx, petName = 
     const initialStats = calculateCombatStats(absoluteBP_lvl1);
     const finalPetName = petName || monsterTemplate.name;
     const aiCommands = generateMonsterPetAICommands(resolvedMonsterId);
-    const spawnScale = rollPetSpawnScale();
-    const sql = `INSERT INTO Player_Pets (owner_id, monster_id, pet_name, creator_name, level, hp, mp, exp, bp, is_active, ai_commands, scale) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`;
+    const sql = `INSERT INTO Player_Pets (owner_id, monster_id, pet_name, creator_name, level, hp, mp, exp, bp, is_active, ai_commands) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`;
 
     try {
         const result = await tx.run(sql, [
             ownerId, resolvedMonsterId, finalPetName, creatorName, 1,
             initialStats.maxHp, initialStats.maxMp, 0,
-            JSON.stringify(droppedGrowthRates), JSON.stringify(aiCommands), spawnScale,
+            JSON.stringify(droppedGrowthRates), JSON.stringify(aiCommands),
         ]);
-        return {
-            success: true,
-            petId: result.lastID,
-            pet: {
-                pet_id: result.lastID,
-                monster_id: resolvedMonsterId,
-                pet_name: finalPetName,
-                name: finalPetName,
-                scale: spawnScale,
-            },
-        };
+        return { success: true, petId: result.lastID };
     } catch (error) {
         console.error('[PetSystem] Failed to give pet:', error);
         return { success: false, error: error.message };
@@ -1966,7 +1816,7 @@ app.post('/add-point', async (req, res) => {
     }
 });
 app.post('/update-battle-result', async (req, res) => {
-    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses, equippedWeaponClass, hadPetDeployed } = req.body;
+    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses, equippedWeaponClass } = req.body;
     try {
         const result = await withTransaction(async ({ all, run }) => {
             const r = await all('SELECT id, level, exp, bp_points, bp_data FROM users WHERE username = ?', [username]);
@@ -2010,8 +1860,6 @@ app.post('/update-battle-result', async (req, res) => {
                 const weaponClass = equippedWeaponClass || await resolveEquippedWeaponClassFromDb(username, { all, run });
                 const masteryReport = await applyMasteryBattleExp(charId, weaponClass, { all, run }, username);
                 if (masteryReport.length) skillExpReport = skillExpReport.concat(masteryReport);
-                const beastKingReport = await grantBeastKingVictoryExp(charId, !!hadPetDeployed, !!win, { all, run });
-                if (beastKingReport) skillExpReport.push(beastKingReport);
             }
 
             return {
@@ -3005,7 +2853,7 @@ app.post('/reorder-skills', async (req, res) => {
 });
 
 app.post('/use-life-skill', async (req, res) => {
-    const { charId, skillKey, summonMonsterKey } = req.body;
+    const { charId, skillKey } = req.body;
     const cid = parseInt(charId, 10);
     if (!cid || !skillKey) return res.status(400).json({ success: false, message: '參數不全' });
     try {
@@ -3064,79 +2912,6 @@ app.post('/use-life-skill', async (req, res) => {
                 lastUsedAt = now;
             } else if (skillKey === 'life_appraise') {
                 message = `鑑定等級 Lv${be.computeAppraiseMaxLevel(row.level)}`;
-            } else if (skillKey === 'life_beast_king') {
-                const userRows = await all('SELECT pet_formation_json FROM users WHERE id = ?', [cid]);
-                const formation = parsePetFormation(userRows[0]?.pet_formation_json);
-                return {
-                    success: true,
-                    message: '已開啟馴獸師之王配置',
-                    hp, mp, maxHp, maxMp: effectiveMaxMp,
-                    skillKey,
-                    level: row.level,
-                    exp: row.exp,
-                    leveledUp: false,
-                    expProgress: be.calcSkillExpProgress(row.level, row.exp, row.max_level || skillDb.SKILL_MAX_LEVEL),
-                    computedStats: be.buildSkillComputedStats(meta, row.level),
-                    formation,
-                    unlockedSlots: beastKingUnlockedSlots(row.level),
-                };
-            } else if (skillKey === 'life_pet_summon') {
-                const summonKey = String(summonMonsterKey || '').trim();
-                if (!summonKey) return { success: false, message: '請先選擇要召喚的寵物' };
-                let unlockedLv = 0;
-                Object.keys(PET_SUMMON_POOLS)
-                    .map((k) => Number(k))
-                    .sort((a, b) => a - b)
-                    .forEach((lv) => {
-                        if ((PET_SUMMON_POOLS[lv] || []).includes(summonKey)) unlockedLv = lv;
-                    });
-                if (!unlockedLv) return { success: false, message: '此寵物目前不可召喚' };
-                if (row.level < unlockedLv) return { success: false, message: `技能等級不足，需要 Lv${unlockedLv}` };
-                const petCount = await countPlayerPets(all, cid);
-                if (petCount >= VILLAGE_CHIEF_MAX_PETS) {
-                    return { success: false, message: '寵物空間不足（最多 5 隻），請先放生寵物' };
-                }
-                const tokenItemId = 200 + (parseInt(summonKey.replace('monster_', ''), 10) || 0);
-                if (tokenItemId <= 200) return { success: false, message: '無效的召喚目標' };
-                const userRows = await all('SELECT username, char_name FROM users WHERE id = ? LIMIT 1', [cid]);
-                const user = userRows[0];
-                if (!user?.username) return { success: false, message: '找不到角色資料' };
-                await lockBagItemRows(all, user.username, tokenItemId);
-                const haveToken = await countBagItemQty(all, user.username, tokenItemId);
-                if (haveToken < PET_SUMMON_TOKEN_COST) {
-                    return { success: false, message: `印記不足，需要 ${PET_SUMMON_TOKEN_COST} 個` };
-                }
-                const deduct = await deductBagItemsQty(all, run, user.username, tokenItemId, PET_SUMMON_TOKEN_COST, '召喚印記');
-                if (!deduct.success) return deduct;
-                const grant = await givePetToPlayerTx(cid, summonKey, user.char_name || user.username, { all, run });
-                if (!grant?.success) return { success: false, message: grant?.message || grant?.error || '召喚失敗' };
-                const diff = Math.max(0, row.level - unlockedLv);
-                const summonExpGain = Math.max(5, 20 - diff * 5);
-                const applied = be.applySkillExpGain(row.level, row.exp, summonExpGain, row.max_level || skillDb.SKILL_MAX_LEVEL);
-                const grantedPetName = grant.pet?.pet_name || grant.pet?.name || MonsterDB[summonKey]?.name || summonKey;
-                await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
-                    [applied.level, applied.exp, cid, row.skill_id]);
-                await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
-                return {
-                    success: true,
-                    message: `召喚成功：${grantedPetName}（消耗印記${PET_SUMMON_TOKEN_COST}）\n技能 EXP +${summonExpGain}`,
-                    hp, mp, maxHp, maxMp: effectiveMaxMp,
-                    skillKey,
-                    level: applied.level,
-                    exp: applied.exp,
-                    leveledUp: applied.leveledUp,
-                    expProgress: be.calcSkillExpProgress(applied.level, applied.exp, row.max_level || skillDb.SKILL_MAX_LEVEL),
-                    computedStats: be.buildSkillComputedStats(meta, applied.level),
-                    summon: {
-                        monsterKey: summonKey,
-                        unlockedLv,
-                        expGain: summonExpGain,
-                        tokenItemId,
-                        petName: grantedPetName,
-                        petScale: grant.pet?.scale,
-                        petId: grant.petId,
-                    },
-                };
             } else {
                 return { success: false, message: '生活技能未實装' };
             }
@@ -3181,18 +2956,15 @@ app.post('/gather-round', async (req, res) => {
     if (skillKey !== 'life_logging' && skillKey !== 'life_mining' && skillKey !== 'life_threading' && skillKey !== 'life_fur_hunting') {
         return res.status(400).json({ success: false, message: '無效的採集技能' });
     }
-    const GATHER_ITEM_RULES = {
-        301: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 1 },
-        302: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 2 },
-        311: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 1 },
-        312: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 2 },
-        321: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 1 },
-        322: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 2 },
-        331: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 1 },
-        332: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 2 },
+    const GATHER_REWARD_MAP = {
+        life_logging: { itemId: 301, label: '伐木成功' },
+        life_mining: { itemId: 311, label: '挖礦成功' },
+        life_threading: { itemId: 331, label: '採線成功' },
+        life_fur_hunting: { itemId: 321, label: '獵皮成功' },
     };
-    const rewardCfg = GATHER_ITEM_RULES[id];
-    if (!rewardCfg || rewardCfg.skillKey !== skillKey) {
+    const rewardCfg = GATHER_REWARD_MAP[skillKey];
+    const expectedItem = rewardCfg.itemId;
+    if (id !== expectedItem) {
         return res.status(400).json({ success: false, message: '物品與技能不符' });
     }
     try {
@@ -3201,7 +2973,7 @@ app.post('/gather-round', async (req, res) => {
         const meta = skillDb.getSkillMeta(skillKey);
         if (!meta) return res.status(400).json({ success: false, message: '未知技能' });
         const mpCost = meta.baseMp ?? 5;
-        const baseSkillExpGain = 5;
+        const skillExpGain = 5;
         const result = await withTransaction(async ({ all, run }) => {
             const userRows = await all('SELECT username, hp, mp, max_hp, max_mp FROM users WHERE id = ?', [cid]);
             if (!userRows.length) return { success: false, message: '找不到角色' };
@@ -3215,17 +2987,10 @@ app.post('/gather-round', async (req, res) => {
             );
             if (!skillRows.length) return { success: false, message: '尚未學習此技能' };
             const row = skillRows[0];
-            const currentSkillLevel = Math.max(0, Number(row.level || 0));
-            const requiredLevel = rewardCfg.minSkillLevel || 1;
-            if (currentSkillLevel < requiredLevel) {
-                return { success: false, message: `技能等級不足，需要 ${requiredLevel} 級` };
-            }
             let hp = Math.max(0, Number(userRows[0].hp ?? userRows[0].max_hp));
             let mp = Math.max(0, Number(userRows[0].mp ?? userRows[0].max_mp));
             if (mp < mpCost) return { success: false, message: `MP 不足，需要 ${mpCost}` };
             mp -= mpCost;
-            const overLevelPenalty = Math.max(0, currentSkillLevel - requiredLevel);
-            const skillExpGain = Math.max(1, baseSkillExpGain - overLevelPenalty);
             const applied = be.applySkillExpGain(
                 row.level, row.exp, skillExpGain, row.max_level || skillDb.SKILL_MAX_LEVEL
             );
@@ -3889,11 +3654,7 @@ app.post('/set-active-pet', async (req, res) => {
         const newActivePet = await withTransaction(async ({ all, run }) => {
             await run('UPDATE Player_Pets SET is_active = 0 WHERE owner_id = ?', [char_id]);
             const targetPetId = parseInt(pet_id, 10);
-            if (targetPetId <= 0) {
-                const userRows = await all('SELECT pet_formation_json FROM users WHERE id = ?', [char_id]);
-                await ensureFormationSlot3(char_id, userRows[0]?.pet_formation_json, { persist: true, txDb: { all, run } });
-                return null;
-            }
+            if (targetPetId <= 0) return null;
             const petRows = await all('SELECT * FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [targetPetId, char_id]);
             if (petRows.length === 0) throw new Error('找不到指定的寵物或權限不足。');
             if (!petHpDeployable(petRows[0].hp)) throw new Error('寵物 HP 歸零，無法出戰！請先治療。');
@@ -3904,8 +3665,6 @@ app.post('/set-active-pet', async (req, res) => {
             if (!pet.ai_commands || pet.ai_commands === '[]' || pet.ai_commands === '') {
                 await run('UPDATE Player_Pets SET ai_commands = ? WHERE pet_id = ?', [JSON.stringify(formatted.ai_commands), pet.pet_id]);
             }
-            const userRows = await all('SELECT pet_formation_json FROM users WHERE id = ?', [char_id]);
-            await ensureFormationSlot3(char_id, userRows[0]?.pet_formation_json, { persist: true, txDb: { all, run } });
             return formatted;
         });
         await broadcastPlayerUpdate(char_id);
@@ -3942,7 +3701,6 @@ app.get('/get-pets/:charId', async (req, res) => {
 
             return {
                 ...pet,
-                scale: normalizePetScale(pet.scale, 1),
                 bp: parsedBp,
                 pet_name: finalPetName,
                 ai_commands: commands,
@@ -3954,95 +3712,6 @@ app.get('/get-pets/:charId', async (req, res) => {
     } catch (err) { 
         console.error("[API /get-pets] 嚴重錯誤:", err); 
         res.status(500).json({ success: false, message: "DB error: " + err.message }); 
-    }
-});
-
-app.get('/pet-formation/:charId', async (req, res) => {
-    const charId = parseInt(req.params.charId, 10);
-    if (!charId) return res.status(400).json({ success: false, message: '參數不全' });
-    try {
-        const [skills, rows] = await Promise.all([
-            formatCharSkills(charId),
-            dbAll('SELECT pet_formation_json FROM users WHERE id = ?', [charId]),
-        ]);
-        if (!rows.length) return res.status(404).json({ success: false, message: '找不到角色' });
-        const beastKingLv = Number(skills.find((s) => s.skillKey === 'life_beast_king')?.level || 0);
-        let formation = parsePetFormation(rows[0].pet_formation_json);
-        formation = await ensureFormationSlot3(charId, formation, { persist: true, beastKingLv });
-        res.json({
-            success: true,
-            formation,
-            beastKingLv,
-            unlockedSlots: beastKingUnlockedSlots(beastKingLv),
-            slotOrder: [1, 2, 3, 4, 5],
-            centerSlot: 3,
-        });
-    } catch (err) {
-        console.error('[API /pet-formation/:charId]', err);
-        res.status(500).json({ success: false, message: err.message });
-    }
-});
-
-app.post('/save-pet-formation', async (req, res) => {
-    const charId = parseInt(req.body?.charId, 10);
-    const incoming = req.body?.formation;
-    if (!charId || !incoming || typeof incoming !== 'object') {
-        return res.status(400).json({ success: false, message: '參數不全' });
-    }
-    try {
-        if (await rejectIfCharInTrade(charId, res)) return;
-        const result = await withTransaction(async ({ all, run }) => {
-            const userRows = await all('SELECT username FROM users WHERE id = ?', [charId]);
-            if (!userRows.length) return { success: false, message: '找不到角色' };
-            const skillRows = await all(
-                `SELECT ps.level
-                 FROM Player_Skills ps
-                 JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
-                 WHERE ps.char_id = ? AND sd.skill_key = 'life_beast_king'
-                 LIMIT 1`,
-                [charId]
-            );
-            const beastKingLv = Number(skillRows[0]?.level || 0);
-            if (beastKingLv <= 0) return { success: false, message: '尚未學習馴獸師之王' };
-            const unlockedSlots = beastKingUnlockedSlots(beastKingLv);
-            const unlockedSet = new Set(unlockedSlots.map(String));
-            let next = parsePetFormation(incoming);
-            next = await ensureFormationSlot3(charId, next, {
-                txDb: { all, run },
-                beastKingLv,
-            });
-            const normalized = normalizeBeastKingFormation(next, beastKingLv);
-            next = normalized.formation;
-            const chosenPetIds = [];
-            Object.keys(next).forEach((slot) => {
-                if (!unlockedSet.has(slot)) next[slot] = null;
-                const v = next[slot];
-                if (v != null) chosenPetIds.push(v);
-            });
-            const unique = new Set(chosenPetIds);
-            if (unique.size !== chosenPetIds.length) {
-                return { success: false, message: '同一寵物不可重複上陣' };
-            }
-            if (chosenPetIds.length) {
-                const placeholders = chosenPetIds.map(() => '?').join(',');
-                const rows = await all(
-                    `SELECT pet_id, hp FROM Player_Pets WHERE owner_id = ? AND pet_id IN (${placeholders})`,
-                    [charId, ...chosenPetIds]
-                );
-                if (rows.length !== chosenPetIds.length) return { success: false, message: '包含不屬於你的寵物' };
-                if (rows.some((r) => !petHpDeployable(r.hp))) {
-                    return { success: false, message: '不可配置HP為0的寵物' };
-                }
-            }
-            await run('UPDATE users SET pet_formation_json = ? WHERE id = ?', [JSON.stringify(next), charId]);
-            return { success: true, formation: next, beastKingLv, unlockedSlots };
-        });
-        if (!result.success) return res.status(400).json(result);
-        await broadcastPlayerUpdate(charId);
-        res.json(result);
-    } catch (err) {
-        console.error('[API /save-pet-formation]', err);
-        res.status(500).json({ success: false, message: err.message });
     }
 });
 
@@ -4060,8 +3729,6 @@ app.post('/update-pet-status', async (req, res) => {
                 const r = await run('UPDATE Player_Pets SET is_active = 1 WHERE owner_id = ? AND pet_id = ?', [charId, petId]);
                 if (r.changes === 0) throw new Error('Pet not found');
             }
-            const userRows = await all('SELECT pet_formation_json FROM users WHERE id = ?', [charId]);
-            await ensureFormationSlot3(charId, userRows[0]?.pet_formation_json, { persist: true, txDb: { all, run } });
         });
         await broadcastPlayerUpdate(charId);
         res.json({ success: true, message: 'Active pet updated.' });
@@ -4328,7 +3995,6 @@ async function getFullPlayerState(charId) {
             bp: userBp,
             ele: userEle,
             active_pet: activePet,
-            pet_formation: parsePetFormation(playerState.pet_formation_json),
             skills,
             adv_title: advTitleLabel,
             adv_title_label: advTitleLabel,
@@ -4689,7 +4355,6 @@ function buildPartyBattleUnit(socket, unitId) {
         skin: socket.data.skin_id || 0,
         battle_pos: socket.data.battle_pos || 1,
         skills: Array.isArray(socket.data.skills) ? socket.data.skills : [],
-        petFormation: parsePetFormation(socket.data.pet_formation),
         pet: pet ? {
             pet_id: pet.pet_id,
             monster_id: pet.monster_id,
@@ -4708,7 +4373,7 @@ async function buildPartyBattleUnitAsync(socket, unitId) {
     const charId = base.char_id;
     if (!charId) return base;
     try {
-        const rows = await dbAll('SELECT hp, mp, max_hp, max_mp, ele_data, pet_formation_json FROM users WHERE id = ?', [charId]);
+        const rows = await dbAll('SELECT hp, mp, max_hp, max_mp, ele_data FROM users WHERE id = ?', [charId]);
         if (rows.length > 0) {
             const u = rows[0];
             const maxHp = Math.max(0, Number(u.max_hp) || 0);
@@ -4720,54 +4385,8 @@ async function buildPartyBattleUnitAsync(socket, unitId) {
             base.hp = Math.max(0, maxHp > 0 ? Math.min(maxHp, hpRaw) : hpRaw);
             base.mp = Math.max(0, maxMp > 0 ? Math.min(maxMp, mpRaw) : mpRaw);
             base.ele = parseJsonField(u.ele_data, base.ele || {});
-            base.petFormation = parsePetFormation(u.pet_formation_json || base.petFormation);
         }
-
-        // 組隊開戰時以 DB is_active 為準，避免 socket.active_pet 過期導致「寵物休息」
-        const activePetRows = await dbAll(
-            'SELECT * FROM Player_Pets WHERE owner_id = ? AND is_active = 1 LIMIT 1',
-            [charId]
-        );
-        if (activePetRows.length > 0 && petHpDeployable(activePetRows[0].hp)) {
-            const formatted = formatActivePet(activePetRows[0], { persistMissingAi: true });
-            base.pet = {
-                pet_id: formatted.pet_id,
-                monster_id: formatted.monster_id,
-                name: formatted.name || formatted.pet_name,
-                level: formatted.level,
-                hp: formatted.hp,
-                mp: formatted.mp,
-                bp: formatted.bp,
-                ai_commands: formatted.ai_commands,
-            };
-            if (socket?.data) socket.data.active_pet = formatted;
-        } else {
-            base.pet = null;
-        }
-
         base.skills = await formatCharSkills(charId);
-        const beastKingLv = Number(base.skills.find((s) => s.skillKey === 'life_beast_king')?.level || 0);
-        base.beastKingLevel = beastKingLv;
-        const pets = await dbAll(
-            'SELECT pet_id, monster_id, pet_name, level, hp, mp, bp, ai_commands FROM Player_Pets WHERE owner_id = ?',
-            [charId]
-        );
-        const ownedPets = pets.map((p) => formatActivePet(p));
-        base.petFormation = await ensureFormationSlot3(charId, base.petFormation, {
-            persist: true,
-            beastKingLv,
-        });
-        if (beastKingLv > 0) {
-            base.multiPets = beKing().resolveBeastKingDeployPets({
-                beastKingLevel: beastKingLv,
-                formation: base.petFormation,
-                activePet: base.pet,
-                ownedPets,
-                inParty: false,
-            }).map(({ slot, pet }) => ({ slot, pet }));
-        } else {
-            base.multiPets = [];
-        }
     } catch (e) {
         console.warn('[buildPartyBattleUnitAsync]', e.message);
     }
@@ -4946,77 +4565,32 @@ function buildInitialUnits(partyUnits, enemies, be) {
         applyWeaponBonusesToUnit(unit, member.weaponBonus);
         applyRefinementBonusesToUnit(unit, member.skills);
         units.push(unit);
-        const inGroupBattle = ordered.length > 1;
-        const canUseBeastKing = !inGroupBattle && Number(member.beastKingLevel || 0) > 0 && Array.isArray(member.multiPets) && member.multiPets.length > 0;
-        const slotMap = beKing().BEAST_KING_SLOT_TO_BATTLE_SLOT;
-        if (canUseBeastKing) {
-            member.multiPets.slice(0, 5).forEach((entry, petIdx) => {
-                const pet = entry?.pet;
-                const formationSlot = Number(entry?.slot || 0);
-                if (!pet || pet.monster_id == null) return;
-                const slotNumber = slotMap[formationSlot];
-                if (!slotNumber) return;
-                const petStats = engine.calcStats(calcPetBP(pet));
-                const petMp = Math.max(0, Number(pet.mp ?? petStats.mp) || 0);
-                units.push({
-                    unitId: `pet-${member.socketId || member.unitId}-${formationSlot}-${petIdx}`,
-                    name: pet.name || pet.pet_name || '寵物',
-                    side: 'blue',
-                    slotNumber,
-                    hp: pet.hp || petStats.hp,
-                    maxHp: petStats.hp,
-                    mp: petMp,
-                    maxMp: petStats.mp,
-                    atk: petStats.atk,
-                    def: petStats.def,
-                    agi: petStats.agi,
-                    alive: true,
-                    isHero: false,
-                    isPet: true,
-                    ownerSocketId: member.socketId,
-                    petId: pet.pet_id,
-                    petMonsterId: resolvePetMonsterId(pet.monster_id, MonsterDB),
-                    monsterKey: pet.monster_id,
-                    ai_commands: pet.ai_commands || [],
-                });
+        if (member.pet && member.pet.monster_id != null && petHpDeployable(member.pet.hp)) {
+            const pet = member.pet;
+            const petStats = engine.calcStats(calcPetBP(pet));
+            const petUnitId = member.unitId === 'player-main' ? 'pet-main' : `pet-${member.socketId}`;
+            const petMp = Math.max(0, Number(pet.mp ?? petStats.mp) || 0);
+            units.push({
+                unitId: petUnitId,
+                name: pet.name || pet.pet_name || '寵物',
+                side: 'blue',
+                slotNumber: partyPetSlot(heroSlot),
+                hp: pet.hp || petStats.hp,
+                maxHp: petStats.hp,
+                mp: petMp,
+                maxMp: petStats.mp,
+                atk: petStats.atk,
+                def: petStats.def,
+                agi: petStats.agi,
+                alive: true,
+                isHero: false,
+                isPet: true,
+                ownerSocketId: member.socketId,
+                petId: pet.pet_id,
+                petMonsterId: resolvePetMonsterId(pet.monster_id, MonsterDB),
+                monsterKey: pet.monster_id,
+                ai_commands: pet.ai_commands || [],
             });
-        } else {
-            // 組隊：僅出戰 active 主寵（不變）；socket 過期時從 multiPets 槽3 fallback
-            let pet = (member.pet && member.pet.monster_id != null && petHpDeployable(member.pet.hp))
-                ? member.pet
-                : null;
-            if (!pet && Array.isArray(member.multiPets)) {
-                const mainEntry = member.multiPets.find((e) => Number(e?.slot) === 3) || member.multiPets[0];
-                if (mainEntry?.pet && petHpDeployable(mainEntry.pet.hp) && mainEntry.pet.monster_id != null) {
-                    pet = mainEntry.pet;
-                }
-            }
-            if (pet) {
-                const petStats = engine.calcStats(calcPetBP(pet));
-                const petUnitId = member.unitId === 'player-main' ? 'pet-main' : `pet-${member.socketId}`;
-                const petMp = Math.max(0, Number(pet.mp ?? petStats.mp) || 0);
-                units.push({
-                    unitId: petUnitId,
-                    name: pet.name || pet.pet_name || '寵物',
-                    side: 'blue',
-                    slotNumber: partyPetSlot(heroSlot),
-                    hp: pet.hp || petStats.hp,
-                    maxHp: petStats.hp,
-                    mp: petMp,
-                    maxMp: petStats.mp,
-                    atk: petStats.atk,
-                    def: petStats.def,
-                    agi: petStats.agi,
-                    alive: true,
-                    isHero: false,
-                    isPet: true,
-                    ownerSocketId: member.socketId,
-                    petId: pet.pet_id,
-                    petMonsterId: resolvePetMonsterId(pet.monster_id, MonsterDB),
-                    monsterKey: pet.monster_id,
-                    ai_commands: pet.ai_commands || [],
-                });
-            }
         }
     });
 
@@ -5485,7 +5059,7 @@ async function simulateRound(battleId) {
                     const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
                     const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, physicalElementOptions.targetHeroEle);
                     const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
-                        deferDeath: false,
+                        deferDeath: !isLastHit,
                         rollHit: () => be.rollPhysicalHit(attacker, target, rng),
                         computeHitDamage: () => be.computeV2ComboHitDamageWithCrit(attacker, target, level, rng, physicalElementOptions),
                         physicalElementOptions,
@@ -5889,15 +5463,7 @@ async function settlePartyBattleExp(session, win) {
                             ml_v2_group_heal: groupHealUses,
                         });
                         heroExp = killExp + healCharExp + partyBonusExp;
-                        if (petId) {
-                            let rawPetExp = petKillExp + partyBonusExp;
-                            const affinityLv = Number(meta.skills?.find((s) => s.skillKey === 'life_pet_affinity')?.level || 0);
-                            if (affinityLv > 0) {
-                                const mult = 1.5 + (affinityLv - 1) * 0.2;
-                                rawPetExp = Math.max(1, Math.floor(rawPetExp * mult));
-                            }
-                            petExp = rawPetExp;
-                        }
+                        if (petId) petExp = petKillExp + partyBonusExp;
 
                         if (heroExp > 0) {
                             const applied = be.applyExpLevelUp(level, exp, heroExp);
@@ -5934,17 +5500,6 @@ async function settlePartyBattleExp(session, win) {
                             || await resolveEquippedWeaponClassFromDb(username, { all, run });
                         const masteryReport = await applyMasteryBattleExp(charId, weaponClass, { all, run }, username);
                         if (masteryReport.length) skillExpReport = skillExpReport.concat(masteryReport);
-                        const petUnitIdForDeploy = meta.unitId === 'player-main' ? 'pet-main' : `pet-${meta.socketId}`;
-                        const hadPetDeployed = !!(meta.pet?.pet_id)
-                            || !!(session.unitState || []).some((u) =>
-                                u.isPet && (
-                                    u.unitId === petUnitIdForDeploy
-                                    || u.ownerSocketId === meta.socketId
-                                    || Number(u.petId) === Number(meta.pet?.pet_id)
-                                )
-                            );
-                        const beastKingReport = await grantBeastKingVictoryExp(charId, hadPetDeployed, !!win, { all, run });
-                        if (beastKingReport) skillExpReport.push(beastKingReport);
                     }
 
                     if ((petExp > 0 || partyBonusExp > 0) && charId && petId) {
@@ -6734,10 +6289,6 @@ io.on('connection', socket => {
                 socket.data.battleBubbleEmoji = null;
             }
 
-            if (socket.data.currentMapId !== 'map004') {
-                delete socket.data.map004Level;
-            }
-
             maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level);
             io.emit('player_update', { player: socket.data });
             broadcastOnlineCount();
@@ -6754,9 +6305,6 @@ io.on('connection', socket => {
         const prevMapId = socket.data.currentMapId;
         const prevMap004Level = socket.data.map004Level;
         socket.data = { ...socket.data, ...data.state, id: clientId };
-        if (socket.data.currentMapId !== 'map004') {
-            delete socket.data.map004Level;
-        }
         syncSocketBattlingFlag(socket);
         maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level);
         socket.broadcast.emit('player_update', { player: socket.data });
@@ -6769,12 +6317,7 @@ io.on('connection', socket => {
             if (!charId) { try { const userRow = await dbAll('SELECT id FROM users WHERE char_name = ?', [socket.data.name]); if (userRow && userRow.length > 0) charId = userRow[0].id; } catch (e) {} }
             if (monsterId && charId) {
                 let creatorName = socket.data.name;
-                try { const userRecord = await dbAll('SELECT username FROM users WHERE id = ?', [charId]); if (userRecord && userRecord.length > 0) creatorName = userRecord[0].username; } catch (e) {}
-                const petCount = await countPlayerPets((sql, params) => dbAll(sql, params), charId);
-                if (petCount >= VILLAGE_CHIEF_MAX_PETS) {
-                    io.to(socket.id).emit('chat_message', { player: { name: '系統' }, text: '寵物空間不足（最多 5 隻），無法獲得新寵物' });
-                    return;
-                }
+                try { const userRecord = await dbAll('SELECT username FROM users WHERE id = ?', [charId]); if (userRecord && userRecord.length > 0) creatorName = userRecord[0].username; } catch (e) {} 
                 const result = await givePetToPlayer(charId, monsterId, creatorName);
                 const message = result.success ? `你已成功獲得一隻新的寵物！(ID: ${monsterId})` : `無法獲得寵物: ${result.error}`;
                 io.to(socket.id).emit('chat_message', { player: {name: "系統"}, text: message });
@@ -7035,7 +6578,6 @@ io.on('connection', socket => {
 async function startServer() {
     await initializeDatabase();
     await loadBattleEngine();
-    await initBeKingHelpers();
     server.listen(PORT, () => { console.log(`✅ HTTPS & Socket.io Server running on https://localhost:${PORT}`); });
 }
 startServer();
