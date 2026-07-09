@@ -78,11 +78,19 @@ function getLeaderMoveProgress(leader, now, is3DLeaderMoving = null) {
 export function getChainVisualPos(leader, slotIndex, now, is3DLeaderMoving = null) {
     if (!leader || slotIndex <= 0) return null;
 
-    const rawHist = Array.isArray(leader.positionHistory) ? leader.positionHistory : [];
-    const gx = leader.gridX ?? rawHist[0]?.[0] ?? 0;
-    const gy = leader.gridY ?? rawHist[0]?.[1] ?? 0;
-    const hist = (rawHist.length > 0 && rawHist[0][0] === gx && rawHist[0][1] === gy)
-        ? rawHist
+    const gx = leader.gridX ?? 0;
+    const gy = leader.gridY ?? 0;
+    const safeTrail = Array.isArray(leader.trailHistory) && leader.trailHistory.length > 0
+        && Number(leader.trailHistory[0]?.[0]) === Number(gx)
+        && Number(leader.trailHistory[0]?.[1]) === Number(gy)
+        ? leader.trailHistory
+        : null;
+    const rawHist = safeTrail
+        || (Array.isArray(leader.positionHistory) ? leader.positionHistory : []);
+    const hist = (rawHist.length > 0
+        && Number(rawHist[0][0]) === Number(gx)
+        && Number(rawHist[0][1]) === Number(gy))
+        ? rawHist.map((c) => [Number(c[0]), Number(c[1])])
         : [[gx, gy]];
     const { prog, moving } = getLeaderMoveProgress(leader, now, is3DLeaderMoving);
 

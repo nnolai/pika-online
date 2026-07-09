@@ -3,6 +3,8 @@
 export const LEARN_PRICE = 200;
 export const SKILL_EXP_PER_USE = 10;
 export const MASTERY_BATTLE_EXP = 10;
+/** 馴獸師之王：有派寵物出戰且戰鬥勝利時 +EXP */
+export const BEAST_KING_BATTLE_EXP = 10;
 export const MASTERY_ATK_PER_LEVEL = 20;
 export const MAGIC_MASTERY_MP_PER_LEVEL = 150;
 export const STAMINA_MASTERY_HP_PER_LEVEL = 70;
@@ -104,6 +106,24 @@ export const SKILL_CATALOG = {
         baseMp: 5, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
         skillKind: 'gather_fur',
         description: 'map004 獵皮採集。每次消耗 5 MP，成功採集毛皮並獲得 +5 技能EXP。',
+    },
+    life_pet_affinity: {
+        skillKey: 'life_pet_affinity', name: '寵物親和', category: 'life', subCategory: 'pet',
+        baseMp: 0, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'pet_affinity',
+        description: '被動。出戰寵物獲得戰鬥EXP倍率提升：Lv1 為 1.5 倍，每升1Lv再 +20%。',
+    },
+    life_beast_king: {
+        skillKey: 'life_beast_king', name: '馴獸師之王', category: 'life', subCategory: 'pet',
+        baseMp: 0, learnPrice: 500, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'beast_king',
+        description: '生活技能。可配置最多5隻寵物出戰位（中心3固定主寵；Lv1解鎖槽4=戰場7號，Lv2/3/4 依序解鎖 2/5/1）。組隊僅保留出戰主寵。每場有派寵物出戰且勝利時技能EXP+10。',
+    },
+    life_pet_summon: {
+        skillKey: 'life_pet_summon', name: '寵物召喚', category: 'life', subCategory: 'pet',
+        baseMp: 20, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'pet_summon',
+        description: '生活技能。每次消耗20 MP與20個對應印記召喚寵物。召喚技能EXP基礎+20，每高1級差距-5，最低+5。',
     },
     life_craft_sword: {
         skillKey: 'life_craft_sword', name: '劍類生產', category: 'life', subCategory: 'craft',
@@ -382,8 +402,8 @@ export const ADVENTURE_SHOP_SKILL_KEYS = [
 /** 道具店：鑑定 */
 export const ITEM_SHOP_SKILL_KEYS = ['life_appraise'];
 
-/** 寵物店：單體治療 */
-export const PET_SHOP_SKILL_KEYS = ['ml_recover'];
+/** 寵物店：單體治療、寵物系生活技能 */
+export const PET_SHOP_SKILL_KEYS = ['ml_recover', 'life_pet_affinity', 'life_beast_king', 'life_pet_summon'];
 
 /** 防具店：體力精通、防具精通、五維精修、製作 */
 export const ARMOR_SHOP_SKILL_KEYS = [

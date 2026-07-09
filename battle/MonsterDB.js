@@ -1576,6 +1576,114 @@ export const MonsterDB = {
       }
     ]
   },
+  "itemboss_302": {
+    "id": "112",
+    "name": "青藤松脂木妖",
+    "race": "植物",
+    "attributes": {
+      "earth": 7,
+      "wind": 3
+    },
+    "bp": {
+      "v": 999,
+      "s": 999,
+      "t": 999,
+      "q": -999,
+      "m": 999
+    },
+    "skillSlot": 6,
+    "ai_commands": [
+      "defense"
+    ],
+    "drops": [
+      {
+        "itemId": 302,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "itemboss_312": {
+    "id": "113",
+    "name": "熔鐵礦脈花王",
+    "race": "植物",
+    "attributes": {
+      "fire": 8,
+      "earth": 2
+    },
+    "bp": {
+      "v": 999,
+      "s": 999,
+      "t": 999,
+      "q": -999,
+      "m": 999
+    },
+    "skillSlot": 7,
+    "ai_commands": [
+      "defense"
+    ],
+    "drops": [
+      {
+        "itemId": 312,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "itemboss_322": {
+    "id": "114",
+    "name": "蒼影灰狼皮王",
+    "race": "野獸",
+    "attributes": {
+      "earth": 6,
+      "fire": 4
+    },
+    "bp": {
+      "v": 999,
+      "s": 999,
+      "t": 999,
+      "q": -999,
+      "m": 999
+    },
+    "skillSlot": 6,
+    "ai_commands": [
+      "defense"
+    ],
+    "drops": [
+      {
+        "itemId": 322,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "itemboss_332": {
+    "id": "115",
+    "name": "潮音棉紗織者",
+    "race": "人型",
+    "attributes": {
+      "water": 6,
+      "wind": 4
+    },
+    "bp": {
+      "v": 999,
+      "s": 999,
+      "t": 999,
+      "q": -999,
+      "m": 999
+    },
+    "skillSlot": 10,
+    "ai_commands": [
+      "defense"
+    ],
+    "drops": [
+      {
+        "itemId": 332,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
   "boss_001": {
     "id": "011",
     "name": "第五層地下城守衛",
@@ -1641,6 +1749,54 @@ export const MonsterDB = {
     "drops": [
       {
         "itemId": 9,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "boss_003": {
+    "id": "019",
+    "name": "第十五層地下城守衛",
+    "race": "人型",
+    "attributes": {
+      "earth": 5,
+      "fire": 5
+    },
+    "bp": {
+      "v": 188,
+      "s": 46,
+      "t": 40,
+      "q": 28,
+      "m": 20
+    },
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 10,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "boss_004": {
+    "id": "016",
+    "name": "第二十層地下城守衛",
+    "race": "人型",
+    "attributes": {
+      "earth": 6,
+      "wind": 4
+    },
+    "bp": {
+      "v": 232,
+      "s": 58,
+      "t": 49,
+      "q": 34,
+      "m": 24
+    },
+    "skillSlot": 7,
+    "drops": [
+      {
+        "itemId": 11,
         "rate": 1,
         "qty": 1
       }

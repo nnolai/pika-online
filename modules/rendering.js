@@ -596,6 +596,11 @@ export async function handleNpcClick(npc) {
 }
 
 const petRenderer = new PetRenderer();
+const resolvePetScale = (pet) => {
+    const n = Number(pet?.scale);
+    const safe = Number.isFinite(n) ? n : 1;
+    return Math.max(0.5, Math.min(2.5, safe));
+};
 
 // 🌀 map003 傳送陣 (48–49, 25–26) 藍色魔法陣粒子
 const PORTAL_TILES = { minX: 48, maxX: 49, minY: 25, maxY: 26 };
@@ -1289,7 +1294,8 @@ export function renderLoop(timestamp, renderOptions = {}) {
                         if (!isNaN(skinRow)) {
                             const animType = (ent.visualMoving ?? ent.p?.isMoving) ? 'RUN' : 'IDLE';
                             const flipX = (targetPlayer.face === -1);
-                            petRenderer.draw(drawCtx, skinRow, animType, HERO_SCALE * 3.0, flipX, 1, { monsterKey: mIdStr, monsterDb: MonsterDB });
+                            const petScale = resolvePetScale(targetPlayer.active_pet);
+                            petRenderer.draw(drawCtx, skinRow, animType, HERO_SCALE * 3.0 * petScale, flipX, 1, { monsterKey: mIdStr, monsterDb: MonsterDB });
 
                             const pName = targetPlayer.active_pet.name || targetPlayer.active_pet.pet_name;
                             if (pName) {
@@ -1458,7 +1464,8 @@ export function renderLoop(timestamp, renderOptions = {}) {
                             const skinRow = resolvePetSkin(mIdStr, MonsterDB);
                             if (!isNaN(skinRow)) {
                                 const anim = (ent.visualMoving ?? tgt.isMoving) ? 'RUN' : 'IDLE';
-                                petRenderer.draw(drawCtx, skinRow, anim, HERO_SCALE * 3.0, (tgt.face === -1), 1, { monsterKey: mIdStr, monsterDb: MonsterDB });
+                                const petScale = resolvePetScale(tgt.active_pet);
+                                petRenderer.draw(drawCtx, skinRow, anim, HERO_SCALE * 3.0 * petScale, (tgt.face === -1), 1, { monsterKey: mIdStr, monsterDb: MonsterDB });
                                 const pName = tgt.active_pet.name || tgt.active_pet.pet_name;
                                 if (pName) { drawCtx.fillStyle = "rgba(255, 255, 0, 0.9)"; drawCtx.font = "bold 10px Arial"; drawCtx.textAlign = "center"; drawCtx.fillText(pName, 0, -70); }
                             }
@@ -1531,5 +1538,10 @@ function initMap003ZoomControls() {
 }
 initMap003ZoomControls();
 
-export function removePlayerSprite(clientId) {}
+export function removePlayerSprite(clientId) {
+    const cfg = window.currentMapConfig;
+    if (cfg?.mapId === 'map004' && typeof cfg.removeRemotePlayer3D === 'function') {
+        cfg.removeRemotePlayer3D(clientId);
+    }
+}
 export function onPlayerListUpdate() {}
