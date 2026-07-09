@@ -179,82 +179,6 @@ function initBookSystem() {
         .slot:hover { border-color: #e67e22; box-shadow: 0 0 5px rgba(230,126,34,0.5); }
         .slot-tag { position: absolute; bottom: -13px; width: 100%; text-align: center; font-size: 8.5px; color: #4a3b2c; font-weight: bold; white-space: nowrap; pointer-events: none; }
         .tag-top { bottom: auto; top: -13px; }
-
-        /* 🐾 馴獸師之王 — 沿用裝備紙娃娃槽位風格 */
-        .beast-king-doll {
-            display: flex;
-            flex-direction: row;
-            flex-wrap: nowrap;
-            justify-content: center;
-            align-items: flex-start;
-            gap: 8px;
-            overflow-x: auto;
-            background: rgba(138, 111, 72, 0.08);
-            padding: 14px 10px 22px;
-            border-radius: 8px;
-            margin: 8px;
-            border: 1.5px solid rgba(138, 111, 72, 0.4);
-            box-shadow: inset 0 2px 6px rgba(0,0,0,0.05);
-        }
-        .beast-king-slot {
-            flex: 0 0 auto;
-            width: 44px;
-            height: 44px;
-            margin-bottom: 14px;
-            background: linear-gradient(to bottom, rgba(180, 165, 135, 0.5) 0%, rgba(215, 200, 175, 0.6) 100%);
-            border-top: 1.5px solid rgba(80, 60, 40, 0.35);
-            border-left: 1.5px solid rgba(80, 60, 40, 0.35);
-            border-bottom: 1.5px solid rgba(255, 255, 255, 0.6);
-            border-right: 1.5px solid rgba(255, 255, 255, 0.6);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            position: relative;
-            cursor: pointer;
-            border-radius: 6px;
-            box-shadow: inset 1px 1px 3px rgba(0,0,0,0.1);
-        }
-        .beast-king-slot:hover:not(.locked):not(.main) { border-color: #e67e22; box-shadow: 0 0 5px rgba(230,126,34,0.5); }
-        .beast-king-slot.main {
-            border: 2px solid #c0392b;
-            box-shadow: inset 0 0 4px rgba(192,57,43,0.25), 0 0 4px rgba(192,57,43,0.3);
-            cursor: default;
-        }
-        .beast-king-slot.recommended {
-            border: 2px solid #27ae60;
-            box-shadow: inset 0 0 3px rgba(39,174,96,0.2), 0 0 4px rgba(39,174,96,0.25);
-        }
-        .beast-king-slot.recommended .beast-king-slot-tag::before {
-            content: '首隻額外 ';
-            color: #1e8449;
-            font-size: 7px;
-        }
-        .beast-king-slot.locked {
-            background: linear-gradient(to bottom, rgba(160, 150, 140, 0.45) 0%, rgba(190, 180, 170, 0.5) 100%);
-            cursor: not-allowed;
-            pointer-events: none;
-        }
-        .beast-king-slot.locked::after {
-            content: '✕';
-            position: absolute;
-            color: #c0392b;
-            font-size: 22px;
-            font-weight: bold;
-            line-height: 1;
-            text-shadow: 0 0 2px rgba(255,255,255,0.6);
-        }
-        .beast-king-slot-tag {
-            position: absolute;
-            bottom: -12px;
-            width: 100%;
-            text-align: center;
-            font-size: 8.5px;
-            color: #4a3b2c;
-            font-weight: bold;
-            white-space: nowrap;
-            pointer-events: none;
-        }
-        .beast-king-slot canvas.pet-canvas { width: 36px; height: 36px; image-rendering: pixelated; pointer-events: none; }
         
         .char-preview { width: 62px; height: 88px; background: rgba(0,0,0,0.15); border: 1px solid rgba(138, 111, 72, 0.5); border-radius: 6px; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; box-shadow: inset 0 2px 4px rgba(0,0,0,0.1); }
         
@@ -326,137 +250,6 @@ function initBookSystem() {
         .status-dead { background: #c0392b; }
         .pet-actions { flex-shrink: 0; }
         .pet-actions button { padding: 4px 8px; font-size: 10px; border-radius: 4px; border: 1px solid #1c3761; cursor: pointer; background: linear-gradient(to bottom, #4d7ec4, #2e538a); color: white; font-weight: bold; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
-
-        /* 寵物召喚面板 */
-        .pet-summon-panel {
-            margin: 6px 8px;
-            padding: 8px;
-            border-radius: 8px;
-            border: 1.5px solid rgba(138, 111, 72, 0.45);
-            background: linear-gradient(to bottom, #d2c1a7, #c4b195);
-            box-shadow: inset 0 2px 6px rgba(0,0,0,0.12);
-            display: flex;
-            flex-direction: column;
-            max-height: 360px;
-        }
-        .pet-summon-cost {
-            font-size: 11px;
-            color: #4a3728;
-            text-align: center;
-            padding: 4px 6px 8px;
-            line-height: 1.45;
-            border-bottom: 1px dashed rgba(74, 55, 40, 0.35);
-            margin-bottom: 8px;
-            flex-shrink: 0;
-        }
-        .pet-summon-scroll {
-            max-height: 280px;
-            overflow-y: auto;
-            overflow-x: hidden;
-            -webkit-overflow-scrolling: touch;
-            padding-right: 2px;
-        }
-        .pet-summon-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 6px;
-        }
-        .pet-summon-card {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            padding: 6px 4px 8px;
-            min-height: 88px;
-            background: linear-gradient(to bottom, rgba(195, 180, 150, 0.55) 0%, rgba(220, 205, 180, 0.65) 100%);
-            border-top: 1.5px solid rgba(80, 60, 40, 0.35);
-            border-left: 1.5px solid rgba(80, 60, 40, 0.35);
-            border-bottom: 1.5px solid rgba(255, 255, 255, 0.55);
-            border-right: 1.5px solid rgba(255, 255, 255, 0.55);
-            border-radius: 6px;
-            cursor: pointer;
-            position: relative;
-            box-shadow: inset 1px 1px 3px rgba(0,0,0,0.08);
-        }
-        .pet-summon-card:hover:not(.locked):not(.insufficient) {
-            border-color: #e67e22;
-            box-shadow: 0 0 5px rgba(230,126,34,0.45);
-        }
-        .pet-summon-card.locked {
-            cursor: not-allowed;
-            opacity: 0.72;
-            pointer-events: none;
-        }
-        .pet-summon-card.insufficient {
-            cursor: not-allowed;
-            opacity: 0.38;
-            pointer-events: none;
-        }
-        .pet-summon-card.locked::after {
-            content: '✕';
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -60%);
-            color: #c0392b;
-            font-size: 22px;
-            font-weight: bold;
-            text-shadow: 0 0 2px rgba(255,255,255,0.6);
-        }
-        .pet-summon-icon {
-            width: 44px;
-            height: 44px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: rgba(0,0,0,0.08);
-            border-radius: 6px;
-            border: 1px solid rgba(138, 111, 72, 0.35);
-            margin-bottom: 4px;
-        }
-        .pet-summon-icon canvas {
-            width: 40px;
-            height: 40px;
-            image-rendering: pixelated;
-            pointer-events: none;
-        }
-        .pet-summon-name {
-            font-size: 10px;
-            font-weight: bold;
-            color: #2b1a0a;
-            text-align: center;
-            line-height: 1.25;
-            max-width: 100%;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            min-height: 2.5em;
-        }
-        .pet-summon-meta {
-            font-size: 8.5px;
-            color: #6b5344;
-            text-align: center;
-            margin-top: 2px;
-            line-height: 1.2;
-        }
-        .pet-summon-meta.low {
-            color: #c0392b;
-            font-weight: bold;
-        }
-        .pet-summon-warn {
-            color: #c0392b;
-            font-weight: bold;
-            font-size: 10px;
-            margin-top: 4px;
-        }
-        .pet-summon-lock-tag {
-            font-size: 8px;
-            color: #8b4513;
-            font-weight: bold;
-            margin-top: 2px;
-        }
-
         .pet-status-actions { display: flex; gap: 5px; margin-top: 12px; }
         .pet-status-actions button { flex: 1; padding: 7px; border-radius: 6px; border: 1px solid rgba(0,0,0,0.2); color: white; font-weight: bold; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.15); }
         .btn-rename { background: linear-gradient(to bottom, #3498db, #2980b9); }
@@ -1156,20 +949,6 @@ function initBookSystem() {
                 return this.normalizeElementAttributes(mdb[pet.monster_id].attributes);
             }
             return { earth: 0, water: 0, fire: 0, wind: 0 };
-        },
-
-        normalizePetScale: function(rawScale) {
-            const n = Number(rawScale);
-            const safe = Number.isFinite(n) ? n : 1;
-            return Math.max(0.5, Math.min(2.5, Number(safe.toFixed(2))));
-        },
-
-        getPetSizeLabel: function(pet) {
-            const scale = this.normalizePetScale(pet?.scale);
-            const labels = ['超細粒', '極細', '好細', '偏細', '中細', '中等', '中大', '偏大', '巨大', '超巨'];
-            const ratio = (scale - 0.5) / 2.0;
-            const idx = Math.max(0, Math.min(9, Math.floor(ratio * 10)));
-            return { label: labels[idx], level: idx + 1, scale };
         },
 
         buildElementGridHTML: function(ele) {
@@ -2732,7 +2511,6 @@ function initBookSystem() {
                 const isActive = pet.is_active;
                 const isDead = Number(pet.hp) <= 0;
                 const petDataString = JSON.stringify(pet).replace(/"/g, '&quot;');
-                const sizeInfo = this.getPetSizeLabel(pet);
                 const deployBtnLabel = isActive ? '休息' : (isDead ? '無法出戰' : '出戰');
                 const deployBtnDisabled = !isActive && isDead;
                 const deployBtnClass = (window.TutorialSystem?.getStep?.() === 'deploy_pet' && !isActive && !isDead)
@@ -2745,7 +2523,6 @@ function initBookSystem() {
                         </div>
                         <div class="pet-info">
                             <div class="pet-name">${pet.pet_name} <span class="pet-level">Lv.${pet.level}</span></div>
-                            <div class="pet-level">身高大小: ${sizeInfo.label} (Lv.${sizeInfo.level})</div>
                             <div class="pet-status-tag ${isActive ? 'status-active' : (isDead ? 'status-dead' : 'status-resting')}">${isActive ? '出戰中' : (isDead ? '力竭' : '休息中')}</div>
                         </div>
                         <div class="pet-actions">
@@ -2794,7 +2571,6 @@ function initBookSystem() {
              const combat = this.calculatePetCombatStats(pet);
              const critRate = this.computeBookCritRate(pet);
              const counterRate = this.computeBookCounterRate(pet);
-             const sizeInfo = this.getPetSizeLabel(pet);
 
              const displayHp = Math.min(Number(pet.hp) || 0, combat.maxHp);
              const displayMp = Math.min(Number(pet.mp) || 0, combat.maxMp);
@@ -2868,8 +2644,6 @@ function initBookSystem() {
                 </div>
                 <div class="exp-bar"><div class="exp-fill" style="width:${expPer}%"></div></div>
                 <div class="stat-section">核心戰鬥數據</div>
-                <div class="stat-row"><span>身高大小</span><span class="stat-val">${sizeInfo.label} (Lv.${sizeInfo.level})</span></div>
-                <div class="stat-row"><span>尺寸倍率</span><span class="stat-val">x${sizeInfo.scale.toFixed(2)}</span></div>
                 <div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">${combat.atk}</span></div>
                 <div class="stat-row"><span>防禦 DEF</span><span class="stat-val">${combat.def}</span></div>
                 <div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">${combat.agi}</span></div>
@@ -2942,7 +2716,6 @@ function initBookSystem() {
             const expPer = expProg.percent;
             const petDataString = JSON.stringify(pet).replace(/"/g, '&quot;');
             const petEleHTML = this.buildElementGridHTML(this.getPetElementAttributes(pet));
-            const sizeInfo = this.getPetSizeLabel(pet);
             menu.innerHTML = `
                 <div class="menu-title">🐾 寵物詳細數據</div>
                 <div class="profile-box">
@@ -2959,8 +2732,6 @@ function initBookSystem() {
                 <div class="exp-bar"><div class="exp-fill" style="width:${expPer}%"></div></div>
                 <div class="detail-panel">
                     <div class="stat-section">核心戰鬥屬性</div>
-                    <div class="stat-row"><span>身高大小</span><span class="stat-val">${sizeInfo.label} (Lv.${sizeInfo.level})</span></div>
-                    <div class="stat-row"><span>尺寸倍率</span><span class="stat-val">x${sizeInfo.scale.toFixed(2)}</span></div>
                     <div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">${combat.atk}</span></div>
                     <div class="stat-row"><span>防禦 DEF</span><span class="stat-val">${combat.def}</span></div>
                     <div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">${combat.agi}</span></div>
@@ -3227,9 +2998,6 @@ function initBookSystem() {
                     if (cs.critPct) extra = ' · 暴擊 +' + cs.critPct + '%';
                     if (cs.ctrPct) extra = ' · 反擊 +' + cs.ctrPct + '%';
                     if (cs.mercyHint) extra = ' · ' + cs.mercyHint;
-                    if (cs.petExpMult) extra = ' · 寵物EXP x' + cs.petExpMult;
-                    if (cs.maxDeployPets) extra = ' · 最多' + cs.maxDeployPets + '寵出戰（組隊失效）';
-                    if (cs.summonTokenCost) extra = ' · 召喚耗 ' + cs.summonTokenCost + '印記 / ' + (cs.mpCost || 20) + 'MP';
                     if (cs.bpBonus && cs.bpStat) {
                         const statLabel = { vit: '體力', str: '力量', tgh: '強度', agi: '速度', mag: '魔法' }[cs.bpStat] || cs.bpStat;
                         extra = ' · ' + statLabel + ' +' + cs.bpBonus;
@@ -3452,17 +3220,6 @@ function initBookSystem() {
             const charId = localData ? (localData.char_id || localData.id) : null;
             if (!charId) return alert('請先登入');
 
-            if (skillKey === 'life_beast_king') {
-                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
-                await this.openBeastKingPanel(charId);
-                return;
-            }
-            if (skillKey === 'life_pet_summon') {
-                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
-                await this.openPetSummonPanel(charId, skillKey);
-                return;
-            }
-
             if (skillKey === 'life_logging') {
                 if (window.isBattling || window.isInTrade) return alert('目前無法使用');
                 if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
@@ -3584,240 +3341,6 @@ function initBookSystem() {
                 alert(data.message || '技能使用成功');
                 this.renderSkillsPage();
             } catch (e) {
-                alert('連線失敗');
-            }
-        },
-
-        openBeastKingPanel: async function(charId) {
-            const menu = document.getElementById('parchment-menu');
-            if (!menu) return;
-            this.petAnimationManager.stop();
-            menu.innerHTML = '<div class="menu-title">🐾 馴獸師之王</div><div style="padding:16px;">載入中...</div>';
-            try {
-                const [formationRes, pets] = await Promise.all([
-                    fetch(`${this.API_BASE}/pet-formation/${charId}`),
-                    this.fetchPets(charId),
-                ]);
-                const formationData = await formationRes.json();
-                if (!formationData.success) throw new Error(formationData.message || '讀取配置失敗');
-                const unlocked = new Set((formationData.unlockedSlots || [3]).map(String));
-                let formation = formationData.formation || {};
-                const pickable = (pets || []).filter(p => Number(p.hp || 0) > 0);
-                const petMap = new Map(pickable.map((p) => [String(p.pet_id), p]));
-                const activePet = (pets || []).find((p) => Number(p.is_active) === 1) || null;
-                const activeId = activePet ? String(activePet.pet_id) : null;
-                if (activeId && String(formation['3'] || '') !== activeId) {
-                    const syncNext = Object.assign({}, formation, { '3': activePet.pet_id });
-                    try {
-                        const syncRes = await fetch(this.API_BASE + '/save-pet-formation', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ charId, formation: syncNext }),
-                        });
-                        const syncData = await syncRes.json();
-                        if (syncData.success) formation = syncData.formation || syncNext;
-                        else formation = syncNext;
-                    } catch (_) {
-                        formation = syncNext;
-                    }
-                } else if (!activeId && formation['3']) {
-                    formation = Object.assign({}, formation, { '3': null });
-                }
-
-                const battleSlotMap = { 1: 10, 2: 9, 3: 8, 4: 7, 5: 6 };
-                const slots = [1, 2, 3, 4, 5];
-                let html = '<div class="menu-title">🐾 馴獸師之王 Lv.' + (formationData.beastKingLv || 0) + '</div>';
-                html += '<div style="font-size:12px;color:#6b5344;padding:0 12px 6px;text-align:center;">左→右對應戰場寵物位 10·9·8·7·6；槽3(8號)為出戰主寵。<strong>首隻額外寵請放槽4(7號)；槽2=9號(Lv2)。</strong>組隊戰鬥無效。</div>';
-                html += '<div class="beast-king-doll">';
-                const beastKingLv = Number(formationData.beastKingLv || 0);
-                slots.forEach((slot) => {
-                    const unlockedSlot = unlocked.has(String(slot));
-                    const isMain = slot === 3;
-                    const petId = formation[String(slot)];
-                    const pet = petId ? petMap.get(String(petId)) : null;
-                    let cls = 'beast-king-slot';
-                    if (!unlockedSlot) cls += ' locked';
-                    else if (isMain) cls += ' main';
-                    else if (slot === 4 && beastKingLv >= 1) cls += ' recommended';
-                    let inner = '';
-                    let onclick = '';
-                    if (unlockedSlot && !isMain) {
-                        onclick = ' onclick="BookSystem.pickBeastKingSlot(' + charId + ',' + slot + ')"';
-                    } else if (isMain && unlockedSlot) {
-                        onclick = ' onclick="alert(\'請到「我的寵物」切換出戰寵物\')"';
-                    }
-                    if (pet && unlockedSlot) {
-                        inner = '<canvas class="pet-canvas" data-monster-id="' + (pet.monster_id || '') + '" width="40" height="40"></canvas>';
-                    }
-                    const battlePos = battleSlotMap[slot];
-                    const tag = isMain ? ('主寵·' + battlePos) : ('槽' + slot + '·' + battlePos);
-                    html += '<div class="' + cls + '"' + onclick + '>' + inner + '<span class="beast-king-slot-tag">' + tag + '</span></div>';
-                });
-                html += '</div>';
-                html += '<div class="menu-item" onclick="BookSystem.renderSkillsPage()">⬅️ 返回技能列表</div>';
-                this._beastKingCtx = { charId, formation, unlocked, pets: pickable, beastKingLv };
-                menu.innerHTML = html;
-                document.querySelectorAll('.beast-king-doll .pet-canvas').forEach((canvas) => {
-                    if (canvas.dataset.monsterId) {
-                        this.petAnimationManager.add(canvas, canvas.dataset.monsterId, 0.5, 'idle');
-                    }
-                });
-                this.petAnimationManager.start();
-            } catch (err) {
-                menu.innerHTML = '<div class="menu-title">🐾 馴獸師之王</div><div style="padding:16px;color:#a00;">' + err.message + '</div><div class="menu-item" onclick="BookSystem.renderSkillsPage()">⬅️ 返回</div>';
-            }
-        },
-
-        pickBeastKingSlot: async function(charId, slot) {
-            if (Number(slot) === 3) return alert('主寵位請到「我的寵物」切換出戰寵物');
-            const ctx = this._beastKingCtx;
-            if (!ctx || !ctx.unlocked || !ctx.unlocked.has(String(slot))) return alert('此槽位尚未解鎖');
-            if (Number(slot) === 2 && Number(ctx.beastKingLv || 0) >= 2) {
-                if (!confirm('槽2 對應戰場 9 號位。\n若需 7 號位請用槽4（主寵右邊綠框）。\n仍要配置槽2？')) return;
-            }
-            const menu = document.getElementById('parchment-menu');
-            if (!menu) return;
-            const used = new Set(Object.entries(ctx.formation || {})
-                .filter(([k, v]) => String(k) !== String(slot) && v != null)
-                .map(([, v]) => String(v)));
-            const rows = (ctx.pets || []).map((p) => {
-                const pid = String(p.pet_id);
-                if (used.has(pid)) return '';
-                const name = (p.pet_name || p.name || '寵物').replace(/</g, '&lt;');
-                return '<div class="menu-item" onclick="BookSystem.applyBeastKingSlot(' + charId + ',' + slot + ',' + p.pet_id + ')">🐾 ' + name + ' (Lv.' + (p.level || 1) + ')</div>';
-            }).join('');
-            menu.innerHTML = '<div class="menu-title">選擇槽' + slot + '寵物</div>'
-                + '<div class="menu-item" onclick="BookSystem.applyBeastKingSlot(' + charId + ',' + slot + ',0)">（清空槽位）</div>'
-                + (rows || '<div style="padding:12px;">沒有可用寵物</div>')
-                + '<div class="menu-item" onclick="BookSystem.openBeastKingPanel(' + charId + ')">⬅️ 返回配置</div>';
-        },
-
-        applyBeastKingSlot: async function(charId, slot, petId) {
-            const ctx = this._beastKingCtx;
-            if (!ctx) return;
-            const next = Object.assign({}, ctx.formation || {});
-            next[String(slot)] = petId > 0 ? petId : null;
-            try {
-                const res = await fetch(this.API_BASE + '/save-pet-formation', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ charId, formation: next }),
-                });
-                const data = await res.json();
-                if (!data.success) throw new Error(data.message || '儲存失敗');
-                ctx.formation = data.formation || next;
-                if (window.player) window.player.pet_formation = ctx.formation;
-                await this.openBeastKingPanel(charId);
-            } catch (err) {
-                alert(err.message || '儲存失敗');
-            }
-        },
-
-        openPetSummonPanel: async function(charId, skillKey) {
-            const menu = document.getElementById('parchment-menu');
-            if (!menu) return;
-            this.petAnimationManager.stop();
-            const sk = (this._skillsPageData || window.playerSkills || []).find((s) => s.skillKey === skillKey);
-            const lv = Number(sk?.level || 1);
-            const TOKEN_COST = 20;
-            const pools = {
-                1: ['monster_001', 'monster_003', 'monster_017', 'monster_020', 'monster_051', 'monster_002'],
-                2: ['monster_016', 'monster_019', 'monster_021', 'monster_027', 'monster_028'],
-                3: [],
-            };
-            const mdb = window.MonsterDB || {};
-            const itemDb = window.ITEM_DATABASE || {};
-            const pets = await this.fetchPets(charId);
-            const petFull = pets.length >= 5;
-            const all = [];
-            Object.keys(pools).forEach((k) => {
-                const unlockLv = Number(k);
-                (pools[k] || []).forEach((mk) => all.push({ monsterKey: mk, unlockLv }));
-            });
-            const countToken = (tokenItemId) => {
-                const inv = window.playerInventory;
-                if (!inv || !tokenItemId) return 0;
-                let sum = 0;
-                for (let i = 0; i < inv.length; i++) {
-                    const item = inv[i];
-                    if (item && Number(item.id) === Number(tokenItemId)) {
-                        sum += Number(item.count || 1);
-                    }
-                }
-                return sum;
-            };
-            const cards = all.map((row) => {
-                const locked = lv < row.unlockLv;
-                const mk = row.monsterKey;
-                const monsterNum = parseInt(String(mk).replace('monster_', ''), 10) || 0;
-                const tokenItemId = 200 + monsterNum;
-                const have = countToken(tokenItemId);
-                const displayName = (mdb[mk]?.name || '未知魔物').replace(/</g, '&lt;').replace(/'/g, '&#39;');
-                const insufficient = !locked && (petFull || have < TOKEN_COST);
-                let cls = 'pet-summon-card';
-                if (locked) cls += ' locked';
-                else if (insufficient) cls += ' insufficient';
-                const safeName = displayName.replace(/"/g, '&quot;');
-                let onclick = (!locked && !insufficient)
-                    ? ` onclick="BookSystem.castPetSummon(${charId},'${skillKey}','${mk}','${safeName}',${have})"`
-                    : '';
-                const meta = locked
-                    ? `<div class="pet-summon-lock-tag">Lv${row.unlockLv} 解鎖</div>`
-                    : `<div class="pet-summon-meta${have < TOKEN_COST ? ' low' : ''}">印記 ${have}/${TOKEN_COST}</div>`;
-                return `<div class="${cls}"${onclick}>`
-                    + `<div class="pet-summon-icon"><canvas class="pet-canvas" data-monster-id="${mk}" width="40" height="40"></canvas></div>`
-                    + `<div class="pet-summon-name">${displayName}</div>`
-                    + meta
-                    + '</div>';
-            }).join('');
-            const petWarn = petFull
-                ? '<div class="pet-summon-warn">寵物空間不足（' + pets.length + '/5），請先放生寵物</div>'
-                : '';
-            menu.innerHTML = '<div class="menu-title">🐉 寵物召喚 Lv.' + lv + '</div>'
-                + '<div class="pet-summon-panel">'
-                + '<div class="pet-summon-cost">每次消耗 <b>20 MP</b> 與 <b>20 個對應印記</b><br>技能 EXP 基礎 +20，每高 1 級差距 -5，最低 +5'
-                + petWarn + '</div>'
-                + '<div class="pet-summon-scroll"><div class="pet-summon-grid">' + (cards || '<div style="grid-column:1/-1;padding:10px;text-align:center;color:#6b5344;">此等級暫無可召喚清單</div>') + '</div></div>'
-                + '</div>'
-                + '<div class="menu-item" onclick="BookSystem.renderSkillsPage()">⬅️ 返回技能列表</div>';
-            document.querySelectorAll('.pet-summon-grid .pet-canvas').forEach((canvas) => {
-                if (canvas.dataset.monsterId) {
-                    this.petAnimationManager.add(canvas, canvas.dataset.monsterId, 0.55, 'idle');
-                }
-            });
-            this.petAnimationManager.start();
-        },
-
-        castPetSummon: async function(charId, skillKey, monsterKey, displayName, tokenHave) {
-            const TOKEN_COST = 20;
-            const pets = await this.fetchPets(charId);
-            if (pets.length >= 5) return alert('寵物空間不足（最多 5 隻），請先放生寵物');
-            if (Number(tokenHave) < TOKEN_COST) return alert(`印記不足，需要 ${TOKEN_COST} 個（目前 ${tokenHave || 0} 個）`);
-            const mdb = window.MonsterDB || {};
-            const petName = displayName || mdb[monsterKey]?.name || '此寵物';
-            if (!confirm(`確定要消耗 20 MP 與 20 個印記召喚「${petName}」嗎？`)) return;
-            try {
-                const res = await fetch(this.API_BASE + '/use-life-skill', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ charId, skillKey, summonMonsterKey: monsterKey }),
-                });
-                const data = await res.json();
-                if (!data.success) return alert(data.message || '召喚失敗');
-                if (window.player) {
-                    window.player.hp = data.hp;
-                    window.player.mp = data.mp;
-                }
-                const expGain = data.summon?.expGain;
-                const summonedName = data.summon?.petName
-                    || (data.message || '').split('\n')[0].replace(/^召喚成功：/, '').split('（')[0]
-                    || petName;
-                let msg = `召喚成功：${summonedName}`;
-                if (expGain != null) msg += `\n技能 EXP +${expGain}`;
-                if (data.leveledUp) msg += '\n技能升級了！';
-                alert(msg);
-                await this.renderSkillsPage();
-            } catch (err) {
                 alert('連線失敗');
             }
         },
