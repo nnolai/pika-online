@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <base href="../">
+  <title>Monster 掉落印記 Demo</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: radial-gradient(circle at top, #1a1833 0%, #0d0e1a 55%, #07070f 100%);
+      color: #dce1ff;
+      min-height: 100vh;
+      padding: 18px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      color: #ffffff;
+    }
+    .desc {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: #aab2e2;
+      line-height: 1.45;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      padding: 10px 12px;
+      border: 1px solid #34395f;
+      border-radius: 8px;
+      background: rgba(15, 18, 35, 0.7);
+      margin-bottom: 14px;
+    }
+    .tool-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #bec6f4; }
+    input[type="range"] { width: 150px; accent-color: #9aa8ff; }
+    button {
+      border: 1px solid #4f5ea3;
+      background: #28346e;
+      color: #eff2ff;
+      border-radius: 6px;
+      padding: 7px 10px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button:hover { background: #34438a; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(160px, 1fr));
+      gap: 10px;
+    }
+    .card {
+      border: 1px solid #2f3559;
+      border-radius: 8px;
+      background: linear-gradient(180deg, rgba(25, 29, 53, 0.95) 0%, rgba(11, 12, 24, 0.95) 100%);
+      padding: 8px;
+      min-height: 230px;
+    }
+    .name {
+      font-size: 12px;
+      color: #ffffff;
+      margin-bottom: 2px;
+    }
+    .meta {
+      font-size: 11px;
+      color: #9ca6da;
+      margin-bottom: 8px;
+    }
+    canvas {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border: 1px solid #3a4270;
+      border-radius: 6px;
+      background: radial-gradient(circle at center, #1a2340 0%, #10182d 55%, #090d1a 100%);
+      image-rendering: pixelated;
+    }
+    .icon-proof {
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: #9ca6da;
+    }
+    .icon-box {
+      width: 48px;
+      height: 48px;
+      border: 1px dashed #7c86be;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .icon-box::after {
+      content: "48x48";
+      position: absolute;
+      right: 2px;
+      bottom: 1px;
+      font-size: 9px;
+      color: rgba(220, 230, 255, 0.58);
+    }
+    @media (max-width: 1120px) {
+      .grid { grid-template-columns: repeat(3, minmax(160px, 1fr)); }
+    }
+    @media (max-width: 720px) {
+      .grid { grid-template-columns: repeat(2, minmax(150px, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <h1>Monster 掉落印記 IconID Demo（10 隻）</h1>
+  <p class="desc">
+    每格展示：縮細 monster（pet_idle）+ 水晶球包覆 + 掉落印記 icon（固定 48x48 格驗證）。
+    已包含 <code>monster_001</code>、<code>monster_002</code>。
+  </p>
+
+  <div class="toolbar">
+    <div class="tool-item">
+      <span>Monster Scale:</span>
+      <input id="monster-scale" type="range" min="0.35" max="0.9" step="0.01" value="0.58">
+      <span id="monster-scale-val">0.58</span>
+    </div>
+    <div class="tool-item">
+      <span>Crystal Alpha:</span>
+      <input id="crystal-alpha" type="range" min="0.1" max="0.8" step="0.01" value="0.36">
+      <span id="crystal-alpha-val">0.36</span>
+    </div>
+    <button id="btn-rerender" type="button">重新繪製</button>
+  </div>
+
+  <div id="grid" class="grid"></div>
+
+  <script src="item/item_icon.js"></script>
+  <script>
+    const MONSTER_DROP_IMPRINTS = [
+      { monsterKey: "monster_001", iconid: 0, imprintName: "哥布林印記" },
+      { monsterKey: "monster_002", iconid: 1, imprintName: "迷你蝙蝠印記" },
+      { monsterKey: "monster_003", iconid: 2, imprintName: "史萊姆印記" },
+      { monsterKey: "monster_004", iconid: 3, imprintName: "岩甲蟲印記" },
+      { monsterKey: "monster_005", iconid: 4, imprintName: "沙狼印記" },
+      { monsterKey: "monster_006", iconid: 5, imprintName: "夜影鼠印記" },
+      { monsterKey: "monster_007", iconid: 6, imprintName: "森林蜂印記" },
+      { monsterKey: "monster_008", iconid: 7, imprintName: "雪狐印記" },
+      { monsterKey: "monster_009", iconid: 8, imprintName: "闇鴉印記" },
+      { monsterKey: "monster_010", iconid: 9, imprintName: "火精靈印記" }
+    ];
+
+    const petIdle = new Image();
+    petIdle.src = "pet/pet_idle.webp";
+
+    const controls = {
+      scale: document.getElementById("monster-scale"),
+      alpha: document.getElementById("crystal-alpha"),
+      scaleVal: document.getElementById("monster-scale-val"),
+      alphaVal: document.getElementById("crystal-alpha-val"),
+      rerender: document.getElementById("btn-rerender")
+    };
+
+    const grid = document.getElementById("grid");
+
+    function parseMonsterRow(monsterKey) {
+      const n = parseInt(String(monsterKey).split("_")[1], 10);
+      if (!Number.isFinite(n) || n <= 0) return 1;
+      return n;
+    }
+
+    function drawIcon48(ctx, iconid, x, y) {
+      const getItemSpriteInfo = window.getItemSpriteInfo;
+      if (typeof getItemSpriteInfo !== "function") return false;
+      const sprite = getItemSpriteInfo(iconid);
+      if (!sprite || !sprite.sheet || !sprite.sheet.complete) return false;
+      const boxSize = 48;
+      const scale = Math.min(boxSize / sprite.sw, boxSize / sprite.sh);
+      const w = sprite.sw * scale;
+      const h = sprite.sh * scale;
+      const dx = x + (boxSize - w) / 2;
+      const dy = y + (boxSize - h) / 2;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(sprite.sheet, sprite.sx, sprite.sy, sprite.sw, sprite.sh, dx, dy, w, h);
+      return true;
+    }
+
+    function drawMonster(ctx, monsterRow, scale) {
+      if (!petIdle.complete || petIdle.naturalWidth === 0) return false;
+      const fW = 96;
+      const fH = 96;
+      const srcX = 0;
+      const srcY = Math.max(0, monsterRow - 1) * fH;
+      const dw = fW * scale;
+      const dh = fH * scale;
+      const cx = ctx.canvas.width * 0.5;
+      const cy = ctx.canvas.height * 0.66;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(petIdle, srcX, srcY, fW, fH, cx - dw / 2, cy - dh, dw, dh);
+      return true;
+    }
+
+    function drawCrystalSphere(ctx, alpha) {
+      const cx = ctx.canvas.width * 0.5;
+      const cy = ctx.canvas.height * 0.5;
+      const r = Math.min(ctx.canvas.width, ctx.canvas.height) * 0.29;
+
+      ctx.save();
+      const body = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.45, r * 0.15, cx, cy, r);
+      body.addColorStop(0.0, `rgba(190, 235, 255, ${alpha + 0.18})`);
+      body.addColorStop(0.45, `rgba(130, 185, 255, ${alpha})`);
+      body.addColorStop(1.0, `rgba(80, 120, 235, ${Math.max(0.07, alpha - 0.24)})`);
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(220, 245, 255, ${alpha + 0.34})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 1, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 255, 255, ${alpha + 0.22})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx - r * 0.24, cy - r * 0.28, r * 0.26, Math.PI * 0.15, Math.PI * 1.55);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(170, 205, 255, ${alpha + 0.1})`;
+      ctx.beginPath();
+      ctx.moveTo(cx - r * 0.45, cy + r * 0.16);
+      ctx.lineTo(cx + r * 0.35, cy - r * 0.03);
+      ctx.moveTo(cx - r * 0.24, cy + r * 0.46);
+      ctx.lineTo(cx + r * 0.12, cy + r * 0.2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawScene(canvas, row, iconid, scale, alpha) {
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.fillStyle = "rgba(8, 14, 34, 0.45)";
+      ctx.fillRect(0, h * 0.66, w, h * 0.34);
+
+      drawMonster(ctx, row, scale);
+      drawCrystalSphere(ctx, alpha);
+
+      ctx.strokeStyle = "rgba(150, 170, 230, 0.45)";
+      ctx.strokeRect(8.5, 8.5, 48, 48);
+      drawIcon48(ctx, iconid, 9, 9);
+    }
+
+    function createCard(record) {
+      const monsterRow = parseMonsterRow(record.monsterKey);
+      const card = document.createElement("article");
+      card.className = "card";
+      card.innerHTML = `
+        <div class="name">${record.monsterKey}</div>
+        <div class="meta">iconid: ${record.iconid} · ${record.imprintName}</div>
+        <canvas width="168" height="168"></canvas>
+        <div class="icon-proof">
+          <span class="icon-box"></span>
+          <span>item icon 固定放入 48x48 格</span>
+        </div>
+      `;
+      const canvas = card.querySelector("canvas");
+      const iconBox = card.querySelector(".icon-box");
+      const iconBoxCanvas = document.createElement("canvas");
+      iconBoxCanvas.width = 48;
+      iconBoxCanvas.height = 48;
+      iconBox.appendChild(iconBoxCanvas);
+      return { card, canvas, iconBoxCanvas, monsterRow, iconid: record.iconid };
+    }
+
+    function renderAll(cards) {
+      const scale = parseFloat(controls.scale.value);
+      const alpha = parseFloat(controls.alpha.value);
+      controls.scaleVal.textContent = scale.toFixed(2);
+      controls.alphaVal.textContent = alpha.toFixed(2);
+
+      cards.forEach((c) => {
+        drawScene(c.canvas, c.monsterRow, c.iconid, scale, alpha);
+        const ictx = c.iconBoxCanvas.getContext("2d");
+        ictx.clearRect(0, 0, 48, 48);
+        drawIcon48(ictx, c.iconid, 0, 0);
+      });
+    }
+
+    const cards = MONSTER_DROP_IMPRINTS.map(createCard);
+    cards.forEach((c) => grid.appendChild(c.card));
+
+    function safeRender() {
+      renderAll(cards);
+    }
+
+    petIdle.onload = safeRender;
+    window.addEventListener("load", () => setTimeout(safeRender, 80));
+    controls.scale.addEventListener("input", safeRender);
+    controls.alpha.addEventListener("input", safeRender);
+    controls.rerender.addEventListener("click", safeRender);
+  </script>
+</body>
+</html>

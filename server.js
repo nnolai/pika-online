@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_9_7_2026_6';
+const CLIENT_BUILD = 'ver_9_7_2026_7';
 
 const express = require('express');
 const https = require('https'); 
@@ -5039,17 +5039,30 @@ async function simulateRound(battleId) {
                             target = resolveAttackTarget(attacker, picked.unitId, session, be);
                         }
                     }
-                    if (!target?.alive && i > 0 && comboLockedTargetId) {
-                        target = getSessionUnit(session, comboLockedTargetId);
+                    if ((!target?.alive || (target?.hp ?? 0) <= 0) && i > 0 && comboLockedTargetId) {
+                        const locked = getSessionUnit(session, comboLockedTargetId);
+                        if (locked?.alive && (locked.hp ?? 0) > 0) {
+                            target = resolveAttackTarget(attacker, locked.unitId, session, be);
+                        } else {
+                            target = null;
+                        }
                     }
-                    if (!target) break;
+                    if (!target?.alive || (target?.hp ?? 0) <= 0) break;
                     if (!attacker.alive) break;
-                    if (i === 0) comboLockedTargetId = target.unitId;
+                    comboLockedTargetId = target.unitId;
                     const isLastHit = i >= hitCount - 1;
+                    const physicalElementOptions = {
+                        monsterDb: MonsterDB,
+                        attackerHeroEle: resolveSessionHeroEle(session, attacker),
+                        targetHeroEle: resolveSessionHeroEle(session, target),
+                    };
+                    const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
+                    const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, physicalElementOptions.targetHeroEle);
                     const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
                         deferDeath: !isLastHit,
                         rollHit: () => be.rollPhysicalHit(attacker, target, rng),
-                        computeHitDamage: () => be.computeV2ComboHitDamageWithCrit(attacker, target, level, rng),
+                        computeHitDamage: () => be.computeV2ComboHitDamageWithCrit(attacker, target, level, rng, physicalElementOptions),
+                        physicalElementOptions,
                     });
                     timeline.push({
                         attackerId: act.attackerId,
@@ -5068,6 +5081,7 @@ async function simulateRound(battleId) {
                         hitIndex: i,
                         comboTotal: hitCount,
                         level,
+                        advantage: be.hasPhysicalElementAdvantage(attackerAttrs, targetAttrs),
                         targetHpAfter: hit.targetHpAfter,
                         targetAlive: hit.targetAlive,
                     });
@@ -5162,9 +5176,17 @@ async function simulateRound(battleId) {
             if (!target) continue;
 
             if (skillMeta.skillKind === 'v2_power_slash') {
+                const physicalElementOptions = {
+                    monsterDb: MonsterDB,
+                    attackerHeroEle: resolveSessionHeroEle(session, attacker),
+                    targetHeroEle: resolveSessionHeroEle(session, target),
+                };
+                const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
+                const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, physicalElementOptions.targetHeroEle);
                 const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
                     rollHit: () => be.rollV2PowerSlashHit(attacker, target, level, rng),
-                    computeHitDamage: () => be.computeV2PowerSlashDamageWithCrit(attacker, target, level, rng),
+                    computeHitDamage: () => be.computeV2PowerSlashDamageWithCrit(attacker, target, level, rng, physicalElementOptions),
+                    physicalElementOptions,
                 });
                 timeline.push({
                     attackerId: act.attackerId,
@@ -5180,6 +5202,7 @@ async function simulateRound(battleId) {
                     counterChain: hit.counterChain,
                     isMagic: false,
                     level,
+                    advantage: be.hasPhysicalElementAdvantage(attackerAttrs, targetAttrs),
                     targetHpAfter: hit.targetHpAfter,
                     targetAlive: hit.targetAlive,
                 });
@@ -5187,8 +5210,16 @@ async function simulateRound(battleId) {
             }
 
             if (skillMeta.skillKind === 'v2_mercy_strike') {
+                const physicalElementOptions = {
+                    monsterDb: MonsterDB,
+                    attackerHeroEle: resolveSessionHeroEle(session, attacker),
+                    targetHeroEle: resolveSessionHeroEle(session, target),
+                };
+                const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
+                const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, physicalElementOptions.targetHeroEle);
                 const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
-                    computeHitDamage: () => be.computeMercyMeleeDamageWithCrit(attacker, target, rng),
+                    computeHitDamage: () => be.computeMercyMeleeDamageWithCrit(attacker, target, rng, physicalElementOptions),
+                    physicalElementOptions,
                 });
                 timeline.push({
                     attackerId: act.attackerId,
@@ -5205,6 +5236,7 @@ async function simulateRound(battleId) {
                     isMagic: false,
                     level,
                     mercyStrike: true,
+                    advantage: be.hasPhysicalElementAdvantage(attackerAttrs, targetAttrs),
                     targetHpAfter: hit.targetHpAfter,
                     targetAlive: hit.targetAlive,
                 });
@@ -5249,8 +5281,15 @@ async function simulateRound(battleId) {
             const wasAlive = target.alive;
             const missed = !be.rollSkillHit(attacker, target, skillMeta, level, rng);
             let dmg = 0;
+            const physicalElementOptions = {
+                monsterDb: MonsterDB,
+                attackerHeroEle: resolveSessionHeroEle(session, attacker),
+                targetHeroEle: resolveSessionHeroEle(session, target),
+            };
+            const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
+            const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, physicalElementOptions.targetHeroEle);
             if (!missed) {
-                dmg = be.computeSkillDamage(attacker, target, skillMeta, level, rng);
+                dmg = be.computeSkillDamage(attacker, target, skillMeta, level, rng, physicalElementOptions);
                 target.hp = Math.max(0, target.hp - dmg);
                 if (target.hp <= 0) target.alive = false;
             }
@@ -5272,6 +5311,7 @@ async function simulateRound(battleId) {
                 damage: dmg,
                 missed,
                 isMagic: !!skillMeta.isMagic,
+                advantage: !skillMeta.isMagic && be.hasPhysicalElementAdvantage(attackerAttrs, targetAttrs),
                 targetHpAfter: target.hp,
                 targetAlive: target.alive,
             });
@@ -5284,13 +5324,20 @@ async function simulateRound(battleId) {
         if (!target) continue;
 
         const isMagic = !!act.isMagic;
+        const physicalElementOptions = {
+            monsterDb: MonsterDB,
+            attackerHeroEle: resolveSessionHeroEle(session, attacker),
+            targetHeroEle: resolveSessionHeroEle(session, target),
+        };
+        const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
+        const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, physicalElementOptions.targetHeroEle);
         const hit = isMagic
             ? (() => {
                 const missed = !be.rollPhysicalHit(attacker, target, rng, true);
                 let dmg = 0;
                 let isCrit = false;
                 if (!missed) {
-                    const result = be.computeDamageWithCrit(attacker, target, target.isDefending, rng);
+                    const result = be.computeDamageWithCrit(attacker, target, target.isDefending, rng, false, { skipPhysicalElement: true });
                     dmg = result.dmg;
                     isCrit = result.isCrit;
                     const wasAlive = target.alive;
@@ -5307,7 +5354,7 @@ async function simulateRound(battleId) {
                     targetAlive: target.alive,
                 };
             })()
-            : applySessionMeleeHit(session, attacker, target, rng, be);
+            : applySessionMeleeHit(session, attacker, target, rng, be, { physicalElementOptions });
 
         timeline.push({
             attackerId: act.attackerId,
@@ -5320,6 +5367,7 @@ async function simulateRound(battleId) {
             isCrit: hit.isCrit,
             counterChain: hit.counterChain || [],
             isMagic,
+            advantage: !isMagic && be.hasPhysicalElementAdvantage(attackerAttrs, targetAttrs),
             targetHpAfter: hit.targetHpAfter,
             targetAlive: hit.targetAlive,
         });

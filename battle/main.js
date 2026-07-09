@@ -37,6 +37,7 @@ import {
     findUnitAtSlot,
     getUnitElementAttributes,
     hasElementAdvantage,
+    hasPhysicalElementAdvantage,
     applyCounterStanceBuff,
     tickCounterStanceRound,
     computeMercyMeleeDamageWithCrit,
@@ -118,6 +119,22 @@ function resolveHeroEleForUnit(unit) {
 function getTargetElementAttrs(unit) {
     const heroEle = unit?.isHero ? resolveHeroEleForUnit(unit) : null;
     return getUnitElementAttributes(unit, MonsterDB, heroEle);
+}
+
+function getPhysicalElementOptions(attacker, target) {
+    return {
+        monsterDb: MonsterDB,
+        attackerHeroEle: attacker?.isHero ? resolveHeroEleForUnit(attacker) : null,
+        targetHeroEle: target?.isHero ? resolveHeroEleForUnit(target) : null,
+    };
+}
+
+function hasPhysicalAdvantage(attacker, target) {
+    if (!attacker || !target) return false;
+    const options = getPhysicalElementOptions(attacker, target);
+    const attackerAttrs = getUnitElementAttributes(attacker, MonsterDB, options.attackerHeroEle);
+    const targetAttrs = getUnitElementAttributes(target, MonsterDB, options.targetHeroEle);
+    return hasPhysicalElementAdvantage(attackerAttrs, targetAttrs);
 }
 
 function computeMagicDamageWithElement(level, attackElement, target) {
@@ -3036,7 +3053,7 @@ export class GameController {
                             const missed = !rollSkillHit(attacker, target, catalogMeta, level);
                             let dmg = 0;
                             if (!missed) {
-                                dmg = computeSkillDamage(attacker, target, catalogMeta, level);
+                                dmg = computeSkillDamage(attacker, target, catalogMeta, level, Math.random, getPhysicalElementOptions(attacker, target));
                             }
                             await this.performSkillSmooth(attacker, target, {
                                 skillKey: cmd.skillKey,
@@ -3045,6 +3062,7 @@ export class GameController {
                                 missed,
                                 isMagic: !!catalogMeta?.isMagic,
                                 level,
+                                advantage: !catalogMeta?.isMagic && hasPhysicalAdvantage(attacker, target),
                             });
                         } else {
                             await this.performSkillSmooth(attacker, target, { ...cmd, level });
@@ -3490,15 +3508,18 @@ export class GameController {
 
     resolveLocalMeleeHit(attacker, target, options = {}) {
         const onKill = (killer, victim) => this.recordClientKillOnMeleeHit(killer, victim);
+        const physicalElementOptions = options.physicalElementOptions || getPhysicalElementOptions(attacker, target);
         return applyMeleePhysicalHit(attacker, target, Math.random, {
             getUnitId: (u) => u.id,
             onKill,
+            physicalElementOptions,
             ...options,
         });
     }
 
     async performSkillMoveHit(attacker, target, opts = {}) {
         if (!attacker || !target) return;
+        if (!target.alive || getUnitHp(target) <= 0) return;
 
         if (!opts.skipCamera) {
             this.playExecutionCameraIfNeeded(attacker, target);
@@ -3512,6 +3533,14 @@ export class GameController {
             ? Math.max(12, Math.floor(COMBAT_MOVE_FRAMES * 0.62))
             : COMBAT_MOVE_FRAMES;
         await new Promise(resolve => this.moveSmooth3D(attacker, attackPos, resolve, moveFrames));
+        if (!target.alive || getUnitHp(target) <= 0) {
+            attacker.isAttacking = false;
+            attacker.combatSlowMove = false;
+            if (!opts.noReturnHome) {
+                await this.returnAttackerHome(attacker);
+            }
+            return;
+        }
 
         attacker.isAttacking = true;
         const targetPos3D = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
@@ -3846,21 +3875,28 @@ export class GameController {
     resolveV2ComboHitTarget(attacker, hitIndex, initialTargetId, meta, lockedTarget = null) {
         if (hitIndex > 0) {
             const alt = this.pickRandomEnemy(attacker);
-            if (alt) return this.resolveSkillTarget(attacker, alt, meta);
-            return lockedTarget || null;
+            if (alt) {
+                const resolvedAlt = this.resolveSkillTarget(attacker, alt, meta);
+                if (resolvedAlt?.alive && getUnitHp(resolvedAlt) > 0) return resolvedAlt;
+            }
+            if (lockedTarget?.alive && getUnitHp(lockedTarget) > 0) {
+                const resolvedLocked = this.resolveSkillTarget(attacker, lockedTarget, meta);
+                if (resolvedLocked?.alive && getUnitHp(resolvedLocked) > 0) return resolvedLocked;
+            }
+            return null;
         }
         let target = null;
         if (initialTargetId) {
             const specified = this.findUnit(initialTargetId);
-            if (specified?.alive) {
+            if (specified?.alive && getUnitHp(specified) > 0) {
                 target = this.resolveSkillTarget(attacker, specified, meta);
             }
         }
-        if (!target?.alive) {
+        if (!target?.alive || getUnitHp(target) <= 0) {
             target = this.pickRandomEnemy(attacker);
             if (target) target = this.resolveSkillTarget(attacker, target, meta);
         }
-        return target?.alive ? target : null;
+        return target?.alive && getUnitHp(target) > 0 ? target : null;
     }
 
     async performV2ComboSmooth(attacker, level, meta, initialTargetId = null) {
@@ -3874,7 +3910,7 @@ export class GameController {
             return;
         }
 
-        const lockedTarget = firstTarget;
+        let lockedTarget = firstTarget;
 
         this.playExecutionCameraIfNeeded(attacker, firstTarget, 0);
         await this.playTechChargeAtHome(attacker, firstTarget, effectId, level);
@@ -3882,7 +3918,8 @@ export class GameController {
         for (let i = 0; i < hits; i++) {
             if (!attacker.alive) break;
             const target = this.resolveV2ComboHitTarget(attacker, i, initialTargetId, meta, lockedTarget);
-            if (!target) break;
+            if (!target?.alive || getUnitHp(target) <= 0) break;
+            lockedTarget = target;
             const isLastHit = i >= hits - 1;
             await this.performSkillMoveHit(attacker, target, {
                 effectId,
@@ -3894,8 +3931,10 @@ export class GameController {
                 deferFinalize: !isLastHit,
                 meleeResolve: {
                     rollHit: () => rollPhysicalHit(attacker, target, Math.random),
-                    computeHitDamage: () => computeV2ComboHitDamageWithCrit(attacker, target, level),
+                    computeHitDamage: () => computeV2ComboHitDamageWithCrit(attacker, target, level, Math.random, getPhysicalElementOptions(attacker, target)),
+                    physicalElementOptions: getPhysicalElementOptions(attacker, target),
                 },
+                advantage: hasPhysicalAdvantage(attacker, target),
             });
         }
 
@@ -4154,8 +4193,10 @@ export class GameController {
             level,
             meleeResolve: {
                 rollHit: () => rollV2PowerSlashHit(attacker, target, level),
-                computeHitDamage: () => computeV2PowerSlashDamageWithCrit(attacker, target, level),
+                computeHitDamage: () => computeV2PowerSlashDamageWithCrit(attacker, target, level, Math.random, getPhysicalElementOptions(attacker, target)),
+                physicalElementOptions: getPhysicalElementOptions(attacker, target),
             },
+            advantage: hasPhysicalAdvantage(attacker, target),
         });
         attacker.isAttacking = false;
     }
@@ -4208,8 +4249,10 @@ export class GameController {
 
         await this.performAttackSmooth(attacker, target, {
             meleeResolve: {
-                computeHitDamage: () => computeMercyMeleeDamageWithCrit(attacker, target, Math.random),
+                computeHitDamage: () => computeMercyMeleeDamageWithCrit(attacker, target, Math.random, getPhysicalElementOptions(attacker, target)),
+                physicalElementOptions: getPhysicalElementOptions(attacker, target),
             },
+            advantage: hasPhysicalAdvantage(attacker, target),
         });
     }
 

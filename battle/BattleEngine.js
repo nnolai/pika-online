@@ -248,11 +248,17 @@ export function applyDamageToUnit(unit, dmg, options = {}) {
     return wasAlive;
 }
 
-export function computeDamage(attacker, target, isDefending, rng = Math.random) {
-    const minDmg = Math.max(1, Math.floor((attacker.atk || 0) * 0.1));
+function boostAttackerAtkForDamage(attacker, target, dmgOptions = {}) {
+    if (dmgOptions?.skipPhysicalElement) return attacker;
+    return boostAttackerAtkForPhysicalElement(attacker, target, dmgOptions);
+}
+
+export function computeDamage(attacker, target, isDefending, rng = Math.random, dmgOptions = {}) {
+    const effectiveAttacker = boostAttackerAtkForDamage(attacker, target, dmgOptions);
+    const minDmg = Math.max(1, Math.floor((effectiveAttacker.atk || 0) * 0.1));
     let baseDamage;
-    if (target.def > attacker.atk) baseDamage = attacker.atk * 0.1;
-    else baseDamage = (attacker.atk - target.def * 0.75) + (attacker.atk * 0.15);
+    if (target.def > effectiveAttacker.atk) baseDamage = effectiveAttacker.atk * 0.1;
+    else baseDamage = (effectiveAttacker.atk - target.def * 0.75) + (effectiveAttacker.atk * 0.15);
     let finalDamage = baseDamage * (0.9 + rng() * 0.2);
     let dmg = Math.max(minDmg, Math.floor(finalDamage));
     if (isDefending) dmg = Math.max(minDmg, Math.floor(dmg * (1 - (0.50 + rng() * 0.49))));
@@ -260,12 +266,13 @@ export function computeDamage(attacker, target, isDefending, rng = Math.random) 
 }
 
 /** 暴擊：ATK×1.5 後再走現有減防公式 */
-export function computeDamageWithCrit(attacker, target, isDefending, rng = Math.random, forceCrit = false) {
+export function computeDamageWithCrit(attacker, target, isDefending, rng = Math.random, forceCrit = false, dmgOptions = {}) {
+    const effectiveAttacker = boostAttackerAtkForDamage(attacker, target, dmgOptions);
     const isCrit = forceCrit || rollCrit(attacker, rng);
     const boosted = isCrit
-        ? { ...attacker, atk: Math.floor((attacker.atk || 0) * CRIT_ATK_MULT) }
-        : attacker;
-    return { dmg: computeDamage(boosted, target, isDefending, rng), isCrit };
+        ? { ...effectiveAttacker, atk: Math.floor((effectiveAttacker.atk || 0) * CRIT_ATK_MULT) }
+        : effectiveAttacker;
+    return { dmg: computeDamage(boosted, target, isDefending, rng, { ...dmgOptions, skipPhysicalElement: true }), isCrit };
 }
 
 export function isMeleeWalkUpAction(type, skillMeta) {
@@ -310,7 +317,12 @@ export function resolveCounterChain(initialAttacker, initialDefender, rng = Math
 
         if (!missed) {
             const result = computeDamageWithCrit(
-                getCounterDamageAttacker(counterer), target, target.isDefending, rng
+                getCounterDamageAttacker(counterer),
+                target,
+                target.isDefending,
+                rng,
+                false,
+                options.physicalElementOptions || {},
             );
             dmg = result.dmg;
             isCrit = result.isCrit;
@@ -355,7 +367,14 @@ export function applyMeleePhysicalHit(attacker, defender, rng = Math.random, opt
     const getUnitId = options.getUnitId || ((u) => u.unitId || u.id);
     const rollHit = options.rollHit || (() => rollPhysicalHit(attacker, defender, rng));
     const computeHitDamage = options.computeHitDamage
-        || (() => computeDamageWithCrit(attacker, defender, defender.isDefending, rng));
+        || (() => computeDamageWithCrit(
+            attacker,
+            defender,
+            defender.isDefending,
+            rng,
+            false,
+            options.physicalElementOptions || {},
+        ));
 
     const missed = !rollHit();
     let dmg = 0;
@@ -384,6 +403,7 @@ export function applyMeleePhysicalHit(attacker, defender, rng = Math.random, opt
             getUnitId,
             onKill: options.onKill,
             deferHpUpdate: counterDeferHp,
+            physicalElementOptions: options.physicalElementOptions || {},
         })
         : [];
 
@@ -746,8 +766,8 @@ export function capDamageWithMercy(dmg, targetHp) {
     return d;
 }
 
-export function computeMercyMeleeDamageWithCrit(attacker, defender, rng = Math.random) {
-    const { dmg, isCrit } = computeDamageWithCrit(attacker, defender, defender.isDefending, rng);
+export function computeMercyMeleeDamageWithCrit(attacker, defender, rng = Math.random, dmgOptions = {}) {
+    const { dmg, isCrit } = computeDamageWithCrit(attacker, defender, defender.isDefending, rng, false, dmgOptions);
     return { dmg: capDamageWithMercy(dmg, getUnitHp(defender)), isCrit };
 }
 
@@ -1243,21 +1263,21 @@ export function computeV2ComboHitCount(level) {
     return lv + 1;
 }
 
-export function computeV2ComboHitDamage(attacker, target, level, rng = Math.random) {
-    return computeV2ComboHitDamageWithCrit(attacker, target, level, rng).dmg;
+export function computeV2ComboHitDamage(attacker, target, level, rng = Math.random, dmgOptions = {}) {
+    return computeV2ComboHitDamageWithCrit(attacker, target, level, rng, dmgOptions).dmg;
 }
 
-export function computeV2ComboHitDamageWithCrit(attacker, target, level, rng = Math.random) {
-    const { dmg: base, isCrit } = computeDamageWithCrit(attacker, target, target.isDefending, rng);
+export function computeV2ComboHitDamageWithCrit(attacker, target, level, rng = Math.random, dmgOptions = {}) {
+    const { dmg: base, isCrit } = computeDamageWithCrit(attacker, target, target.isDefending, rng, false, dmgOptions);
     return { dmg: Math.max(1, Math.floor(base * 0.7)), isCrit };
 }
 
-export function computeV2PowerSlashDamage(attacker, target, level, rng = Math.random) {
-    return computeV2PowerSlashDamageWithCrit(attacker, target, level, rng).dmg;
+export function computeV2PowerSlashDamage(attacker, target, level, rng = Math.random, dmgOptions = {}) {
+    return computeV2PowerSlashDamageWithCrit(attacker, target, level, rng, dmgOptions).dmg;
 }
 
-export function computeV2PowerSlashDamageWithCrit(attacker, target, level, rng = Math.random) {
-    const { dmg: base, isCrit } = computeDamageWithCrit(attacker, target, target.isDefending, rng);
+export function computeV2PowerSlashDamageWithCrit(attacker, target, level, rng = Math.random, dmgOptions = {}) {
+    const { dmg: base, isCrit } = computeDamageWithCrit(attacker, target, target.isDefending, rng, false, dmgOptions);
     const lv = Math.max(1, level);
     const mult = 1.4 * (1 + (lv - 1) * 0.2);
     return { dmg: Math.max(1, Math.floor(base * mult)), isCrit };
@@ -1272,6 +1292,8 @@ export function rollV2PowerSlashHit(attacker, defender, level, rng = Math.random
 
 /** 地 > 水 > 火 > 風 > 地 */
 export const ELEMENT_BEATS = { earth: 'water', water: 'fire', fire: 'wind', wind: 'earth' };
+export const PHYSICAL_ELEMENT_MAX = 10;
+export const PHYSICAL_ELEMENT_FULL_BONUS = 0.30;
 
 export function normalizeElementAttributes(attrs) {
     if (!attrs || typeof attrs !== 'object') {
@@ -1305,6 +1327,36 @@ export function computeElementMatchupMultiplier(attackElement, targetAttributes)
 
 export function hasElementAdvantage(attackElement, targetAttributes) {
     return computeElementMatchupMultiplier(attackElement, targetAttributes) > 1;
+}
+
+export function computePhysicalElementAtkMultiplier(attackerAttributes, targetAttributes) {
+    const atkAttrs = normalizeElementAttributes(attackerAttributes);
+    const defAttrs = normalizeElementAttributes(targetAttributes);
+    let bonus = 0;
+    let penalty = 0;
+    for (const attackElement of Object.keys(ELEMENT_BEATS)) {
+        const beatenElement = ELEMENT_BEATS[attackElement];
+        const atkLevel = Math.max(0, atkAttrs[attackElement] || 0);
+        const targetBeatenLevel = Math.max(0, defAttrs[beatenElement] || 0);
+        const defenderLevel = Math.max(0, defAttrs[attackElement] || 0);
+        const atkBeatenLevel = Math.max(0, atkAttrs[beatenElement] || 0);
+        bonus += (atkLevel / PHYSICAL_ELEMENT_MAX) * (targetBeatenLevel / PHYSICAL_ELEMENT_MAX) * PHYSICAL_ELEMENT_FULL_BONUS;
+        penalty += (atkBeatenLevel / PHYSICAL_ELEMENT_MAX) * (defenderLevel / PHYSICAL_ELEMENT_MAX) * PHYSICAL_ELEMENT_FULL_BONUS;
+    }
+    return Math.max(0.05, 1 + bonus - penalty);
+}
+
+export function hasPhysicalElementAdvantage(attackerAttributes, targetAttributes) {
+    return computePhysicalElementAtkMultiplier(attackerAttributes, targetAttributes) > 1;
+}
+
+export function boostAttackerAtkForPhysicalElement(attacker, target, options = {}) {
+    const attackerHeroEle = options.attackerHeroEle ?? options.heroEle ?? null;
+    const targetHeroEle = options.targetHeroEle ?? null;
+    const attackerAttrs = getUnitElementAttributes(attacker, options.monsterDb || null, attackerHeroEle);
+    const targetAttrs = getUnitElementAttributes(target, options.monsterDb || null, targetHeroEle);
+    const mult = computePhysicalElementAtkMultiplier(attackerAttrs, targetAttrs);
+    return { ...attacker, atk: Math.floor((attacker.atk || 0) * mult) };
 }
 
 function resolvePetMonsterKey(petId, monsterDb) {
@@ -1615,9 +1667,10 @@ export function buildSkillComputedStats(meta, level) {
     };
 }
 
-export function computeSkillDamage(attacker, target, skillMeta, level, rng = Math.random) {
+export function computeSkillDamage(attacker, target, skillMeta, level, rng = Math.random, dmgOptions = {}) {
     if (!skillMeta || skillMeta.isHeal) return 0;
-    const base = computeDamage(attacker, target, target.isDefending, rng);
+    const mergedOptions = skillMeta.isMagic ? { ...dmgOptions, skipPhysicalElement: true } : dmgOptions;
+    const base = computeDamage(attacker, target, target.isDefending, rng, mergedOptions);
     return Math.max(1, Math.floor(base * computeSkillPowerMult(skillMeta.powerMult, level)));
 }
 

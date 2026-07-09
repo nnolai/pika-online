@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <base href="../">
+  <title>Weapon Icon Redraw Demo</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: #0a0d18;
+      color: #e5e9ff;
+      padding: 16px;
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    .desc { margin: 0 0 14px; font-size: 13px; color: #aab3df; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 14px;
+      padding: 10px;
+      border: 1px solid #353f68;
+      border-radius: 8px;
+      background: #10162b;
+    }
+    .toolbar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #cbd3ff;
+    }
+    .toolbar input[type="range"] { width: 140px; accent-color: #92a0ff; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(180px, 1fr));
+      gap: 10px;
+    }
+    .card {
+      border: 1px solid #2c3458;
+      border-radius: 8px;
+      background: linear-gradient(180deg, #17203a 0%, #0f1426 100%);
+      padding: 8px;
+    }
+    .name { font-size: 12px; color: #fff; margin-bottom: 2px; }
+    .meta { font-size: 11px; color: #9da8db; margin-bottom: 8px; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .icon-slot {
+      width: 48px;
+      height: 48px;
+      border: 1px dashed #7481bd;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.18);
+      position: relative;
+      overflow: hidden;
+      flex: 0 0 auto;
+    }
+    .icon-slot::after {
+      content: "48x48";
+      position: absolute;
+      right: 2px;
+      bottom: 1px;
+      font-size: 9px;
+      color: rgba(230, 236, 255, 0.5);
+    }
+    .icon-slot canvas {
+      width: 48px;
+      height: 48px;
+      image-rendering: pixelated;
+    }
+    .label-col { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: #aeb7e3; }
+    .badge {
+      display: inline-block;
+      font-size: 10px;
+      border: 1px solid #5563a8;
+      border-radius: 999px;
+      padding: 2px 6px;
+      color: #cbd3ff;
+      margin-top: 6px;
+    }
+    @media (max-width: 1100px) { .grid { grid-template-columns: repeat(3, minmax(180px, 1fr)); } }
+    @media (max-width: 740px) { .grid { grid-template-columns: repeat(2, minmax(160px, 1fr)); } }
+  </style>
+</head>
+<body>
+  <h1>Weapon Icon Script Redraw（劍 / 斧 / 弓）</h1>
+  <p class="desc">左：item atlas 原 icon（iconID）｜右：script 新畫 icon。灰底固定、每把武器唯一、LV 越高越華麗。</p>
+
+  <div class="toolbar">
+    <label>
+      金屬感增益
+      <input id="shine" type="range" min="0.1" max="1" step="0.05" value="0.65">
+      <span id="shine-val">0.65</span>
+    </label>
+    <label>
+      光暈增益
+      <input id="glow" type="range" min="0" max="1" step="0.05" value="0.35">
+      <span id="glow-val">0.35</span>
+    </label>
+  </div>
+
+  <div id="grid" class="grid"></div>
+
+  <script src="item/item_database.js"></script>
+  <script src="item/item_icon.js"></script>
+  <script>
+    const PICKS = 10;
+    const db = window.ITEM_DATABASE || {};
+    const records = Object.entries(db)
+      .map(([id, item]) => ({ itemId: Number(id), ...item }))
+      .filter((item) => item.type === "weapon" && ["sword", "axe", "bow"].includes(item.weaponClass || item.subType))
+      .sort((a, b) => a.itemId - b.itemId)
+      .slice(0, PICKS);
+
+    const $ = (id) => document.getElementById(id);
+    const shineInput = $("shine");
+    const glowInput = $("glow");
+    const shineVal = $("shine-val");
+    const glowVal = $("glow-val");
+    const grid = $("grid");
+
+    function createSeededRng(seed) {
+      let s = (seed ^ 0x9e3779b9) >>> 0;
+      return function next() {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function parseTier(rec) {
+      if (Number.isFinite(rec.weaponTier)) return Math.max(1, Math.min(10, rec.weaponTier));
+      const fromName = String(rec.name || "").match(/LV\s*(\d+)/i);
+      if (fromName) return Math.max(1, Math.min(10, parseInt(fromName[1], 10)));
+      return 1;
+    }
+
+    function styleLevelFromTier(tier) {
+      return Math.max(1, Math.min(10, tier));
+    }
+
+    function drawOriginalIcon(ctx, iconId) {
+      const fn = window.getItemSpriteInfo;
+      if (typeof fn !== "function") return;
+      const sp = fn(iconId);
+      if (!sp || !sp.sheet || !sp.sheet.complete) return;
+      const scale = Math.min(48 / sp.sw, 48 / sp.sh);
+      const w = sp.sw * scale;
+      const h = sp.sh * scale;
+      const x = (48 - w) / 2;
+      const y = (48 - h) / 2;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(sp.sheet, sp.sx, sp.sy, sp.sw, sp.sh, x, y, w, h);
+    }
+
+    function paintBackground(ctx, styleLevel, rng) {
+      const grayBias = 34 + Math.floor(rng() * 8);
+      const g = ctx.createLinearGradient(0, 0, 48, 48);
+      g.addColorStop(0, `rgb(${grayBias + 24},${grayBias + 24},${grayBias + 24})`);
+      g.addColorStop(1, `rgb(${grayBias - 6},${grayBias - 6},${grayBias - 6})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 48, 48);
+
+      ctx.strokeStyle = "rgba(230,230,230,0.22)";
+      ctx.strokeRect(0.5, 0.5, 47, 47);
+
+      const grainCount = 6 + styleLevel;
+      ctx.fillStyle = "rgba(255,255,255,0.06)";
+      for (let i = 0; i < grainCount; i += 1) {
+        const x = 2 + Math.floor(rng() * 43);
+        const y = 2 + Math.floor(rng() * 43);
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+
+    function drawRuneDots(ctx, rng, styleLevel) {
+      if (styleLevel < 5) return;
+      const n = Math.floor(styleLevel / 2);
+      ctx.fillStyle = "rgba(205,220,255,0.55)";
+      for (let i = 0; i < n; i += 1) {
+        ctx.beginPath();
+        ctx.arc(10 + rng() * 28, 9 + rng() * 30, 0.6 + rng() * 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawSword(ctx, rng, styleLevel, shineBoost, glowBoost) {
+      const angle = -0.9 + rng() * 0.45;
+      const bladeW = 4 + Math.floor(rng() * 3);
+      const bladeL = 18 + Math.floor(rng() * 8) + Math.floor(styleLevel * 0.6);
+      const guardW = 12 + Math.floor(rng() * 9) + Math.floor(styleLevel * 0.3);
+      const pommelR = 1.2 + rng() * 2.2 + styleLevel * 0.04;
+      const glow = Math.min(1.2, 0.12 + styleLevel * 0.05 + glowBoost * 0.45);
+      const shine = Math.min(1.15, 0.28 + styleLevel * 0.05 + shineBoost * 0.45);
+
+      ctx.save();
+      ctx.translate(24, 25);
+      ctx.rotate(angle);
+      ctx.shadowColor = `rgba(230,235,255,${0.15 + glow * 0.35})`;
+      ctx.shadowBlur = 3 + styleLevel * 0.5 + glowBoost * 10;
+
+      const blade = ctx.createLinearGradient(0, -bladeL, 0, 14);
+      blade.addColorStop(0, "#ffffff");
+      blade.addColorStop(0.45, "#c8ced8");
+      blade.addColorStop(1, "#8f949d");
+      ctx.fillStyle = blade;
+      ctx.fillRect(-bladeW / 2, -bladeL, bladeW, bladeL + 10);
+      ctx.fillStyle = `rgba(255,255,255,${0.32 + shine * 0.25})`;
+      ctx.fillRect(-0.9, -bladeL + 2, 1.8, bladeL - 2);
+
+      ctx.fillStyle = "#a38f62";
+      ctx.fillRect(-guardW / 2, 5, guardW, 3);
+      ctx.fillStyle = "#5a4631";
+      ctx.fillRect(-2.1, 8, 4.2, 11 + styleLevel * 0.15);
+      ctx.beginPath();
+      ctx.fillStyle = "#cac2b2";
+      ctx.arc(0, 20, pommelR, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (styleLevel >= 7) {
+        ctx.strokeStyle = "rgba(180,190,220,0.55)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-bladeW * 0.9, -bladeL * 0.32);
+        ctx.lineTo(bladeW * 0.9, -bladeL * 0.2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawAxe(ctx, rng, styleLevel, shineBoost, glowBoost) {
+      const angle = -0.75 + rng() * 0.4;
+      const handleL = 26 + Math.floor(rng() * 6);
+      const bladeSpan = 10 + Math.floor(rng() * 8) + Math.floor(styleLevel * 0.45);
+      const bladeDepth = 7 + Math.floor(rng() * 6);
+      const doubleBlade = styleLevel >= 6 && rng() > 0.45;
+      const glow = Math.min(1.1, 0.1 + styleLevel * 0.045 + glowBoost * 0.4);
+      const shine = Math.min(1.1, 0.25 + styleLevel * 0.05 + shineBoost * 0.4);
+
+      ctx.save();
+      ctx.translate(24, 25);
+      ctx.rotate(angle);
+      ctx.shadowColor = `rgba(255,220,180,${0.12 + glow * 0.3})`;
+      ctx.shadowBlur = 2 + styleLevel * 0.45 + glowBoost * 9;
+
+      ctx.fillStyle = "#654b34";
+      ctx.fillRect(-2, -handleL / 2, 4, handleL);
+      ctx.fillStyle = "rgba(255,255,255,0.18)";
+      ctx.fillRect(-0.8, -handleL / 2 + 2, 1.6, handleL - 4);
+
+      const metal = ctx.createLinearGradient(-bladeSpan, -bladeDepth, 6, bladeDepth);
+      metal.addColorStop(0, "#f3f3f3");
+      metal.addColorStop(0.5, "#bdc1c8");
+      metal.addColorStop(1, "#8a8f97");
+      ctx.fillStyle = metal;
+      ctx.beginPath();
+      ctx.moveTo(-1, -8);
+      ctx.lineTo(-bladeSpan, -bladeDepth);
+      ctx.lineTo(-bladeSpan + 2, bladeDepth);
+      ctx.lineTo(1, 4);
+      ctx.closePath();
+      ctx.fill();
+      if (doubleBlade) {
+        ctx.beginPath();
+        ctx.moveTo(1, -7);
+        ctx.lineTo(bladeSpan * 0.8, -bladeDepth * 0.6);
+        ctx.lineTo(bladeSpan * 0.72, bladeDepth * 0.8);
+        ctx.lineTo(-1, 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = `rgba(255,255,255,${0.22 + shine * 0.24})`;
+      ctx.fillRect(-bladeSpan * 0.66, -4, bladeSpan * 0.44, 1.5);
+
+      if (styleLevel >= 8) {
+        ctx.fillStyle = "rgba(190,210,230,0.7)";
+        ctx.beginPath();
+        ctx.arc(0, -10, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawBow(ctx, rng, styleLevel, shineBoost, glowBoost) {
+      const angle = -0.55 + rng() * 0.28;
+      const height = 30 + Math.floor(rng() * 8) + Math.floor(styleLevel * 0.25);
+      const bend = 8 + Math.floor(rng() * 6) + Math.floor(styleLevel * 0.35);
+      const glow = Math.min(1.1, 0.1 + styleLevel * 0.05 + glowBoost * 0.45);
+      const shine = Math.min(1.1, 0.2 + styleLevel * 0.055 + shineBoost * 0.4);
+
+      ctx.save();
+      ctx.translate(24, 24);
+      ctx.rotate(angle);
+      ctx.shadowColor = `rgba(200,220,255,${0.1 + glow * 0.33})`;
+      ctx.shadowBlur = 2 + styleLevel * 0.5 + glowBoost * 8;
+
+      ctx.strokeStyle = "#7c6851";
+      ctx.lineWidth = 3.6 + styleLevel * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(0, -height / 2);
+      ctx.quadraticCurveTo(-bend, 0, 0, height / 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#d7dbe2";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -height / 2);
+      ctx.lineTo(0, height / 2);
+      ctx.stroke();
+
+      const arrowLen = 10 + Math.floor(rng() * 6) + Math.floor(styleLevel * 0.15);
+      ctx.fillStyle = "#d2d6de";
+      ctx.beginPath();
+      ctx.moveTo(1, -2);
+      ctx.lineTo(1 + arrowLen, 0);
+      ctx.lineTo(1, 2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(255,255,255,${0.2 + shine * 0.2})`;
+      ctx.fillRect(-1.8, -height / 2 + 3, 1.2, height - 6);
+
+      if (styleLevel >= 6) {
+        ctx.strokeStyle = "rgba(178,188,205,0.7)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-2, -height * 0.3);
+        ctx.lineTo(-4 - rng() * 2, -height * 0.15);
+        ctx.moveTo(-2, height * 0.3);
+        ctx.lineTo(-4 - rng() * 2, height * 0.15);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawTierAura(ctx, styleLevel, glowBoost) {
+      if (styleLevel < 4) return;
+      const aura = Math.min(0.55, 0.08 + styleLevel * 0.035 + glowBoost * 0.2);
+      const ring = ctx.createRadialGradient(24, 24, 8, 24, 24, 24);
+      ring.addColorStop(0, `rgba(255,255,255,${aura * 0.25})`);
+      ring.addColorStop(0.7, `rgba(210,215,225,${aura})`);
+      ring.addColorStop(1, "rgba(210,215,225,0)");
+      ctx.fillStyle = ring;
+      ctx.beginPath();
+      ctx.arc(24, 24, 20 + Math.min(3, styleLevel * 0.15), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawRedrawIcon(ctx, rec, shineBoost, glowBoost) {
+      const weaponClass = rec.weaponClass || rec.subType;
+      const tier = parseTier(rec);
+      const styleLevel = styleLevelFromTier(tier);
+      const rng = createSeededRng((rec.itemId * 131 + tier * 977) >>> 0);
+
+      ctx.clearRect(0, 0, 48, 48);
+      paintBackground(ctx, styleLevel, rng);
+      drawTierAura(ctx, styleLevel, glowBoost);
+
+      if (weaponClass === "sword") drawSword(ctx, rng, styleLevel, shineBoost, glowBoost);
+      else if (weaponClass === "axe") drawAxe(ctx, rng, styleLevel, shineBoost, glowBoost);
+      else drawBow(ctx, rng, styleLevel, shineBoost, glowBoost);
+
+      drawRuneDots(ctx, rng, styleLevel);
+    }
+
+    function renderCard(rec) {
+      const weaponClass = rec.weaponClass || rec.subType;
+      const tier = parseTier(rec);
+      const card = document.createElement("article");
+      card.className = "card";
+      card.innerHTML = `
+        <div class="name">${rec.name || ("item_" + rec.itemId)}</div>
+        <div class="meta">id: ${rec.itemId} · iconID: ${rec.iconID} · class: ${weaponClass} · LV${tier}</div>
+        <div class="row">
+          <div class="icon-slot"><canvas width="48" height="48" data-k="orig"></canvas></div>
+          <div class="label-col"><span>原 icon</span><span>item atlas</span></div>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <div class="icon-slot"><canvas width="48" height="48" data-k="new"></canvas></div>
+          <div class="label-col"><span>script 新畫</span><span>seeded unique</span></div>
+        </div>
+        <span class="badge">${weaponClass} · LV${tier}</span>
+      `;
+      const orig = card.querySelector('canvas[data-k="orig"]').getContext("2d");
+      const newer = card.querySelector('canvas[data-k="new"]').getContext("2d");
+      orig.clearRect(0, 0, 48, 48);
+      drawOriginalIcon(orig, rec.iconID);
+      drawRedrawIcon(newer, rec, parseFloat(shineInput.value), parseFloat(glowInput.value));
+      return card;
+    }
+
+    function renderAll() {
+      shineVal.textContent = Number(shineInput.value).toFixed(2);
+      glowVal.textContent = Number(glowInput.value).toFixed(2);
+      grid.innerHTML = "";
+      records.forEach((r) => grid.appendChild(renderCard(r)));
+    }
+
+    shineInput.addEventListener("input", renderAll);
+    glowInput.addEventListener("input", renderAll);
+    window.addEventListener("load", () => setTimeout(renderAll, 60));
+  </script>
+</body>
+</html>
