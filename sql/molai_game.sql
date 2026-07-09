@@ -78,7 +78,8 @@ CREATE TABLE `Player_Pets` (
   `exp` int(11) DEFAULT 0,
   `bp` text DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 0,
-  `ai_commands` text DEFAULT NULL
+  `ai_commands` text DEFAULT NULL,
+  `scale` decimal(3,2) NOT NULL DEFAULT 1.00
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 --
