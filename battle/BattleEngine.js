@@ -25,6 +25,9 @@ export const KILL_EXP_PER_MONSTER = 5;
 export const KILL_EXP_LEVEL_MULT = 1.2;
 export const FLEE_SUCCESS_RATE = 0.80;
 export const PARTY_HERO_SLOTS = [3, 4, 2, 5, 1];
+export const BEAST_KING_UNLOCK_ORDER = [4, 2, 5, 1];
+export const BEAST_KING_DEFAULT_FORMATION = { '3': null, '4': null, '2': null, '5': null, '1': null };
+export const BEAST_KING_SLOT_TO_BATTLE_SLOT = { 3: 8, 4: 7, 2: 9, 5: 6, 1: 10 };
 export const SLOT_RED_START = 21;
 export const SLOT_BLUE_END = 20;
 export const BATTLE_LAYOUT_COLS = 5;
@@ -34,6 +37,106 @@ export const FRONT_ROW_BYPASS_DEPTH = 2;
 
 export function partyPetSlot(heroSlot) {
     return heroSlot + 5;
+}
+
+export function parsePetFormation(raw) {
+    const next = { ...BEAST_KING_DEFAULT_FORMATION };
+    if (!raw) return next;
+    let parsed = raw;
+    if (typeof parsed === 'string') {
+        try { parsed = JSON.parse(parsed); } catch { parsed = {}; }
+    }
+    if (!parsed || typeof parsed !== 'object') return next;
+    Object.keys(next).forEach((slot) => {
+        const val = parsed[slot];
+        if (val == null || val === '') return;
+        const n = Number(val);
+        if (Number.isFinite(n) && n > 0) next[slot] = Math.floor(n);
+    });
+    return next;
+}
+
+export function beastKingUnlockedSlots(level) {
+    const lv = Math.max(0, Number(level) || 0);
+    const slots = [3];
+    BEAST_KING_UNLOCK_ORDER.forEach((slot, idx) => {
+        if (lv >= idx + 1) slots.push(slot);
+    });
+    return slots;
+}
+
+/**
+ * 依技能等級清理未解鎖槽；Lv1 時若槽4空而槽2有寵，遷移到槽4（戰場7號）。
+ * @returns {{ formation: object, changed: boolean }}
+ */
+export function normalizeBeastKingFormation(formation, beastKingLevel) {
+    const lv = Math.max(0, Number(beastKingLevel) || 0);
+    const next = parsePetFormation(formation);
+    let changed = false;
+    const unlocked = new Set(beastKingUnlockedSlots(lv).map(String));
+
+    if (lv === 1 && next['4'] == null && next['2'] != null) {
+        next['4'] = next['2'];
+        next['2'] = null;
+        changed = true;
+    }
+
+    Object.keys(next).forEach((slot) => {
+        if (slot === '3') return;
+        if (!unlocked.has(slot) && next[slot] != null) {
+            next[slot] = null;
+            changed = true;
+        }
+    });
+
+    return { formation: next, changed };
+}
+
+export function petHpDeployable(hp) {
+    return Number(hp) > 0;
+}
+
+/** 解析馴獸師之王多寵部署；組隊時僅主寵（槽3） */
+export function resolveBeastKingDeployPets({ beastKingLevel, formation, activePet, ownedPets, inParty }) {
+    const active = activePet && petHpDeployable(activePet.hp) && activePet.monster_id != null ? activePet : null;
+    if (inParty) {
+        return active ? [{ slot: 3, pet: active, battleSlot: BEAST_KING_SLOT_TO_BATTLE_SLOT[3] }] : [];
+    }
+
+    const lv = Math.max(0, Number(beastKingLevel) || 0);
+    if (lv <= 0) return [];
+
+    const { formation: form } = normalizeBeastKingFormation(formation, lv);
+    if (active?.pet_id) form['3'] = Number(active.pet_id);
+    else form['3'] = null;
+
+    const validById = new Map();
+    (ownedPets || []).forEach((p) => {
+        if (petHpDeployable(p.hp) && p.monster_id != null) {
+            validById.set(Number(p.pet_id), p);
+        }
+    });
+
+    const deployed = [];
+    const used = new Set();
+    const unlockedSlots = beastKingUnlockedSlots(lv);
+    unlockedSlots.forEach((slot) => {
+        const pickedId = Number(form[String(slot)] || 0);
+        if (!pickedId || used.has(pickedId)) return;
+        const petEntry = validById.get(pickedId);
+        if (!petEntry) return;
+        deployed.push({
+            slot,
+            pet: petEntry,
+            battleSlot: BEAST_KING_SLOT_TO_BATTLE_SLOT[slot],
+        });
+        used.add(pickedId);
+    });
+
+    if (active && !used.has(Number(active.pet_id))) {
+        deployed.unshift({ slot: 3, pet: active, battleSlot: BEAST_KING_SLOT_TO_BATTLE_SLOT[3] });
+    }
+    return deployed;
 }
 
 export function resolveQuantity(quantity) {
@@ -1597,6 +1700,21 @@ export function buildSkillComputedStats(meta, level) {
     }
     if (meta.skillKind === 'armor_craft') {
         return { craftHint: '線皮製作 · 開啟後選等級' };
+    }
+    if (meta.skillKind === 'pet_affinity') {
+        const expMult = 1.5 + (lv - 1) * 0.2;
+        return { petExpMult: Number(expMult.toFixed(2)), passiveHint: '出戰寵物戰鬥EXP提升' };
+    }
+    if (meta.skillKind === 'beast_king') {
+        const unlockedSlots = [3];
+        if (lv >= 1) unlockedSlots.push(4);
+        if (lv >= 2) unlockedSlots.push(2);
+        if (lv >= 3) unlockedSlots.push(5);
+        if (lv >= 4) unlockedSlots.push(1);
+        return { unlockedPetSlots: unlockedSlots, maxDeployPets: unlockedSlots.length, passiveHint: '配置多寵出戰（組隊失效）' };
+    }
+    if (meta.skillKind === 'pet_summon') {
+        return { mpCost: 20, summonTokenCost: 20, summonExpBase: 20, summonExpStep: 5, summonExpMin: 5 };
     }
     if (meta.skillKind === 'v2_combo') {
         return {

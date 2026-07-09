@@ -55,6 +55,8 @@ import {
     isTargetBlocked as beIsTargetBlocked,
     findBlocker as beFindBlocker,
     applyRefinementBonusesToUnit,
+    BEAST_KING_SLOT_TO_BATTLE_SLOT,
+    calcPetBP,
 } from './BattleEngine.js';
 import { getSkillMeta } from '../skill/skill_database.js';
 
@@ -91,6 +93,12 @@ const COUNTER_STANCE_POST_HIT_MS = 100;
 const GROUP_MAGIC_SPLASH_DELAY_MS = 350;
 
 const delay = ms => new Promise(r => setTimeout(r, ms));
+const clampPetScale = (v, fallback = 1) => {
+    const n = Number(v);
+    const base = Number.isFinite(n) ? n : Number(fallback);
+    return Math.max(0.5, Math.min(2.5, Number(base.toFixed(2))));
+};
+const randomEnemyScale = () => clampPetScale(0.5 + Math.random() * 2.0, 1);
 
 function skillBypassesFrontBlock(meta) {
     if (!meta) return false;
@@ -579,6 +587,44 @@ export class GameController {
                 margin-top: 4px;
                 text-shadow: 0 0 6px rgba(127,255,127,0.5);
             }
+            .br-units-grid.multi-pet {
+                grid-template-columns: 1fr;
+                gap: 6px;
+            }
+            .br-units-grid.multi-pet .br-section-pets-wide {
+                margin-bottom: 0;
+            }
+            .br-pet-list {
+                margin-top: 2px;
+            }
+            .br-pet-line {
+                display: flex;
+                align-items: baseline;
+                justify-content: space-between;
+                gap: 6px;
+                font-size: 10px;
+                line-height: 1.35;
+                padding: 1px 2px;
+            }
+            .br-pet-line-name {
+                color: #c9b896;
+                flex: 1;
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .br-pet-line-exp {
+                color: #7fff7f;
+                font-weight: bold;
+                flex-shrink: 0;
+            }
+            .br-pet-line-note {
+                color: #8a7a62;
+                font-size: 9px;
+                flex-shrink: 0;
+            }
+            .br-pet-line-zero .br-pet-line-exp { color: #8a7a62; font-weight: normal; }
             .br-empty {
                 color: #8a7a62;
                 font-size: 12px;
@@ -828,6 +874,7 @@ export class GameController {
         this.lootGrantedFromServer = null;
         this._heroLeveledUp = false;
         this._petLeveledUp = false;
+        this._petSettlementResults = [];
         this.partyBattle = !!this.tierInfo?.partyBattle;
         this.pvpBattle = !!this.tierInfo?.pvpBattle;
         this.partyLeaderId = this.tierInfo?.partyLeaderId || null;
@@ -935,7 +982,39 @@ export class GameController {
             this.units.push(unit);
         }
 
-        if (!this.partyBattle && rawData.pet && rawData.pet.monster_id != null && Number(rawData.pet.hp) > 0) {
+        const deployPets = !this.partyBattle && Array.isArray(rawData.deployPets) && rawData.deployPets.length
+            ? rawData.deployPets
+            : null;
+
+        if (deployPets) {
+            for (const entry of deployPets) {
+                const pet = entry?.pet;
+                if (!pet || pet.monster_id == null || Number(pet.hp) <= 0) continue;
+                const petLevel = pet.level || 1;
+                const absoluteBP = calcPetBP(pet);
+                const petStats = this.engine.calcStats(absoluteBP);
+                const monsterIdNumber = resolvePetMonsterId(pet.monster_id);
+                const formationSlot = Number(entry.slot || 3);
+                const petSlot = this.tierInfo?.tutorialBattle ? 7
+                    : (entry.battleSlot ?? BEAST_KING_SLOT_TO_BATTLE_SLOT[formationSlot] ?? SLOT_PET_DEFAULT);
+                const unit = {
+                    id: `player-pet-${pet.pet_id || ''}-slot${formationSlot}`,
+                    side: 'blue', isHero: false, slotNumber: petSlot,
+                    name: pet.name || pet.pet_name || '寵物', level: petLevel, ...petStats,
+                    curHp: pet.hp ?? petStats.hp, maxHp: petStats.hp,
+                    curMp: pet.mp ?? petStats.mp, maxMp: petStats.mp,
+                    alive: true, isDefending: false, isFleeing: false,
+                    pet_id: monsterIdNumber,
+                    pet_db_id: pet.pet_id,
+                    beastKingSlot: formationSlot,
+                    monsterKey: pet.monster_id,
+                    renderScale: clampPetScale(pet.scale, 1),
+                    ai_commands: pet.ai_commands || [],
+                };
+                this.initUnitPos3D(unit, true);
+                this.units.push(unit);
+            }
+        } else if (!this.partyBattle && rawData.pet && rawData.pet.monster_id != null && Number(rawData.pet.hp) > 0) {
             const pet = rawData.pet;
             const petLevel = pet.level || 1;
             const totalBP = 40 + (petLevel - 1) * 5;
@@ -955,6 +1034,7 @@ export class GameController {
                 alive: true, isDefending: false, isFleeing: false,
                 pet_id: monsterIdNumber,
                 monsterKey: pet.monster_id,
+                renderScale: clampPetScale(pet.scale, 1),
                 ai_commands: pet.ai_commands || []
             };
             this.initUnitPos3D(unit, true);
@@ -998,6 +1078,7 @@ export class GameController {
                     curHp: enemyStats.hp, maxHp: enemyStats.hp,
                     alive: true, isDefending: false, isFleeing: false,
                     pet_id: parseInt(eData.id), monsterKey: mIdString,
+                    renderScale: randomEnemyScale(),
                     attributes: eData.attributes || null,
                 };
                 if (this.tierInfo?.gatherBattle) {
@@ -1035,6 +1116,7 @@ export class GameController {
                     curHp: enemyStats.hp, maxHp: enemyStats.hp,
                     alive: true, isDefending: false, isFleeing: false,
                     pet_id: parseInt(eData.id), monsterKey: mIdString,
+                    renderScale: randomEnemyScale(),
                     attributes: eData.attributes || null,
                 };
                 this.initUnitPos3D(unit, true);
@@ -2368,6 +2450,14 @@ export class GameController {
         const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
         const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
         const petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit?.id, resolveVictimLevel) : 0;
+        const petSettlements = Array.isArray(this._petSettlementResults) ? this._petSettlementResults.filter(Boolean) : [];
+        const multiPet = petSettlements.length > 1;
+        const totalPetExp = multiPet
+            ? petSettlements.reduce((sum, p) => sum + (p.petExp || 0), 0)
+            : (petKillExp + partyBonusExp);
+        const totalPetKills = multiPet
+            ? petSettlements.reduce((sum, p) => sum + (p.petKills || 0), 0)
+            : (win ? this.killLog.filter(k => k.killerId === myPetUnit?.id).length : 0);
         return {
             win: !!win,
             heroName,
@@ -2380,18 +2470,41 @@ export class GameController {
             partyBonusExp,
             partySize: 1,
             partyBonusRate: getPartyBonusRate(1),
-            petExp: petKillExp + partyBonusExp,
-            petKillExp,
+            petExp: totalPetExp,
+            petKillExp: multiPet
+                ? petSettlements.reduce((sum, p) => sum + (p.petKillExp || 0), 0)
+                : petKillExp,
             heroKills,
-            petKills,
+            petKills: totalPetKills,
             heroLeveledUp: !!this._heroLeveledUp,
             petLeveledUp: !!this._petLeveledUp,
-            hasPet: !!(activePet?.pet_id && myPetUnit),
+            hasPet: multiPet || !!(activePet?.pet_id && myPetUnit),
+            petSettlements: multiPet ? petSettlements : undefined,
             lootItems: this.formatBattleLootItems(
                 this.lootGrantedFromServer || this.battleLoot
             ),
             skillExpReport: this.skillExpReport || [],
         };
+    }
+
+    _buildMultiPetExpSection(petSettlements) {
+        if (!Array.isArray(petSettlements) || !petSettlements.length) return '';
+        const lines = petSettlements.map((p) => {
+            const name = (p.petName || '寵物').replace(/</g, '&lt;');
+            const expVal = Number(p.petExp) || 0;
+            const notes = [];
+            if ((p.petKillExp ?? 0) > 0) notes.push(`尾刀${p.petKills || 0}`);
+            if ((p.partyBonusExp ?? 0) > 0) notes.push('單人加成');
+            if (p.leveledUp) notes.push('★');
+            const noteText = notes.length ? notes.join(' ') : (expVal <= 0 ? '無' : '');
+            const zeroCls = expVal <= 0 ? ' br-pet-line-zero' : '';
+            const expDisplay = expVal > 0 ? `+${expVal}` : '+0';
+            return `<div class="br-pet-line${zeroCls}"><span class="br-pet-line-name">${name}</span><span class="br-pet-line-exp">${expDisplay}</span>${noteText ? `<span class="br-pet-line-note">${noteText}</span>` : ''}</div>`;
+        }).join('');
+        return `<div class="br-section br-section-pets-wide">
+            <div class="br-section-header">寵物 EXP</div>
+            <div class="br-pet-list">${lines}</div>
+        </div>`;
     }
 
     _buildExpRow(label, value, note = '') {
@@ -2447,7 +2560,10 @@ export class GameController {
 
         let petSection = '';
         const hasPet = summary.hasPet ?? !!(this.tierInfo?.pet || window.player?.active_pet);
-        if (hasPet) {
+        const multiPetSettlements = summary.petSettlements;
+        if (hasPet && Array.isArray(multiPetSettlements) && multiPetSettlements.length > 1) {
+            petSection = this._buildMultiPetExpSection(multiPetSettlements);
+        } else if (hasPet) {
             const petRows = [];
             if ((summary.petKillExp ?? 0) > 0) petRows.push({ label: `尾刀 ${summary.petKills} 隻`, value: summary.petKillExp });
             if (summary.partyBonusExp > 0) petRows.push({ label: this._partyBonusLabel(summary), value: summary.partyBonusExp });
@@ -2460,8 +2576,11 @@ export class GameController {
             });
         }
 
+        const gridCls = (Array.isArray(multiPetSettlements) && multiPetSettlements.length > 1)
+            ? 'br-units-grid multi-pet'
+            : 'br-units-grid';
         const unitsHtml = heroSection && petSection
-            ? `<div class="br-units-grid">${heroSection}${petSection}</div>`
+            ? `<div class="${gridCls}">${heroSection}${petSection}</div>`
             : [heroSection, petSection].filter(Boolean).join('');
 
         const lootSection = this._buildLootResultHtml(summary.lootItems, summary.win);
@@ -3928,7 +4047,7 @@ export class GameController {
                 skipCamera: i > 0,
                 fastMove: i > 0,
                 noReturnHome: !isLastHit,
-                deferFinalize: !isLastHit,
+                deferFinalize: false,
                 meleeResolve: {
                     rollHit: () => rollPhysicalHit(attacker, target, Math.random),
                     computeHitDamage: () => computeV2ComboHitDamageWithCrit(attacker, target, level, Math.random, getPhysicalElementOptions(attacker, target)),
@@ -4459,6 +4578,13 @@ export class GameController {
                     ? this.killLog.filter(k => k.monsterKey).map(k => ({ monsterKey: k.monsterKey }))
                     : [];
                 try {
+                    const hadPetDeployed = this.units.some((u) =>
+                        !u.isHero && (
+                            u.id === 'pet-main'
+                            || u.id.startsWith('player-pet')
+                            || (window.myId && u.id === `pet-${window.myId}`)
+                        )
+                    );
                     const response = await fetch('https://molai.mycloudnas.com:3001/update-battle-result', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -4472,6 +4598,7 @@ export class GameController {
                             kills,
                             skillUses: this.buildSkillUsesPayload(),
                             equippedWeaponClass: resolveEquippedWeaponClass(),
+                            hadPetDeployed,
                         })
                     });
                     const resData = await response.json();
@@ -4512,6 +4639,100 @@ export class GameController {
                 }
             }
 
+            const deployPets = !this.partyBattle && Array.isArray(this.tierInfo?.deployPets) && this.tierInfo.deployPets.length
+                ? this.tierInfo.deployPets
+                : null;
+            const affinityLv = Number((this.tierInfo?.skills || window.playerSkills || [])
+                .find((s) => s.skillKey === 'life_pet_affinity')?.level || 0);
+
+            const settleOnePet = async (petId, myPetUnit, isMainPet, meta = {}) => {
+                const charId = window.player?.char_id;
+                const petName = meta.petName || myPetUnit?.name || '寵物';
+                const formationSlot = meta.formationSlot ?? myPetUnit?.beastKingSlot ?? 3;
+                const battleSlot = meta.battleSlot ?? myPetUnit?.slotNumber ?? 8;
+                const emptyResult = {
+                    petId, petName, formationSlot, battleSlot,
+                    petKillExp: 0, partyBonusExp: 0, petExp: 0, petKills: 0, leveledUp: false,
+                };
+                if (!charId || !petId || !myPetUnit) return emptyResult;
+                const finalHp = Math.max(0, myPetUnit.curHp);
+                const petKills = win ? this.killLog.filter(k => k.killerId === myPetUnit.id).length : 0;
+                const resolveVictimLevel = (k) => {
+                    if (k.victimLevel != null) return k.victimLevel;
+                    const victim = this.units.find(u => u.id === k.victimId);
+                    return victim?.level ?? 1;
+                };
+                let petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit.id, resolveVictimLevel) : 0;
+                const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
+                const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
+                let petExp = petKillExp + partyBonusExp;
+                if (affinityLv > 0 && petExp > 0) {
+                    const mult = 1.5 + (affinityLv - 1) * 0.2;
+                    petExp = Math.max(1, Math.floor(petExp * mult));
+                }
+                let leveledUp = false;
+                try {
+                    const resp = await fetch('https://molai.mycloudnas.com:3001/update-pet-battle-result', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            charId,
+                            petId,
+                            expGained: petExp,
+                            currentHp: finalHp,
+                            currentMp: Math.max(0, myPetUnit.curMp ?? myPetUnit.mp ?? 0),
+                        }),
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        leveledUp = !!data.leveledUp;
+                        if (leveledUp) this._petLeveledUp = true;
+                        if (isMainPet && (finalHp <= 0 || data.autoRest)) {
+                            if (typeof window.updateMyPlayerPet === 'function') {
+                                window.updateMyPlayerPet(null);
+                            } else if (window.player) {
+                                window.player.active_pet = null;
+                            }
+                            console.log('[戰鬥結算] 主寵 HP 歸零，已自動休戰');
+                        } else if (isMainPet && window.player?.active_pet) {
+                            window.player.active_pet.hp = data.hp ?? finalHp;
+                            if (data.mp != null) window.player.active_pet.mp = data.mp;
+                        }
+                    }
+                    if (petExp > 0) {
+                        const parts = [];
+                        if (petKillExp > 0) parts.push(`擊殺 +${petKillExp}`);
+                        if (partyBonusExp > 0) parts.push(`單人加成 +${partyBonusExp}`);
+                        console.log(`[戰鬥結算] 寵物${petId} +${petExp} EXP（${parts.join('、')}）`);
+                    }
+                } catch (e) {
+                    console.error('寵物結算失敗:', e);
+                }
+                return { petId, petName, formationSlot, battleSlot, petKillExp, partyBonusExp, petExp, petKills, leveledUp };
+            };
+
+            if (deployPets) {
+                const activePetId = Number(window.player?.active_pet?.pet_id || this.tierInfo?.pet?.pet_id || 0);
+                const results = await Promise.all(deployPets.map(async (entry) => {
+                    const pet = entry?.pet;
+                    if (!pet?.pet_id) return null;
+                    const formationSlot = Number(entry.slot || 3);
+                    const myPetUnit = this.units.find((u) =>
+                        u.id === `player-pet-${pet.pet_id}-slot${formationSlot}`
+                    );
+                    return settleOnePet(
+                        pet.pet_id,
+                        myPetUnit,
+                        Number(pet.pet_id) === activePetId,
+                        {
+                            petName: pet.pet_name || pet.name || '寵物',
+                            formationSlot,
+                            battleSlot: entry.battleSlot,
+                        },
+                    );
+                }));
+                this._petSettlementResults = results.filter(Boolean);
+            } else {
             const activePet = this.tierInfo?.pet || window.player?.active_pet;
             const myPetUnit = this.units.find(u =>
                 u.id.startsWith('player-pet') || u.id === 'pet-main' || u.id === `pet-${window.myId}`
@@ -4528,7 +4749,12 @@ export class GameController {
                 const petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit.id, resolveVictimLevel) : 0;
                 const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
                 const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
-                const petExp = petKillExp + partyBonusExp;
+                let petExp = petKillExp + partyBonusExp;
+                if (affinityLv > 0 && petExp > 0) {
+                    const mult = 1.5 + (affinityLv - 1) * 0.2;
+                    petExp = Math.max(1, Math.floor(petExp * mult));
+                }
+                let leveledUp = false;
                 if (charId) {
                     try {
                         const resp = await fetch('https://molai.mycloudnas.com:3001/update-pet-battle-result', {
@@ -4544,7 +4770,8 @@ export class GameController {
                         });
                         const data = await resp.json();
                         if (data.success) {
-                            if (data.leveledUp) this._petLeveledUp = true;
+                            leveledUp = !!data.leveledUp;
+                            if (leveledUp) this._petLeveledUp = true;
                             if (finalHp <= 0 || data.autoRest) {
                                 if (typeof window.updateMyPlayerPet === 'function') {
                                     window.updateMyPlayerPet(null);
@@ -4567,6 +4794,18 @@ export class GameController {
                         console.error('寵物結算失敗:', e);
                     }
                 }
+                this._petSettlementResults = [{
+                    petId: activePet.pet_id,
+                    petName: activePet.pet_name || activePet.name || '寵物',
+                    formationSlot: 3,
+                    battleSlot: myPetUnit.slotNumber ?? 8,
+                    petKillExp,
+                    partyBonusExp,
+                    petExp,
+                    petKills,
+                    leveledUp,
+                }];
+            }
             }
         }
 
@@ -4601,6 +4840,18 @@ export class GameController {
             && window.currentMapConfig.currentLevel === 10
             && typeof window.currentMapConfig.onFloor10GuardVictory === 'function') {
             window.currentMapConfig.onFloor10GuardVictory();
+        }
+        if (win && this.tierInfo?.floor15GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && window.currentMapConfig.currentLevel === 15
+            && typeof window.currentMapConfig.onFloor15GuardVictory === 'function') {
+            window.currentMapConfig.onFloor15GuardVictory();
+        }
+        if (win && this.tierInfo?.floor20GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && window.currentMapConfig.currentLevel === 20
+            && typeof window.currentMapConfig.onFloor20GuardVictory === 'function') {
+            window.currentMapConfig.onFloor20GuardVictory();
         }
         if (win && this.tierInfo?.tutorialBattle && window.TutorialSystem?.onEvent) {
             window.TutorialSystem.onEvent('battle_won', {
