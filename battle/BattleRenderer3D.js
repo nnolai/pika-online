@@ -158,6 +158,10 @@ const BATTLE_SPRITE_SCALE = 2.8 * BATTLE_VISUAL_SCALE;
 const BATTLE_SPRITE_HOVER = 3.1 * BATTLE_VISUAL_SCALE;
 const PET_DRAW_SCALE = 0.5 * BATTLE_VISUAL_SCALE;
 
+function resolveUnitRenderScale(u) {
+    return Math.max(0.5, Math.min(2.5, Number(u?.renderScale) || 1));
+}
+
 // 攻擊回合分鏡（玩家調校）：look 以戰場中心偏移
 const BATTLE_ATTACK_CAMERA_SEQUENCE_BASE = [
   {
@@ -1654,10 +1658,13 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             if (slot) this.hoveredSlotKey = `${slot.side}-${slot.slotNumber}`;
         }
 
+        const scaleById = new Map((units || []).map((u) => [u.id, resolveUnitRenderScale(u)]));
         this.unitSpritesMap.forEach((cache, unitId) => {
             if (!cache.sprite) return;
             const hovered = (phase === 'select_target' || phase === 'select_skill_target') && unitId === this.hoveredUnitId;
-            cache.sprite.scale.set(hovered ? BATTLE_SPRITE_HOVER : BATTLE_SPRITE_SCALE, hovered ? BATTLE_SPRITE_HOVER : BATTLE_SPRITE_SCALE, 1);
+            const rs = scaleById.get(unitId) ?? 1;
+            const base = (hovered ? BATTLE_SPRITE_HOVER : BATTLE_SPRITE_SCALE) * rs;
+            cache.sprite.scale.set(base, base, 1);
         });
     }
 
@@ -2043,8 +2050,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             const petAnimSpeed = (u.moving || u.isFleeing) ? 1 : (u.combatSlowMove ? 2 : 1);
             const petSkin = resolvePetSkin(u.monsterKey || (u.pet_id ? `monster_${String(u.pet_id).padStart(3, '0')}` : null), MonsterDB);
             const tintOpts = u.monsterKey ? { monsterKey: u.monsterKey, monsterDb: MonsterDB } : {};
-            const renderScale = Math.max(0.5, Math.min(2.5, Number(u.renderScale) || 1));
-            this.petRenderer.draw(targetCtx, petSkin, petAnim, PET_DRAW_SCALE * renderScale, petFlip, petAnimSpeed, tintOpts);
+            this.petRenderer.draw(targetCtx, petSkin, petAnim, PET_DRAW_SCALE, petFlip, petAnimSpeed, tintOpts);
             targetCtx.restore();
         }
 
@@ -2178,8 +2184,11 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             this.drawUnit(cache.canvas, cache.ctx, u);
             cache.texture.needsUpdate = true;
 
+            const rs = resolveUnitRenderScale(u);
+            const baseScale = BATTLE_SPRITE_SCALE * rs;
             cache.sprite.center.set(0.5, SPRITE_FEET_ANCHOR_Y);
             if (cache.sprite.material) cache.sprite.material.fog = false;
+            cache.sprite.scale.set(baseScale, baseScale, 1);
             cache.sprite.position.set(pos.x, pos.y, pos.z);
             cache.hitbox.position.set(pos.x, pos.y + 1.2, pos.z);
         });

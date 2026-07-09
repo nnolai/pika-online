@@ -1633,6 +1633,18 @@ function initBookSystem() {
             return Number.isFinite(c) && c > 0 ? c : 1;
         },
 
+        countInventoryItemQty: function(itemId) {
+            const inv = window.playerInventory || [];
+            let sum = 0;
+            for (let i = 0; i < inv.length; i++) {
+                const item = inv[i];
+                if (item && Number(item.id) === Number(itemId)) {
+                    sum += this.getItemCount(item);
+                }
+            }
+            return sum;
+        },
+
         isStackableItem: function(item) {
             if (!item || item.id == null) return false;
             return this.getStackMeta(item.id).stackable;
@@ -3717,6 +3729,8 @@ function initBookSystem() {
             const menu = document.getElementById('parchment-menu');
             if (!menu) return;
             this.petAnimationManager.stop();
+            menu.innerHTML = '<div class="menu-title">🐉 寵物召喚</div><div style="text-align:center;padding:30px;font-weight:bold;color:#5c4731;">正在讀取印記數量...</div>';
+            await this.loadPlayerInventoryFromServer();
             const sk = (this._skillsPageData || window.playerSkills || []).find((s) => s.skillKey === skillKey);
             const lv = Number(sk?.level || 1);
             const TOKEN_COST = 20;
@@ -3734,24 +3748,13 @@ function initBookSystem() {
                 const unlockLv = Number(k);
                 (pools[k] || []).forEach((mk) => all.push({ monsterKey: mk, unlockLv }));
             });
-            const countToken = (tokenItemId) => {
-                const inv = window.playerInventory;
-                if (!inv || !tokenItemId) return 0;
-                let sum = 0;
-                for (let i = 0; i < inv.length; i++) {
-                    const item = inv[i];
-                    if (item && Number(item.id) === Number(tokenItemId)) {
-                        sum += Number(item.count || 1);
-                    }
-                }
-                return sum;
-            };
             const cards = all.map((row) => {
                 const locked = lv < row.unlockLv;
                 const mk = row.monsterKey;
                 const monsterNum = parseInt(String(mk).replace('monster_', ''), 10) || 0;
                 const tokenItemId = 200 + monsterNum;
-                const have = countToken(tokenItemId);
+                const have = this.countInventoryItemQty(tokenItemId);
+                const tokenName = (itemDb[String(tokenItemId)]?.name || '印記').replace(/</g, '&lt;');
                 const displayName = (mdb[mk]?.name || '未知魔物').replace(/</g, '&lt;').replace(/'/g, '&#39;');
                 const insufficient = !locked && (petFull || have < TOKEN_COST);
                 let cls = 'pet-summon-card';
@@ -3763,7 +3766,7 @@ function initBookSystem() {
                     : '';
                 const meta = locked
                     ? `<div class="pet-summon-lock-tag">Lv${row.unlockLv} 解鎖</div>`
-                    : `<div class="pet-summon-meta${have < TOKEN_COST ? ' low' : ''}">印記 ${have}/${TOKEN_COST}</div>`;
+                    : `<div class="pet-summon-meta${have < TOKEN_COST ? ' low' : ''}">${tokenName} ${have}/${TOKEN_COST}</div>`;
                 return `<div class="${cls}"${onclick}>`
                     + `<div class="pet-summon-icon"><canvas class="pet-canvas" data-monster-id="${mk}" width="40" height="40"></canvas></div>`
                     + `<div class="pet-summon-name">${displayName}</div>`
@@ -3816,6 +3819,7 @@ function initBookSystem() {
                 if (expGain != null) msg += `\n技能 EXP +${expGain}`;
                 if (data.leveledUp) msg += '\n技能升級了！';
                 alert(msg);
+                await this.loadPlayerInventoryFromServer();
                 await this.renderSkillsPage();
             } catch (err) {
                 alert('連線失敗');

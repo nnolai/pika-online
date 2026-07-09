@@ -2,7 +2,7 @@
 
 const MAX_TRAIL = 10;
 
-/** trail 頭格必須同隊長當前格；否則視為舊地圖殘留（例如 map003→map004 傳送） */
+/** trail 頭格必須同隊長當前格；其後只保留連續正交一步（截斷跨圖跳格殘留） */
 export function sanitizeTrailHistory(leaderGx, leaderGy, trailHistory) {
     if (!Array.isArray(trailHistory) || trailHistory.length === 0) return null;
     const gx = Number(leaderGx);
@@ -10,7 +10,16 @@ export function sanitizeTrailHistory(leaderGx, leaderGy, trailHistory) {
     if (!Number.isFinite(gx) || !Number.isFinite(gy)) return null;
     const head = trailHistory[0];
     if (!head || Number(head[0]) !== gx || Number(head[1]) !== gy) return null;
-    return trailHistory.map((c) => [Number(c[0]), Number(c[1])]);
+    const out = [[gx, gy]];
+    for (let i = 1; i < trailHistory.length; i++) {
+        const x = Number(trailHistory[i][0]);
+        const y = Number(trailHistory[i][1]);
+        const [px, py] = out[out.length - 1];
+        if (!Number.isFinite(x) || !Number.isFinite(y)) break;
+        if (Math.abs(x - px) + Math.abs(y - py) !== 1) break;
+        out.push([x, y]);
+    }
+    return out;
 }
 
 function alignHistoryToGrid(hist, gx, gy) {
@@ -21,14 +30,20 @@ function alignHistoryToGrid(hist, gx, gy) {
 
 function getHistory(p) {
     if (!p) return [];
-    if (Array.isArray(p.trailHistory) && p.trailHistory.length > 0) {
-        return p.trailHistory.map((c) => [c[0], c[1]]);
+    const gx = Number(p.gridX);
+    const gy = Number(p.gridY);
+    const raw = Array.isArray(p.trailHistory) && p.trailHistory.length > 0
+        ? p.trailHistory
+        : (Array.isArray(p.positionHistory) && p.positionHistory.length > 0
+            ? p.positionHistory
+            : null);
+    if (raw && Number.isFinite(gx) && Number.isFinite(gy)) {
+        const safe = sanitizeTrailHistory(gx, gy, raw);
+        if (safe?.length) return safe;
+        return [[gx, gy]];
     }
-    if (Array.isArray(p.positionHistory) && p.positionHistory.length > 0) {
-        return p.positionHistory.map((c) => [c[0], c[1]]);
-    }
-    if (p.gridX != null && p.gridY != null) {
-        return [[p.gridX, p.gridY]];
+    if (Number.isFinite(gx) && Number.isFinite(gy)) {
+        return [[gx, gy]];
     }
     return [];
 }

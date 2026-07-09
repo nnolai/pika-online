@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <!-- ✅ 專業網遊必備：防止手機端縮放，確保 1:1 像素對齊 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>摩拉大冒險 - 勇者大廳</title>
+    <!-- ✅ 引入更具奇幻古典與像素感嘅 Google 字體 -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --parchment-alpha: rgba(244, 235, 211, 0.75); /* 提高羊皮紙質感飽和度 */
+            --parchment-solid: #f4ebd3; 
+            --parchment-dark: #d8c29d; 
+            --leather-brown: #5c3a21; /* 加深皮革色，提升文字對比與穩重感 */
+            --deep-wood: #2c1600;
+            --gold-glow: #f1c40f;
+            /* ✅ 將現代霓虹彩虹，優化為符合四大元素與魔法質感的「魔法元素流光」 */
+            --magic-gradient: linear-gradient(45deg, #e74c3c, #3498db, #2ecc71, #f1c40f, #e74c3c);
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none; /* 防止玩家在介面上不小心選取文字，更像原生 App */
+            -webkit-user-select: none;
+        }
+
+        body {
+            background: #1a252f url('map007.webp') no-repeat center center fixed; 
+            background-size: cover;
+            display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0;
+            font-family: 'Noto Sans TC', "Microsoft JhengHei", sans-serif;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* 👑 畫布全螢幕化 */
+        #gameCanvas {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            z-index: 1; pointer-events: none;
+        }
+
+        /* 👑 遊戲提示彈窗樣式 */
+        .game-toast {
+            position: fixed; top: 20px; left: 50%; transform: translateX(-50%) translateY(-100px);
+            background: rgba(44, 22, 0, 0.95); color: #ff5555; border: 2px solid var(--gold-glow);
+            padding: 12px 25px; border-radius: 4px; font-weight: bold; font-size: 14px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.5); z-index: 9999; 
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .game-toast.show { transform: translateX(-50%) translateY(0); }
+
+        /* 👑 登入框框優化 */
+        .login-card {
+            background: var(--parchment-alpha); 
+            padding: 50px 30px 35px; 
+            border-radius: 4px; /* 復古 JRPG 偏向直角或微小圓角 */
+            width: 360px; 
+            text-align: center;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.8); 
+            position: relative;
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+            z-index: 2;
+            
+            border: 4px solid var(--leather-brown);
+            outline: 2px solid var(--deep-wood); /* 雙層金黑邊框 */
+            box-sizing: border-box; 
+
+            animation: cardShake 0.3s ease-in-out forwards;
+            animation-delay: 1.2s; 
+        }
+
+        /* 👑 火花繞圈黑魔法（保留你的自適應inset、由彩虹火花改為黃金火精靈能量） */
+        .login-card::before {
+            content: ''; position: absolute; inset: -4px; 
+            border-radius: 4px; pointer-events: none; z-index: 3;
+            width: 14px; height: 14px; background: #ffffff; 
+            offset-path: rect(0 100% 100% 0 round 4px);
+            animation: fuseSparkMove 4s linear infinite;
+            box-shadow: 0 0 8px #ffffff, 0 0 15px var(--gold-glow), 0 0 25px #e67e22;
+        }
+
+        @keyframes fuseSparkMove {
+            0% { offset-distance: 0%; }
+            100% { offset-distance: 100%; }
+        }
+
+        /* 裝飾用小鉚釘（修正投影，使其看起來更像精緻的銅釘） */
+        .login-card::after {
+            content: ''; position: absolute; width: 8px; height: 8px;
+            background: var(--deep-wood); border: 2px solid var(--gold-glow); border-radius: 50%;
+            top: 8px; left: 8px;
+            box-shadow: 332px 0px 0px var(--deep-wood); /* 自動適應 360px 寬度 */
+            z-index: 4;
+        }
+
+        /* 加多兩個下角鉚釘，讓結構更對稱 */
+        .corner-bottom {
+            position: absolute; width: 8px; height: 8px;
+            background: var(--deep-wood); border: 2px solid var(--gold-glow); border-radius: 50%;
+            bottom: 8px; left: 8px;
+            box-shadow: 332px 0px 0px var(--deep-wood); z-index: 4;
+        }
+
+        h2 { 
+            color: var(--leather-brown); 
+            text-shadow: 2px 2px 0px rgba(255,255,255,0.8); 
+            margin-top: 15px; margin-bottom: 25px; 
+            letter-spacing: 6px; font-size: 24px; font-weight: 900;
+        }
+
+        /* 👑 雙層羊皮紙大招牌 */
+        .mola-sign {
+            position: absolute; top: -500px; left: 50%; transform: translateX(-50%);
+            width: 280px; height: 50px;  
+            background: var(--parchment-solid); 
+            border: 2px solid var(--leather-brown); 
+            border-radius: 4px; z-index: 10; 
+            box-shadow: 0 4px 8px rgba(68, 34, 0, 0.3); 
+            color: var(--leather-brown);
+            font-size: 22px; font-weight: bold;
+            display: flex; justify-content: center; align-items: center;
+            letter-spacing: 6px; text-shadow: 1px 1px 0px rgba(255,255,255,0.9);
+            box-sizing: border-box;
+            animation: signDropIn 1.2s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            animation-delay: 0.5s;
+        }
+
+        .mola-sign::after {
+            content: ''; position: absolute; inset: -6px; 
+            background: var(--parchment-dark); border: 2px solid var(--deep-wood);
+            border-radius: 6px; z-index: -1; 
+            box-shadow: inset 0 0 8px rgba(68, 34, 0, 0.4), 0 6px 15px rgba(0,0,0,0.5);
+        }
+
+        /* 招牌底層：元素流光（調低飽和度，增加魔法高級感） */
+        .mola-sign::before {
+            content: ''; position: absolute; inset: -10px; border-radius: 8px;
+            background: var(--magic-gradient); background-size: 400% 400%; z-index: -2; 
+            animation: rainbowFlow 6s linear infinite, glowPulse 2s ease-in-out infinite alternate;
+        }
+
+        @keyframes rainbowFlow {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        @keyframes glowPulse {
+            0% { filter: drop-shadow(0 0 2px rgba(52, 152, 219, 0.4)) brightness(0.9); }
+            100% { filter: drop-shadow(0 0 10px rgba(231, 76, 60, 0.8)) brightness(1.1); }
+        }
+
+        @keyframes cardShake {
+            0%, 100% { transform: translate(0, 0); }
+            10%, 30%, 50%, 70%, 90% { transform: translate(-2px, 1px); }
+            20%, 40%, 60%, 80% { transform: translate(2px, -1px); }
+        }
+
+        @keyframes signDropIn {
+            0% { top: -500px; transform: translateX(-50%) rotate(-8deg); }
+            70% { top: 44px; transform: translateX(-50%) rotate(1deg); }
+            100% { top: -25px; transform: translateX(-50%) rotate(0deg); } /* ✅ 修正定位：把招牌壓在框框的正上方邊界，比吊在正中間更像專業遊戲視窗 */
+        }
+
+        .input-group { margin-bottom: 18px; text-align: left; width: 100%; position: relative; z-index: 3; }
+        label { display: block; color: var(--leather-brown); font-weight: bold; margin-bottom: 6px; font-size: 13px; }
+
+        /* ✅ 輸入框進化：剔除原生網頁內凹框，改用紮實的皮革邊界 */
+        input[type="text"], input[type="password"] {
+            width: 100%; padding: 12px 14px; 
+            border-radius: 6px; border: 2px solid var(--leather-brown);
+            font-size: 15px; color: var(--deep-wood); font-weight: bold;
+            background: rgba(255, 255, 255, 0.5); 
+            box-sizing: border-box; outline: none;
+            transition: all 0.2s;
+        }
+
+        input[type="text"]:focus, input[type="password"]:focus {
+            background: rgba(255, 255, 255, 0.85);
+            border-color: #3498db;
+            box-shadow: 0 0 8px rgba(52, 152, 219, 0.5);
+        }
+
+        /* ✅ 自訂遊戲風 Checkbox，徹底幹掉原生網頁勾選框 */
+        .remember-me {
+            display: flex; align-items: center; justify-content: flex-start;
+            gap: 8px; margin: 15px 0 20px; color: var(--leather-brown); font-size: 13px; font-weight: bold;
+            cursor: pointer;
+        }
+        .custom-checkbox {
+            width: 16px; height: 16px; border: 2px solid var(--leather-brown);
+            background: rgba(255,255,255,0.5); border-radius: 3px; display: inline-block;
+            position: relative; transition: all 0.2s;
+        }
+        #remember:checked + .custom-checkbox {
+            background: var(--leather-brown);
+        }
+        #remember:checked + .custom-checkbox::after {
+            content: '✓'; position: absolute; color: white; font-size: 12px;
+            top: 50%; left: 50%; transform: translate(-50%, -50%);
+        }
+
+        /* 👑 登入按鈕優化 */
+        .btn-login {
+            width: 100%; background: var(--leather-brown);
+            color: white; font-weight: bold; padding: 14px;
+            border: 2px solid var(--deep-wood); border-radius: 6px;
+            cursor: pointer; font-size: 18px; margin-top: 5px; 
+            box-shadow: 0 4px 0 var(--deep-wood); 
+            transition: all 0.1s; position: relative; z-index: 3;
+            letter-spacing: 2px;
+        }
+        .btn-login:hover { 
+            filter: brightness(1.1); 
+            box-shadow: 0 4px 0 var(--deep-wood), 0 0 12px rgba(92, 58, 33, 0.4);
+        }
+        .btn-login:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--deep-wood); }
+
+        .debug-panel { display: none; }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<!-- 遊戲專用自訂 Toast 提示 -->
+<div id="gameToast" class="game-toast"></div>
+
+<div class="login-card">
+    <div class="corner-bottom"></div> <!-- 下方對稱鉚釘 -->
+    <h2>異 世 界 轉 生</h2>
+    <div class="mola-sign">摩拉大冒險</div>
+
+    <div class="input-group">
+        <label>冒險者帳號 (Username)</label>
+        <input type="text" id="user" placeholder="請輸入帳號..." autocomplete="off">
+    </div>
+    <div class="input-group">
+        <label>通行密碼 (Password)</label>
+        <input type="password" id="pass" placeholder="請輸入密碼..." value="timtim">
+    </div>
+    
+    <!-- ✅ 優化後的自訂 Checkbox 結構 -->
+    <label class="remember-me">
+        <input type="checkbox" id="remember" style="display: none;">
+        <span class="custom-checkbox"></span>
+        記住我的帳號
+    </label>
+    
+    <button class="btn-login" onclick="doLogin()">開 始 冒 險</button>
+</div>
+
+<div class="debug-panel">
+    <span id="model-name"></span>
+    <span id="status-debug"></span>
+    <span id="dir-debug"></span>
+</div>
+
+<script src="character/control.js"></script>
+
+<script>
+    window.onload = () => {
+        const savedUser = localStorage.getItem('remembered_user');
+        if (savedUser) {
+            document.getElementById('user').value = savedUser;
+            document.getElementById('remember').checked = true;
+        }
+    };
+
+    // ✅ 自訂遊戲內嵌錯誤 Toast，取代原生的底部紅色文字跳動，更有網遊質感
+    function showGameToast(msg) {
+        const toast = document.getElementById('gameToast');
+        toast.innerText = msg;
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 3000);
+    }
+
+    async function doLogin() {
+        const user = document.getElementById('user').value.trim();
+        const pass = document.getElementById('pass').value.trim();
+        const isRemember = document.getElementById('remember').checked;
+
+        if (!user || !pass) {
+            showGameToast("⚠️ 請填寫完整帳號同密碼呀！");
+            return;
+        }
+
+        try {
+            if (typeof characterList !== 'undefined') {
+                characterList.forEach(char => {
+                    char.isMoving = true;
+                    char.speed = 6; 
+                });
+            }
+
+            const res = await fetch('https://molai.mycloudnas.com:3001/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ user, pass })
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                if (isRemember) {
+                    localStorage.setItem('remembered_user', user);
+                } else {
+                    localStorage.removeItem('remembered_user');
+                }
+                localStorage.setItem('game_user_data', JSON.stringify(data.userData));
+                
+                setTimeout(() => {
+                    window.location.href = "index_2.html";
+                }, 800);
+            } else {
+                showGameToast("❌ " + data.message);
+                setTimeout(() => window.location.reload(), 1500); 
+            }
+        } catch (e) {
+            showGameToast("🔌 伺服器未啟動！請檢查 TS-464C2 上的 Node.js (3001)");
+        }
+    }
+</script>
+</body>
+</html>

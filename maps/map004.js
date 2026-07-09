@@ -1,5 +1,6 @@
 import { updateLocationHud } from '../modules/hud.js';
 import { allPlayers, myId, getRemotePlayerInterpolation, getRemotePlayersForRender, sendPartyJoin, sendPartyEncounter, isRemotePlayerVisuallyMoving } from '../modules/network.js';
+import { bumpMoveSeq } from '../modules/move_seq.js';
 import { getAdvTitleLabel } from '../modules/adventure_rank.js';
 import { PetRenderer, resolvePetSkin } from '../pet/pet_renderer.js';
 import { createMap004MiniPortalState, drawMap004MiniPortal, createMap004Portal3DParticleState, updateMap004Portal3DParticles, syncMap004Portal3DPoints } from './map004_portal.js';
@@ -36,8 +37,8 @@ const map004PetRenderer = new PetRenderer();
 
 const MAP004_MOVE_STRAIGHT_MS = 500;
 const MAP004_MOVE_DIAG_MS = 707;
-const PARTY_ENTRY_DX = 0;
-const PARTY_ENTRY_DY = 1;
+const PARTY_ENTRY_DX = 1;
+const PARTY_ENTRY_DY = 0;
 const PARTY_SPAWN_MAX_SLOTS = 5;
 const MAP004_MIN_CATCHUP_MS = 130;
 const MAP004_MAX_CATCHUP_FACTOR = 3;
@@ -1151,6 +1152,13 @@ export const map004Config = {
     initThreeJS: function() {
         const container = document.getElementById('gameCanvas-container');
         if (!container) return;
+        // 重建 scene 前先清走舊遠端 sprite（可能掛喺舊 scene）
+        if (this.three?.remotePlayerSprites) {
+            for (const id of Object.keys(this.three.remotePlayerSprites)) {
+                this.removeRemotePlayer3D(id);
+            }
+            this.three.remotePlayerSprites = {};
+        }
         if (this.three.renderer) this.three.renderer.domElement.remove();
 
         this.loadedChunks.clear();
@@ -1303,25 +1311,31 @@ export const map004Config = {
         for (const id of Object.keys(this.three.remotePlayerSprites)) {
             this.removeRemotePlayer3D(id);
         }
+        if (window.currentMapConfig?.mapId === 'map004') {
+            this.updateRemotePlayers3D();
+        }
+    },
+
+    _remoteSpriteInScene: function(remote) {
+        return !!(remote?.sprite && this.three?.scene?.children?.includes(remote.sprite));
     },
 
     updateRemotePlayers3D: function() {
         if (!allPlayers || !this.three.scene) return;
         const now = performance.now();
-        const renderSet = new Set(getRemotePlayersForRender('map004'));
+        const remotes = getRemotePlayersForRender('map004');
         const activeIds = new Set();
 
-        for (const id in allPlayers) {
-            if (id === myId) continue;
-            const p = allPlayers[id];
-            if (!renderSet.has(p)) continue;
+        for (const p of remotes) {
+            const id = p?.id;
+            if (!id || id === myId) continue;
 
             if (p.currentMapId !== 'map004') {
                 this.removeRemotePlayer3D(id);
                 continue;
             }
 
-            if ((p.map004Level ?? 1) !== this.currentLevel) {
+            if (Number(p.map004Level ?? 1) !== Number(this.currentLevel ?? 1)) {
                 this.removeRemotePlayer3D(id);
                 continue;
             }
@@ -1329,7 +1343,8 @@ export const map004Config = {
             activeIds.add(id);
 
             let remote = this.three.remotePlayerSprites[id];
-            if (!remote) {
+            if (!remote || !this._remoteSpriteInScene(remote)) {
+                if (remote) this.removeRemotePlayer3D(id);
                 remote = this.createRemotePlayer3D(p);
                 this.three.remotePlayerSprites[id] = remote;
             }
@@ -1411,7 +1426,7 @@ export const map004Config = {
     createRemotePlayer3D: function(p) {
         const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 128;
         const texture = new THREE.CanvasTexture(canvas); texture.magFilter = THREE.NearestFilter; texture.minFilter = THREE.NearestFilter;
-        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: true }));
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
         sprite.scale.set(1.8, 1.8, 1);
         sprite.renderOrder = 1000;
         if (sprite.center) sprite.center.set(0.5, 0);
@@ -1442,23 +1457,6 @@ export const map004Config = {
         sprite.userData.playerId = p.id || null;
         billboard.userData.playerId = p.id || null;
 
-        const petCanvas = document.createElement('canvas');
-        petCanvas.width = 128;
-        petCanvas.height = 128;
-        const petTexture = new THREE.CanvasTexture(petCanvas);
-        petTexture.magFilter = THREE.NearestFilter;
-        petTexture.minFilter = THREE.NearestFilter;
-        const petSprite = new THREE.Sprite(new THREE.SpriteMaterial({
-            map: petTexture,
-            transparent: true,
-            depthTest: true,
-        }));
-        petSprite.scale.set(1.4, 1.4, 1);
-        petSprite.renderOrder = 999;
-        if (petSprite.center) petSprite.center.set(0.5, 0);
-        petSprite.visible = false;
-        this.three.scene.add(petSprite);
-
         return {
             sprite,
             billboard,
@@ -1469,9 +1467,9 @@ export const map004Config = {
             chatCanvas,
             chatTexture,
             chatBillboard,
-            petSprite,
-            petCanvas,
-            petTexture,
+            petSprite: null,
+            petCanvas: null,
+            petTexture: null,
             lastPetMonsterId: null,
             lastPetAnim: null,
             lastPetScale: null,
@@ -2418,10 +2416,18 @@ export const map004Config = {
 
     syncPartyMapWithLeader: function(party, leader, payload = null) {
         if (!party || !leader?.currentMapId) return;
+        const leaderGx = Number(leader.gridX);
+        const leaderGy = Number(leader.gridY);
+        if (leader.currentMapId === 'map004' && this.origin_point) {
+            const ox = this.origin_point.gridX;
+            const oy = this.origin_point.gridY;
+            const localNearSpawn = Math.abs((this.three?.px ?? window.player?.gridX ?? ox) - ox)
+                + Math.abs((this.three?.py ?? window.player?.gridY ?? oy) - oy) <= 10;
+            const leaderFarFromSpawn = Math.abs(leaderGx - ox) + Math.abs(leaderGy - oy) > 20;
+            if (localNearSpawn && leaderFarFromSpawn) return;
+        }
         const chain = [party.leader, ...(party.members || [])];
         const myIdx = Math.max(0, chain.indexOf(myId));
-        const leaderGx = leader.gridX;
-        const leaderGy = leader.gridY;
         const rawTrail = payload?.trailHistory
             ?? leader.trailHistory
             ?? leader.positionHistory?.slice(0, 5);
@@ -2591,6 +2597,8 @@ export const map004Config = {
             window.player.gridY = this.three.startY;
             window.player.targetGridX = nGX;
             window.player.targetGridY = nGY;
+            window.player.moveStartTime = this.three.moveStartTime;
+            window.player.moveSeq = bumpMoveSeq();
             if (typeof window.sendMove === 'function') {
                 window.sendMove(window.player);
             }
@@ -2649,6 +2657,8 @@ export const map004Config = {
 
     update3DPartyFollowTick: function() {
         if (this.three.isMovingState) return;
+        if (window.__mapTransitionInFlight || window.__partyMapSyncPending) return;
+
         const now = performance.now();
         const party = window.myCurrentParty;
         if (!party || !this.isLocalPartyMember()) return;
@@ -2658,19 +2668,36 @@ export const map004Config = {
 
         const leader = allPlayers[party.leader] || (party.leader === myId ? window.player : null);
         const leaderMapId = leader?.currentMapId;
-        const leaderLevel = leader?.currentMapId === 'map004' ? (leader.map004Level ?? 1) : null;
-        if (leaderMapId && window.player?.currentMapId && leaderMapId !== window.player.currentMapId) {
+        const localMapId = window.player?.currentMapId;
+        const leaderLevel = leaderMapId === 'map004' ? Number(leader.map004Level ?? 1) : null;
+
+        // 本地已入 map004，但 allPlayers 隊長仍係舊圖：等 player_update，唔反向拉返
+        if (localMapId === 'map004' && leaderMapId && leaderMapId !== 'map004') {
+            return;
+        }
+
+        if (leaderMapId && localMapId && leaderMapId !== localMapId) {
+            // 只允許跟住隊長去新圖，唔好喺入場中途反向 sync
             this.syncPartyMapWithLeader(party, leader);
             return;
         }
-        if (leaderLevel != null && leaderLevel !== this.currentLevel) {
+        if (leaderMapId === 'map004' && localMapId === 'map004') {
+            const ox = this.origin_point?.gridX ?? 3;
+            const oy = this.origin_point?.gridY ?? 3;
+            const localNearSpawn = Math.abs(this.three.px - ox) + Math.abs(this.three.py - oy) <= 10;
+            const lg = Number(leader.gridX ?? ox);
+            const ly = Number(leader.gridY ?? oy);
+            const leaderFarFromSpawn = Math.abs(lg - ox) + Math.abs(ly - oy) > 20;
+            if (localNearSpawn && leaderFarFromSpawn) return;
+        }
+        if (leaderLevel != null && Number(leaderLevel) !== Number(this.currentLevel ?? 1)) {
             this.syncPartyMapWithLeader(party, leader);
             return;
         }
 
         const front = this.getPartyFrontPlayer(frontId);
         if (!front) return;
-        if (front.currentMapId && window.player?.currentMapId && front.currentMapId !== window.player.currentMapId) return;
+        if (front.currentMapId && localMapId && front.currentMapId !== localMapId) return;
 
         const train = this.three.partyTrain;
         if (train.frontId !== frontId) {

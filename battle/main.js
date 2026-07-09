@@ -85,6 +85,7 @@ const BATTLE_POS_TO_SLOT = { 1: 3, 2: 8, 3: 13, 4: 18 };
 const COMBAT_TIME_SCALE = 3;
 const COMBAT_MOVE_FRAMES = 24 * COMBAT_TIME_SCALE;
 const COMBAT_HIT_PAUSE_MS = 200 * COMBAT_TIME_SCALE;
+const DEFENSE_ACTION_MS = Math.floor(COMBAT_HIT_PAUSE_MS * 0.85);
 const V2_TECH_CHARGE_MS = 500;
 const V2_MAGIC_CHARGE_MS = 1000;
 const COUNTER_STANCE_GATHER_MULT = 1.8;
@@ -98,7 +99,7 @@ const clampPetScale = (v, fallback = 1) => {
     const base = Number.isFinite(n) ? n : Number(fallback);
     return Math.max(0.5, Math.min(2.5, Number(base.toFixed(2))));
 };
-const randomEnemyScale = () => clampPetScale(0.5 + Math.random() * 2.0, 1);
+const randomEnemyScale = () => clampPetScale(0.8 + Math.random() * 1.4, 1);
 
 function skillBypassesFrontBlock(meta) {
     if (!meta) return false;
@@ -345,6 +346,9 @@ export class GameController {
         this.pendingSkill = null;
 
         this.gameState = { phase: 'intro', turn: 0, countdown: 25, timerId: null, mousePos: { x: 0, y: 0 }, availableSlots: [], skillTargetSide: null, attackTargetSide: null };
+        this.serverRound = 1;
+        this.decisionDeadlineMs = null;
+        this.pendingDecisionDeadlineMs = null;
         this.menuZone = null;
         this.gridWrapper = null;
         this.cancelButton = null;
@@ -807,16 +811,33 @@ export class GameController {
             this.renderer.applyBattleGroundSnapshot(groundSnap);
         }
         this.bindEvents();
-        
-        this.startTurnCountdown();
+
+        if (this.menuZone) this.menuZone.style.display = 'none';
+        if (this.gridWrapper) this.gridWrapper.style.display = 'none';
+        if (this.timerDisplayEl) this.timerDisplayEl.style.display = 'none';
+        if (!this.partyBattle) {
+            this.startTurnCountdown();
+        }
         this.triggerIntroCamera();
 
         this.clock.getDelta();
         this.loop();
     }
 
-    startTurnCountdown() {
-        this.gameState.countdown = 25;
+    stopTurnCountdown() {
+        if (this.gameState.timerId) {
+            clearInterval(this.gameState.timerId);
+            this.gameState.timerId = null;
+        }
+    }
+
+    startTurnCountdown(deadlineMs) {
+        if (this.partyBattle) {
+            if (!deadlineMs) return;
+        } else {
+            deadlineMs = deadlineMs || (Date.now() + 25000);
+        }
+        this.decisionDeadlineMs = deadlineMs;
 
         if (this.menuZone) this.menuZone.style.display = 'block';
         if (this.gridWrapper) this.gridWrapper.style.display = 'grid';
@@ -824,30 +845,28 @@ export class GameController {
 
         if (this.timerDisplayEl) {
             this.timerDisplayEl.style.display = 'block';
-            this.timerDisplayEl.className = ''; 
-            this.timerDisplayEl.innerText = this.gameState.countdown;
+            this.timerDisplayEl.className = '';
         }
 
         if (this.renderer && typeof this.renderer.playDefaultEntrance === 'function') {
             this.renderer.playDefaultEntrance(this.units);
         }
 
-        if (this.gameState.timerId) clearInterval(this.gameState.timerId);
-        this.gameState.timerId = setInterval(() => {
-            this.gameState.countdown--;
+        this.stopTurnCountdown();
+
+        const tickCountdown = () => {
+            const remaining = Math.max(0, Math.ceil((this.decisionDeadlineMs - Date.now()) / 1000));
+            this.gameState.countdown = remaining;
 
             if (this.timerDisplayEl) {
-                this.timerDisplayEl.innerText = this.gameState.countdown;
-                if (this.gameState.countdown <= 10) {
-                    this.timerDisplayEl.className = 'timer-danger-pulse';
-                }
+                this.timerDisplayEl.innerText = remaining;
+                this.timerDisplayEl.className = remaining <= 10 ? 'timer-danger-pulse' : '';
             }
 
-            if (this.gameState.countdown <= 0) {
-                clearInterval(this.gameState.timerId);
-                this.gameState.timerId = null;
+            if (remaining <= 0) {
+                this.stopTurnCountdown();
                 if (this.timerDisplayEl) this.timerDisplayEl.style.display = 'none';
-                
+
                 if (this.renderer.cameraTimeline.isPlaying) {
                     this.renderer.cameraTimeline.isPlaying = false;
                     this.renderer.controls.target.copy(this.renderer.controls.target);
@@ -863,7 +882,37 @@ export class GameController {
                     this.startExecutionPhase();
                 }
             }
-        }, 1000);
+        };
+
+        tickCountdown();
+        this.gameState.timerId = setInterval(tickCountdown, 250);
+    }
+
+    notifyAnimationDone() {
+        if (!this.partyBattle || !this.battleId) return;
+        if (typeof window.sendBattleAnimationDone === 'function') {
+            window.sendBattleAnimationDone(this.battleId, this.serverRound);
+        }
+    }
+
+    applyDecisionWindow(deadlineMs) {
+        if (!deadlineMs || this._exitedBattle) return;
+        this.pendingDecisionDeadlineMs = null;
+        this.startTurnCountdown(deadlineMs);
+        this.startDecisionPhase();
+    }
+
+    onBattleDecisionOpen(payload) {
+        if (this._exitedBattle || !payload?.decisionDeadlineMs) return;
+        if (payload.battleId && this.battleId && payload.battleId !== this.battleId) return;
+        if (payload.round != null) this.serverRound = payload.round;
+
+        if (this.gameState.phase === 'execution' || this.gameState.phase === 'intro' || this.waitingForTimeline) {
+            this.pendingDecisionDeadlineMs = payload.decisionDeadlineMs;
+            return;
+        }
+
+        this.applyDecisionWindow(payload.decisionDeadlineMs);
     }
 
     spawnUnits() {
@@ -919,6 +968,7 @@ export class GameController {
                     isFleeing: false,
                     monsterKey: ud.monsterKey,
                     attributes: ud.attributes,
+                    renderScale: clampPetScale(ud.renderScale, 1),
                     socketId: ud.ownerSocketId
                         || (String(ud.unitId || '').startsWith('player-') ? ud.unitId.slice(7) : null)
                         || (ud.unitId === 'player-main' ? this.partyLeaderId || window.myId : null),
@@ -1398,6 +1448,15 @@ export class GameController {
         this.waitingForTimeline = false;
         this.currentDecisionIndex = 0;
         this.gameState.phase = 'post_execution';
+
+        if (this.partyBattle) {
+            this.notifyAnimationDone();
+            if (this.pendingDecisionDeadlineMs) {
+                this.applyDecisionWindow(this.pendingDecisionDeadlineMs);
+            }
+            return;
+        }
+
         this.startTurnCountdown();
         this.startDecisionPhase();
     }
@@ -2047,6 +2106,7 @@ export class GameController {
 
         if (this.partyBattle) {
             this.gameState.phase = 'flee_pending';
+            this.stopTurnCountdown();
             this.menuZone.style.display = 'none';
             this.gridWrapper.style.display = 'none';
             if (this.timerDisplayEl) this.timerDisplayEl.style.display = 'none';
@@ -2141,6 +2201,27 @@ export class GameController {
                 this.moveSmooth3D(attacker, home, () => resolve(), 12);
             }, 10);
         });
+    }
+
+    preapplyDefenseFlags(commands) {
+        if (!Array.isArray(commands)) return;
+        commands.forEach(cmd => {
+            if (cmd?.type !== 'defense') return;
+            const unit = this.findUnit(cmd.attackerId);
+            if (unit?.alive) unit.isDefending = true;
+        });
+    }
+
+    async performDefenseSmooth(unit) {
+        if (!unit || !unit.alive) return;
+        unit.isDefending = true;
+        const pos3D = unit.pos3D || this.renderer?.getSlot3D?.(unit.slotNumber);
+        const defenseLabel = window.PIKA_LANG === 'en' ? 'Defend' : '防禦';
+        if (pos3D && typeof this.renderer?.showUnitSpeechBubble === 'function') {
+            await this.renderer.showUnitSpeechBubble(pos3D, `🛡️ ${defenseLabel}`, DEFENSE_ACTION_MS);
+        } else {
+            await delay(DEFENSE_ACTION_MS);
+        }
     }
 
     async exitAfterMemberFlee() {
@@ -2329,9 +2410,11 @@ export class GameController {
 
         this.pendingUnitState = Array.isArray(data.unitState) ? data.unitState : null;
         this.remoteTimeline = [...timeline];
+        if (data.round != null) this.serverRound = data.round;
         this.waitingForTimeline = false;
         this.pendingBattleEnd = !!data.battleEnded;
         this.pendingFled = !!data.fled;
+        this.stopTurnCountdown();
         this.startRemoteExecutionPhase();
     }
 
@@ -2339,7 +2422,7 @@ export class GameController {
         if (!payload || this.endPayload) return;
         this.endPayload = payload;
         if (payload.fled) this.pendingFled = true;
-        if (this.gameState.timerId) { clearInterval(this.gameState.timerId); this.gameState.timerId = null; }
+        this.stopTurnCountdown();
         if (this.renderer?.cameraTimeline?.isPlaying) {
             this.renderer.cameraTimeline.isPlaying = false;
         }
@@ -2696,11 +2779,14 @@ export class GameController {
         }
         if (this.gameState.phase === 'execution') return;
         this.gameState.phase = 'execution';
+        this.stopTurnCountdown();
         this.executionAttackCameraPlayed = false;
         this.beginV2ChargeCamera();
         this.menuZone.style.display = 'none';
         this.gridWrapper.style.display = 'none';
         if (this.timerDisplayEl) this.timerDisplayEl.style.display = 'none';
+
+        this.preapplyDefenseFlags(this.remoteTimeline);
 
         for (const cmd of this.remoteTimeline) {
             const attacker = this.findUnit(cmd.attackerId);
@@ -2863,7 +2949,7 @@ export class GameController {
                     return;
                 }
             } else if (cmd.type === 'defense') {
-                attacker.isDefending = true;
+                await this.performDefenseSmooth(attacker);
             } else if (cmd.type === 'swap' && cmd.destSlot !== undefined) {
                 await this.performPositionSwap(attacker, cmd);
             }
@@ -2897,6 +2983,7 @@ export class GameController {
     async startExecutionPhase() {
         if (this.gameState.phase === 'execution') return;
         this.gameState.phase = 'execution';
+        this.stopTurnCountdown();
         this.executionAttackCameraPlayed = false;
         if (this.renderer?.haltMenuCameraTransition) {
             this.renderer.haltMenuCameraTransition();
@@ -3187,6 +3274,8 @@ export class GameController {
                             await this.performSkillSmooth(attacker, target, { ...cmd, level });
                         }
                     }
+                } else if (cmd.type === 'defense') {
+                    await this.performDefenseSmooth(attacker);
                 } else if (cmd.type === 'swap') {
                     await this.performPositionSwap(attacker, cmd);
                 }
@@ -4914,7 +5003,19 @@ export class GameController {
         this.gameState.phase = 'intro';
         await this.runIntroEntrance();
 
-        if (window.isBattling && this.gameState.countdown > 0) {
+        if (!window.isBattling || this._exitedBattle) return;
+
+        if (this.partyBattle) {
+            this.serverRound = 1;
+            this.gameState.phase = 'post_execution';
+            this.notifyAnimationDone();
+            if (this.pendingDecisionDeadlineMs) {
+                this.applyDecisionWindow(this.pendingDecisionDeadlineMs);
+            }
+            return;
+        }
+
+        if (this.gameState.countdown > 0) {
             this.startDecisionPhase();
         }
     }

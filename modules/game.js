@@ -1,4 +1,4 @@
-import { connectToServer, sendPlayerState, sendBattleStatus, onPlayersUpdated, onPlayerDisconnected, onConnectionLost, onChat, onChatVoice, onPartyEncounterStart, onPvpBattleStart, onPvpError, onPvpNotify, onBattleTimeline, myId, allPlayers, updateRemotePlayers, sendMove, getRemotePlayerInterpolation, getOnlineRosterForDisplay, setConnectionStatusUI } from './network.js';
+import { connectToServer, sendPlayerState, sendBattleStatus, onPlayersUpdated, onPlayerDisconnected, onConnectionLost, onChat, onChatVoice, onPartyEncounterStart, onPvpBattleStart, onPvpError, onPvpNotify, onBattleTimeline, onBattleDecisionOpen, myId, allPlayers, updateRemotePlayers, sendMove, getRemotePlayerInterpolation, getOnlineRosterForDisplay, setConnectionStatusUI } from './network.js';
 import * as network from './network.js';
 import { renderLoop, captureBattleBackground, isSnapshotMostlyBlank, onPlayerListUpdate, removePlayerSprite, setMap003CloudCanvasVisible } from './rendering.js';
 import { initPlayer, player, setMapTransitionCallback, updatePlayerMovement, interpolatePlayerPosition, initInput, checkEncounter, joyInput } from './player.js';
@@ -14,6 +14,7 @@ import { skinMap, GRID_SIZE, npcs } from './config.js';
 import { heroConfig as cfg } from '../model/player_move.js';
 import { GameController } from '../battle/main.js';
 import { MonsterDB } from '../battle/MonsterDB.js';
+import { resolveBeastKingDeployPets } from '../battle/BattleEngine.js';
 import { BattleTransitionEffects } from '../battle/battle_transition_effects.js';
 import { initHospital, startHospitalEntry, exitHospital, initWeaponShop, startWeaponShopEntry, exitWeaponShop, initMagicShop, startMagicShopEntry, exitMagicShop, initAdventureShop, startAdventureShopEntry, exitAdventureShop, initWellShop, openWellShop, exitWellShop, initItemShop, startItemShopEntry, exitItemShop, initPetShop, startPetShopEntry, exitPetShop, initArmorShop, startArmorShopEntry, exitArmorShop, initGroceryShop, startGroceryShopEntry, exitGroceryShop } from './shop_registry.js';
 import { initGuardQuest } from './guard_quest.js';
@@ -150,6 +151,38 @@ export async function startBattle(tierInfo) {
             }
         } catch (e) { /* ignore */ }
     }
+    const partyBattle = tierInfo.partyBattle || false;
+    const hasServerUnits = partyBattle && Array.isArray(tierInfo.units) && tierInfo.units.length > 0;
+    let deployPets = [];
+    if (!partyBattle || !hasServerUnits) {
+        const beastKingLevel = Number(battleSkills.find((s) => s.skillKey === 'life_beast_king')?.level || 0);
+        if (beastKingLevel > 0 && player.char_id) {
+            let formation = player.pet_formation;
+            if (!formation) {
+                try {
+                    const res = await fetch(`https://molai.mycloudnas.com:3001/pet-formation/${player.char_id}`);
+                    const data = await res.json();
+                    if (data.success) {
+                        formation = data.formation;
+                        player.pet_formation = formation;
+                    }
+                } catch (e) { /* ignore */ }
+            }
+            let ownedPets = null;
+            try {
+                const res = await fetch(`https://molai.mycloudnas.com:3001/get-pets/${player.char_id}`);
+                const data = await res.json();
+                if (data.success) ownedPets = data.pets || data;
+            } catch (e) { /* ignore */ }
+            deployPets = resolveBeastKingDeployPets({
+                beastKingLevel,
+                formation: formation || {},
+                activePet: resolveBattlePet(player.active_pet),
+                ownedPets: ownedPets || [],
+                inParty: !!partyBattle,
+            });
+        }
+    }
     const fullTierInfo = {
         ...encounter,
         ...tierInfo,
@@ -162,10 +195,11 @@ export async function startBattle(tierInfo) {
         max_mp: player.max_mp,
         skin: player.skin_id,
         pet: resolveBattlePet(player.active_pet) || resolveBattlePet(tierInfo?.pet) || resolveBattlePet(encounter?.pet) || null,
+        deployPets,
         battle_pos: player.battle_pos,
         skills: battleSkills,
         battleId: tierInfo.battleId || null,
-        partyBattle: tierInfo.partyBattle || false,
+        partyBattle,
         pvpBattle: tierInfo.pvpBattle || false,
         partyLeaderId: tierInfo.partyLeaderId || null,
         partyMembers: Array.isArray(tierInfo.partyMembers) ? tierInfo.partyMembers : [],
@@ -252,89 +286,114 @@ function restoreMapBGM() {
 window.playBattleBGM = playBattleBGM;
 window.restoreMapBGM = restoreMapBGM;
 
+let mapTransitionInFlight = false;
+export function isMapTransitionInFlight() {
+    return mapTransitionInFlight;
+}
+
 export async function executeMapTransition(targetMapId, targetX, targetY, options = {}) {
+    if (mapTransitionInFlight) return;
     const newMapConfig = mapConfigs[targetMapId];
     if (!newMapConfig) return;
-    const fromOtherMap = player.currentMapId !== targetMapId;
-    playBGM(targetMapId);
-    const gCanvas = document.getElementById('gCanvas');
+    mapTransitionInFlight = true;
+    window.__mapTransitionInFlight = true;
+    try {
+        const fromMapId = player.currentMapId;
+        const fromOtherMap = fromMapId !== targetMapId;
+        playBGM(targetMapId);
+        const gCanvas = document.getElementById('gCanvas');
 
-    if (targetMapId === 'map004') {
-        if (gCanvas) {
-            gCanvas.style.display = 'none';
-            gCanvas.style.pointerEvents = 'none';
+        if (targetMapId === 'map004') {
+            if (gCanvas) {
+                gCanvas.style.display = 'none';
+                gCanvas.style.pointerEvents = 'none';
+            }
+        } else {
+            if (mapConfigs['map004'].three?.renderer) {
+                if (typeof mapConfigs['map004'].refreshRemotePlayersAfterBattle === 'function') {
+                    mapConfigs['map004'].refreshRemotePlayersAfterBattle();
+                }
+                mapConfigs['map004'].three.renderer.domElement.remove();
+                mapConfigs['map004'].three.renderer = null;
+            }
+            if (gCanvas) {
+                gCanvas.style.display = 'block';
+                gCanvas.style.pointerEvents = 'auto';
+            }
         }
-    } else {
-        if (mapConfigs['map004'].three?.renderer) {
-            mapConfigs['map004'].three.renderer.domElement.remove();
-            mapConfigs['map004'].three.renderer = null;
+
+        window.currentMapConfig = newMapConfig;
+        player.gridX = targetX;
+        player.gridY = targetY;
+        player.targetGridX = targetX;
+        player.targetGridY = targetY;
+        const newGridSize = newMapConfig.mapId === 'map004' ? 32 : GRID_SIZE;
+        player.pixelX = targetX * newGridSize + (newGridSize / 2);
+        player.pixelY = targetY * newGridSize + (newGridSize / 2);
+        player.x = player.pixelX;
+        player.y = player.pixelY;
+        player.isMoving = false;
+        player.currentMapId = targetMapId;
+
+        if (targetMapId === 'map004' && window.TutorialSystem?.onEvent) {
+            window.TutorialSystem.onEvent('map004_entered');
         }
-        if (gCanvas) {
-            gCanvas.style.display = 'block';
-            gCanvas.style.pointerEvents = 'auto';
+
+        if (targetMapId === 'map004') {
+            const targetLevel = Number(options.map004Level ?? 1);
+            const needsLayer = fromOtherMap || Number(newMapConfig.currentLevel ?? 1) !== targetLevel;
+            if (needsLayer && typeof newMapConfig.generateLayer === 'function') {
+                newMapConfig.generateLayer(targetLevel);
+            }
+            const needsInit = fromOtherMap || !newMapConfig.three?.renderer;
+            if (needsInit && typeof newMapConfig.initThreeJS === 'function') {
+                newMapConfig.initThreeJS();
+            }
+
+            let seededHistory = null;
+            const partySync = options.partyMapSync;
+            if (partySync) {
+                const { seedMemberTrailHistory } = await import('./party_trail.js');
+                seededHistory = seedMemberTrailHistory(targetX, targetY, {
+                    gridX: partySync.gridX ?? targetX,
+                    gridY: partySync.gridY ?? targetY,
+                    positionHistory: partySync.trailHistory?.map((c) => [c[0], c[1]]),
+                    lastMoveDx: partySync.lastMoveDx,
+                    lastMoveDy: partySync.lastMoveDy,
+                }, partySync);
+                player.positionHistory = seededHistory;
+            } else if (fromOtherMap && typeof newMapConfig.seedLeaderEntryTrail === 'function') {
+                const entryDx = options.entryDx ?? (fromMapId === 'map003' ? 1 : 0);
+                const entryDy = options.entryDy ?? (fromMapId === 'map003' ? 0 : 1);
+                newMapConfig.seedLeaderEntryTrail(targetX, targetY, entryDx, entryDy);
+                seededHistory = player.positionHistory;
+                delete player.lastMoveDx;
+                delete player.lastMoveDy;
+            }
+            if (typeof newMapConfig.syncLocalPlayerFromGrid === 'function') {
+                newMapConfig.syncLocalPlayerFromGrid(targetX, targetY, seededHistory);
+            }
+            if (typeof newMapConfig.updateVisibleChunks === 'function') {
+                newMapConfig.updateVisibleChunks(targetX, targetY);
+            }
+            // 入圖／jumpto 後即刻重建遠端玩家（唔等下一幀）
+            if (typeof newMapConfig.updateRemotePlayers3D === 'function') {
+                newMapConfig.updateRemotePlayers3D();
+            }
+            const map004Renderer = newMapConfig.three?.renderer;
+            if (map004Renderer?.domElement) {
+                map004Renderer.domElement.style.display = 'block';
+            }
+        } else if (targetMapId === 'map003') {
+            if (!map006Img.src) await initMode7Assets();
         }
+
+        sendPlayerState(player);
+        updateLocationHud();
+    } finally {
+        mapTransitionInFlight = false;
+        window.__mapTransitionInFlight = false;
     }
-
-    window.currentMapConfig = newMapConfig;
-    player.gridX = targetX;
-    player.gridY = targetY;
-    player.targetGridX = targetX;
-    player.targetGridY = targetY;
-    const newGridSize = newMapConfig.mapId === 'map004' ? 32 : GRID_SIZE;
-    player.pixelX = targetX * newGridSize + (newGridSize / 2);
-    player.pixelY = targetY * newGridSize + (newGridSize / 2);
-    player.x = player.pixelX;
-    player.y = player.pixelY;
-    player.isMoving = false;
-    player.currentMapId = targetMapId;
-
-    if (targetMapId === 'map004' && window.TutorialSystem?.onEvent) {
-        window.TutorialSystem.onEvent('map004_entered');
-    }
-
-    if (targetMapId === 'map004') {
-        const targetLevel = options.map004Level ?? 1;
-        const needsLayer = fromOtherMap || newMapConfig.currentLevel !== targetLevel;
-        if (needsLayer && typeof newMapConfig.generateLayer === 'function') {
-            newMapConfig.generateLayer(targetLevel);
-        }
-        const needsInit = fromOtherMap || !newMapConfig.three?.renderer;
-        if (needsInit && typeof newMapConfig.initThreeJS === 'function') {
-            newMapConfig.initThreeJS();
-        }
-
-        let seededHistory = null;
-        const partySync = options.partyMapSync;
-        if (partySync) {
-            const { seedMemberTrailHistory } = await import('./party_trail.js');
-            seededHistory = seedMemberTrailHistory(targetX, targetY, {
-                gridX: partySync.gridX ?? targetX,
-                gridY: partySync.gridY ?? targetY,
-                positionHistory: partySync.trailHistory?.map((c) => [c[0], c[1]]),
-                lastMoveDx: partySync.lastMoveDx,
-                lastMoveDy: partySync.lastMoveDy,
-            }, partySync);
-            player.positionHistory = seededHistory;
-        } else if (fromOtherMap && typeof newMapConfig.seedLeaderEntryTrail === 'function') {
-            newMapConfig.seedLeaderEntryTrail(targetX, targetY, 0, 1);
-            seededHistory = player.positionHistory;
-        }
-        if (typeof newMapConfig.syncLocalPlayerFromGrid === 'function') {
-            newMapConfig.syncLocalPlayerFromGrid(targetX, targetY, seededHistory);
-        }
-        if (typeof newMapConfig.updateVisibleChunks === 'function') {
-            newMapConfig.updateVisibleChunks(targetX, targetY);
-        }
-        const map004Renderer = newMapConfig.three?.renderer;
-        if (map004Renderer?.domElement) {
-            map004Renderer.domElement.style.display = 'block';
-        }
-    } else if (targetMapId === 'map003') {
-        if (!map006Img.src) await initMode7Assets();
-    }
-
-    sendPlayerState(player);
-    updateLocationHud();
 }
 
 window.executeMapTransition = executeMapTransition;
@@ -467,6 +526,10 @@ async function initGame() {
                 playBGM(window.currentMapConfig.mapId);
             }
             onPlayerListUpdate(); updatePlayerListDOM();
+            if (window.currentMapConfig?.mapId === 'map004'
+                && typeof mapConfigs['map004']?.updateRemotePlayers3D === 'function') {
+                mapConfigs['map004'].updateRemotePlayers3D();
+            }
         });
         onPlayerDisconnected((clientId) => {
             removePlayerSprite(clientId);
@@ -502,6 +565,7 @@ async function initGame() {
             addSystemChatMessage(msg);
         });
         onBattleTimeline((payload) => window.currentBattleController?.receiveBattleTimeline(payload));
+        onBattleDecisionOpen((payload) => window.currentBattleController?.onBattleDecisionOpen?.(payload));
         if (typeof network.onPartyBattleEnd === 'function') {
             network.onPartyBattleEnd((payload) => window.currentBattleController?.applyBattleEnd(payload));
         } else {

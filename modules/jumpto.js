@@ -1,6 +1,7 @@
 // /jumpto map004 [nF] [x,y] — 聊天室傳送指令
 
 const KNOWN_MAPS = new Set(['map003', 'map004']);
+const MAP004_MAX_FLOOR = 20;
 
 export function parseJumptoCommand(text) {
     const raw = String(text || '').trim();
@@ -39,7 +40,7 @@ export function parseJumptoCommand(text) {
     }
 
     if (mapId === 'map004') {
-        floor = Math.max(1, Math.min(11, floor || 1));
+        floor = Math.max(1, Math.min(MAP004_MAX_FLOOR, floor || 1));
     } else {
         floor = 1;
     }
@@ -51,7 +52,7 @@ export async function performJumpto({ mapId, floor = 1, x = 5, y = 5 }) {
     const maxCoord = mapId === 'map004' ? 98 : 58;
     const gx = Math.max(1, Math.min(maxCoord, x));
     const gy = Math.max(1, Math.min(maxCoord, y));
-    const clampedFloor = mapId === 'map004' ? Math.max(1, Math.min(11, floor || 1)) : 1;
+    const clampedFloor = mapId === 'map004' ? Math.max(1, Math.min(MAP004_MAX_FLOOR, floor || 1)) : 1;
 
     const opts = mapId === 'map004' ? { map004Level: clampedFloor } : {};
     const transition = window.executeMapTransition;

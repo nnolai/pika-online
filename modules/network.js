@@ -43,6 +43,7 @@ let onPartyErrorCb = null;
 let onPartyMapSyncCb = null;
 let onPartyEncounterStartCb = null;
 let onBattleTimelineCb = null;
+let onBattleDecisionOpenCb = null;
 let onPartyBattleEndCb = null;
 let onPvpBattleStartCb = null;
 let onPvpErrorCb = null;
@@ -88,7 +89,7 @@ let socketConnecting = false;
 const SOCKET_EVENTS = [
     'connect', 'online_count', 'welcome', 'player_update', 'player_left',
     'chat_message', 'chat_voice', 'party_update', 'party_error', 'party_map_sync',
-    'party_encounter_start', 'battle_timeline', 'party_battle_end',
+    'party_encounter_start', 'battle_timeline', 'battle_decision_open', 'party_battle_end',
     'life_dark_ritual_ok',
     'pvp_battle_start', 'pvp_error', 'pvp_notify',
     'friend_message', 'friend_added', 'disconnect', 'error',
@@ -122,6 +123,35 @@ function clearRemoteInterpFields(p) {
     delete p._interpToX;
     delete p._interpToY;
     delete p._moveDuration3D;
+}
+
+function sameMap004Floor(a, b) {
+    return Number(a ?? 1) === Number(b ?? 1);
+}
+
+/** jumpto / 換圖 / 換層：重置遠端插值同 trail，避免 sprite 卡喺舊位置 */
+function resetRemoteTeleportState(incomingPlayer, oldP) {
+    if (!oldP) return false;
+    const mapChanged = oldP.currentMapId !== incomingPlayer.currentMapId;
+    const floorChanged = !sameMap004Floor(oldP.map004Level, incomingPlayer.map004Level);
+    const gx = Number(incomingPlayer.gridX);
+    const gy = Number(incomingPlayer.gridY);
+    const ogx = Number(oldP.gridX);
+    const ogy = Number(oldP.gridY);
+    const teleported = !incomingPlayer.isMoving
+        && Number.isFinite(gx) && Number.isFinite(gy)
+        && Number.isFinite(ogx) && Number.isFinite(ogy)
+        && (Math.abs(gx - ogx) + Math.abs(gy - ogy)) > 1;
+    if (!mapChanged && !floorChanged && !teleported) return false;
+    incomingPlayer._visualMoving = false;
+    incomingPlayer.localMoveStartTime = 0;
+    clearRemoteInterpFields(incomingPlayer);
+    delete incomingPlayer._trainVisualDir;
+    delete incomingPlayer.trailHistory;
+    if (Number.isFinite(gx) && Number.isFinite(gy)) {
+        incomingPlayer.positionHistory = Array.from({ length: 10 }, () => [gx, gy]);
+    }
+    return true;
 }
 
 function remoteWasVisuallyActive(oldP, now) {
@@ -287,7 +317,14 @@ function attachSocketHandlers(sock) {
         if (playerId !== myId) {
             normalizePlayerView(incomingPlayer);
             incomingPlayer._clientReceivedAt = Date.now();
-            ensurePlayerPositionHistory(incomingPlayer, oldP);
+            const teleported = resetRemoteTeleportState(incomingPlayer, oldP);
+            if (!teleported) {
+                ensurePlayerPositionHistory(incomingPlayer, oldP);
+            } else if (!Array.isArray(incomingPlayer.positionHistory) || incomingPlayer.positionHistory.length === 0) {
+                const gx = Number(incomingPlayer.gridX) || 0;
+                const gy = Number(incomingPlayer.gridY) || 0;
+                incomingPlayer.positionHistory = Array.from({ length: 10 }, () => [gx, gy]);
+            }
 
             const incomingSeq = incomingPlayer.moveSeq;
             const lastSeq = oldP?._lastMoveSeq ?? 0;
@@ -322,7 +359,7 @@ function attachSocketHandlers(sock) {
                         }
                     }
                     incomingPlayer.lastMoveTime = Date.now();
-                } else if (oldP && (oldP.isMoving || oldP._visualMoving || remoteWasVisuallyActive(oldP, performance.now()))) {
+                } else if (!teleported && oldP && (oldP.isMoving || oldP._visualMoving || remoteWasVisuallyActive(oldP, performance.now()))) {
                     incomingPlayer.lastMoveTime = Date.now();
                     setupRemoteStopSlide(incomingPlayer, oldP);
                 }
@@ -340,6 +377,7 @@ function attachSocketHandlers(sock) {
         if (playerId === myId) {
             if (player) { 
                 if (incomingPlayer.active_pet !== undefined) player.active_pet = incomingPlayer.active_pet;
+                if (incomingPlayer.pet_formation !== undefined) player.pet_formation = incomingPlayer.pet_formation;
                 if (incomingPlayer.char_name) player.name = incomingPlayer.char_name;
                 if (incomingPlayer.level) player.level = incomingPlayer.level;
                 if (incomingPlayer.hp) player.hp = incomingPlayer.hp;
@@ -412,6 +450,12 @@ function attachSocketHandlers(sock) {
     sock.on('battle_timeline', (data) => {
         if (onBattleTimelineCb && data && data.payload) {
             onBattleTimelineCb(data.payload);
+        }
+    });
+
+    sock.on('battle_decision_open', (data) => {
+        if (onBattleDecisionOpenCb && data) {
+            onBattleDecisionOpenCb(data);
         }
     });
 
@@ -675,15 +719,15 @@ export function getOnlineRosterForDisplay() {
 export function getRemotePlayersForRender(mapId) {
     const buckets = new Map();
     const localLevel = mapId === 'map004'
-        ? (window.currentMapConfig?.currentLevel ?? 1)
+        ? Number(window.currentMapConfig?.currentLevel ?? 1)
         : null;
 
     for (const id in allPlayers) {
         if (id === myId) continue;
         const p = allPlayers[id];
         if (!p || p.currentMapId !== mapId) continue;
-        if (localLevel != null && (p.map004Level ?? 1) !== localLevel) continue;
-        if (p.char_id && player.char_id && p.char_id === player.char_id) continue;
+        if (localLevel != null && Number(p.map004Level ?? 1) !== localLevel) continue;
+        if (p.char_id && player.char_id && String(p.char_id) === String(player.char_id)) continue;
 
         bucketPlayerByCharId(buckets, id, p);
     }
@@ -818,6 +862,7 @@ export function onPartyError(callback) { onPartyErrorCb = callback; }
 export function onPartyMapSync(callback) { onPartyMapSyncCb = callback; }
 export function onPartyEncounterStart(callback) { onPartyEncounterStartCb = callback; }
 export function onBattleTimeline(callback) { onBattleTimelineCb = callback; }
+export function onBattleDecisionOpen(callback) { onBattleDecisionOpenCb = callback; }
 export function onPartyBattleEnd(callback) { onPartyBattleEndCb = callback; }
 export function onPvpBattleStart(callback) { onPvpBattleStartCb = callback; }
 export function onPvpError(callback) { onPvpErrorCb = callback; }
@@ -835,7 +880,14 @@ function injectCurrentState(state) {
     }
 
     if (window.currentMapConfig?.mapId === 'map004') {
-        state.map004Level = window.currentMapConfig.currentLevel ?? 1;
+        state.map004Level = Number(window.currentMapConfig.currentLevel ?? 1);
+        if (state.isMoving && window.currentMapConfig.three) {
+            const three = window.currentMapConfig.three;
+            if (three.moveStartTime) state.moveStartTime = three.moveStartTime;
+            if (three.moveDurationMs) state._moveDuration3D = three.moveDurationMs;
+        }
+    } else {
+        state.map004Level = null;
     }
 
     if (state.active_pet === undefined && player && player.active_pet) {
@@ -976,6 +1028,12 @@ export function sendBattleCommand(battleId, command) {
     }
 }
 
+export function sendBattleAnimationDone(battleId, round) {
+    if (socket && socket.connected && battleId) {
+        socket.emit('battle_animation_done', { battleId, round });
+    }
+}
+
 export function sendPvpStart(targetId) {
     if (socket && socket.connected && targetId) {
         socket.emit('pvp_start', { targetId });
@@ -1048,6 +1106,7 @@ if (typeof window !== 'undefined') {
     window.sendPartyEncounter = sendPartyEncounter;
     window.sendLifeDarkRitual = sendLifeDarkRitual;
     window.sendBattleCommand = sendBattleCommand;
+    window.sendBattleAnimationDone = sendBattleAnimationDone;
     window.sendPvpStart = sendPvpStart;
     window.sendTradeStart = sendTradeStart;
     window.sendTradeUpdate = sendTradeUpdate;
