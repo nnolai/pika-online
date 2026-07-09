@@ -4426,6 +4426,8 @@ export class GameController {
                             window.player.mp = resData.mp ?? playerUnit.curMp;
                             if (resData.maxHp != null) window.player.max_hp = resData.maxHp;
                             if (resData.maxMp != null) window.player.max_mp = resData.maxMp;
+                            if (resData.newLevel != null) window.player.level = resData.newLevel;
+                            if (resData.newBpPoints != null) window.player.bp_points = resData.newBpPoints;
                         }
                         if (Array.isArray(resData.lootGranted) && resData.lootGranted.length) {
                             this.lootGrantedFromServer = resData.lootGranted;
@@ -4542,7 +4544,10 @@ export class GameController {
             window.currentMapConfig.onFloor10GuardVictory();
         }
         if (win && this.tierInfo?.tutorialBattle && window.TutorialSystem?.onEvent) {
-            window.TutorialSystem.onEvent('battle_won');
+            window.TutorialSystem.onEvent('battle_won', {
+                newLevel: window.player?.level,
+                newBpPoints: window.player?.bp_points,
+            });
         }
     }
 
@@ -4582,6 +4587,7 @@ export class GameController {
         window.battleGroundSnapshot = null;
         if (window.currentBattleController === this) window.currentBattleController = null;
         window.__battleChatBubble = null;
+        window.dispatchEvent(new CustomEvent('pika-battle-teardown'));
     }
 
     findUnit(unitId) { return this.units.find(u => u.id === unitId); }

@@ -69,10 +69,15 @@ export function setConnectionStatusUI(status) {
 }
 
 // --- UI Update Functions ---
+function getOnlinePlayersLabel(count) {
+    if (window.PIKA_LANG === 'en') return `Online Players(${count})`;
+    return `線上玩家(${count})`;
+}
+
 function updateOnlineCountUI(count) {
     const counterEl = document.getElementById('player-counter');
     if (counterEl) {
-        counterEl.innerText = `線上(${count})`;
+        counterEl.innerText = getOnlinePlayersLabel(count);
     }
 }
 
@@ -246,6 +251,10 @@ function attachSocketHandlers(sock) {
     sock.on('online_count', (data) => {
         if (Array.isArray(data?.roster)) {
             lastOnlineRoster = data.roster;
+            const rosterIds = new Set(data.roster.map((r) => r.id).filter(Boolean));
+            for (const id of Object.keys(allPlayers)) {
+                if (!rosterIds.has(id)) delete allPlayers[id];
+            }
         }
         if (onPlayerUpdate) onPlayerUpdate();
     });
@@ -612,6 +621,7 @@ function mergeRosterWithAllPlayers(entry) {
 /** 線上玩家名單（server roster + allPlayers 合併，char_id 去重） */
 export function getOnlineRosterForDisplay() {
     const myCharId = player?.char_id != null ? String(player.char_id) : null;
+    const mySocketId = myId;
     const buckets = new Map();
 
     const sources = lastOnlineRoster.length > 0
@@ -619,22 +629,44 @@ export function getOnlineRosterForDisplay() {
         : Object.keys(allPlayers).map((id) => mergeRosterWithAllPlayers({ id, ...allPlayers[id] }));
 
     for (const entry of sources) {
-        if (entry.id === myId) continue;
-        if (myCharId && entry.char_id != null && String(entry.char_id) === myCharId) continue;
+        const isSelf = entry.id === mySocketId
+            || (myCharId && entry.char_id != null && String(entry.char_id) === myCharId);
+        const hasIdentity = entry.char_id != null || entry.char_name || entry.name;
+        if (!isSelf && !hasIdentity) continue;
+
         const key = entry.char_id != null ? String(entry.char_id) : (entry.id || 'unknown');
-        const displayName = entry.char_name || entry.name || '玩家';
-        if (!buckets.has(key)) {
-            buckets.set(key, displayName);
+        const displayName = entry.char_name || entry.name || (isSelf ? getPlayerDisplayName(player) : '玩家');
+        const existing = buckets.get(key);
+        if (!existing) {
+            buckets.set(key, { isSelf, displayName });
+            continue;
+        }
+        if (existing.displayName === '玩家' && displayName !== '玩家') {
+            buckets.set(key, { isSelf: existing.isSelf || isSelf, displayName });
+        } else if (isSelf && !existing.isSelf) {
+            buckets.set(key, { isSelf: true, displayName: existing.displayName !== '玩家' ? existing.displayName : displayName });
         }
     }
 
-    const others = Array.from(buckets.entries())
-        .map(([, displayName]) => displayName)
-        .sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+    if (!Array.from(buckets.values()).some((b) => b.isSelf)) {
+        const selfKey = myCharId || mySocketId || 'self';
+        buckets.set(selfKey, { isSelf: true, displayName: getPlayerDisplayName(player) });
+    }
+
+    let myName = getPlayerDisplayName(player);
+    const others = [];
+    for (const { isSelf, displayName } of buckets.values()) {
+        if (isSelf) {
+            if (displayName && displayName !== '玩家') myName = displayName;
+        } else {
+            others.push(displayName);
+        }
+    }
+    others.sort((a, b) => a.localeCompare(b, 'zh-Hant'));
 
     return {
-        totalCount: others.length + 1,
-        myName: getPlayerDisplayName(player),
+        totalCount: buckets.size,
+        myName,
         others,
     };
 }

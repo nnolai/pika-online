@@ -22,6 +22,7 @@ import {
     destroyTutorialUI,
     showGestureHint,
     hideGestureHint,
+    dismissTutorialDialog,
 } from './tutorial_ui.js';
 import {
     spawnGuideNearPlayer,
@@ -37,6 +38,7 @@ import {
 } from './tutorial_guide.js';
 import { buildTutorialBattleTierInfo } from './tutorial_battle.js';
 import { player, snapPlayerToGrid } from '../player.js';
+import { onViewportChange } from '../viewport.js';
 import {
     getMode7ZoomFactor,
     getMode7ZoomLimits,
@@ -79,6 +81,11 @@ const ESCORT_RESET_STEPS = [
     'learn_skill', 'adventure_quest',
 ];
 
+const BATTLE_TUTORIAL_STEPS = ['battle_start', 'battle_position', 'battle_attack'];
+
+let battleWinLevelReady = false;
+let battleWonHandling = false;
+
 const ESCORT_TARGETS = {
     hospital: { x: 6, y: 22 },
     sell_mark: { x: 14, y: 22 },
@@ -120,6 +127,110 @@ function getCharId() {
 
 function getUsername() {
     return player.username || JSON.parse(localStorage.getItem('game_user_data') || '{}').username;
+}
+
+function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isBattleUiGone() {
+    const bcvs = document.getElementById('battleCanvas');
+    const result = document.getElementById('battle-result-overlay');
+    const menuZone = document.getElementById('battle-menu-zone');
+    const bcvsHidden = !bcvs || bcvs.style.display === 'none';
+    const noResult = !result;
+    const menuHidden = !menuZone || menuZone.style.display === 'none';
+    return bcvsHidden && noResult && menuHidden;
+}
+
+async function fetchPlayerLevelBp() {
+    const charId = getCharId();
+    if (!charId) {
+        return {
+            level: Number(window.player?.level ?? 1),
+            bp_points: Number(window.player?.bp_points ?? 0),
+        };
+    }
+    try {
+        const res = await fetch(`${API_BASE}/get-ability/${charId}`);
+        const data = await res.json();
+        if (data.success && data.ability) {
+            if (window.player) {
+                if (data.ability.level != null) window.player.level = data.ability.level;
+                if (data.ability.bp_points != null) window.player.bp_points = data.ability.bp_points;
+            }
+            return {
+                level: Number(data.ability.level ?? 1),
+                bp_points: Number(data.ability.bp_points ?? 0),
+            };
+        }
+    } catch { /* ignore */ }
+    return {
+        level: Number(window.player?.level ?? 1),
+        bp_points: Number(window.player?.bp_points ?? 0),
+    };
+}
+
+async function waitForBattleTeardown() {
+    const deadline = Date.now() + 8000;
+    let passCount = 0;
+    while (Date.now() < deadline) {
+        if (!window.isBattling && !window.currentBattleController && isBattleUiGone()) {
+            passCount += 1;
+            if (passCount >= 2) {
+                await sleep(400);
+                if (!window.isBattling && isBattleUiGone()) return true;
+            }
+        } else {
+            passCount = 0;
+        }
+        await sleep(100);
+    }
+    return !window.isBattling && isBattleUiGone();
+}
+
+async function waitForLevel2Ready() {
+    if (Number(window.player?.level ?? 1) >= 2) return true;
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+        if (Number(window.player?.level ?? 1) >= 2) return true;
+        const { level } = await fetchPlayerLevelBp();
+        if (level >= 2) return true;
+        await sleep(150);
+    }
+    return Number(window.player?.level ?? 1) >= 2;
+}
+
+function buildBattleWinDialogue() {
+    if (!battleWinLevelReady) return null;
+    const base = getStepDialogue('battle_win');
+    if (!base) return null;
+    const lines = [...(base.level2Lines || [])];
+    if (!lines.length) return null;
+    return { ...base, lines };
+}
+
+function applyBattleWonPayload(payload) {
+    if (!payload || !window.player) return;
+    if (payload.newLevel != null) window.player.level = payload.newLevel;
+    if (payload.newBpPoints != null) window.player.bp_points = payload.newBpPoints;
+}
+
+async function handleBattleWonTutorial(payload) {
+    if (battleWonHandling) return;
+    battleWonHandling = true;
+    try {
+        dismissTutorialDialog();
+        hideBanner();
+        applyBattleWonPayload(payload);
+        await waitForBattleTeardown();
+        battleWinLevelReady = await waitForLevel2Ready();
+        if (!battleWinLevelReady) return;
+        await waitForBattleTeardown();
+        await goToStep('battle_win');
+    } finally {
+        battleWonHandling = false;
+    }
 }
 
 function saveSession() {
@@ -737,7 +848,22 @@ async function runStepUI(stepId) {
         }
         const zoomHintEarly = stepId === 'zoom_out' || stepId === 'zoom_in';
         if (zoomHintEarly) setupStepHints(stepId);
-        if (dlg?.lines?.length) {
+        if (stepId === 'battle_win') {
+            if (!await waitForBattleTeardown()) return;
+            if (Number(window.player?.level ?? 1) < 2) {
+                battleWinLevelReady = await waitForLevel2Ready();
+            } else {
+                battleWinLevelReady = true;
+            }
+            if (!battleWinLevelReady) return;
+            dlg = buildBattleWinDialogue();
+            if (!dlg?.lines?.length) return;
+            if (dlg.confirmLabel) {
+                await showConfirm({ lines: dlg.lines, confirmLabel: dlg.confirmLabel });
+            } else {
+                await playLines(dlg.lines);
+            }
+        } else if (dlg?.lines?.length) {
             if (dlg.confirmLabel) {
                 await showConfirm({ lines: dlg.lines, confirmLabel: dlg.confirmLabel });
             } else {
@@ -929,6 +1055,10 @@ async function completeTutorial() {
 }
 
 async function goToStep(stepId) {
+    if (stepUiBusy) {
+        pendingStepId = stepId;
+        return;
+    }
     currentStep = stepId;
     if (stepId === 'zoom_out' || stepId === 'zoom_in' || stepId === 'party_exp_talk') {
         zoomCompletePending = false;
@@ -951,10 +1081,6 @@ async function goToStep(stepId) {
         window.myCurrentParty = null;
         player.disablePetStroll = false;
         despawnGuide();
-    }
-    if (stepUiBusy) {
-        pendingStepId = stepId;
-        return;
     }
     await runStepUI(stepId);
 }
@@ -1034,8 +1160,8 @@ export function onTutorialEvent(event, payload) {
         setTimeout(() => goToStep('dungeon_tip'), 800);
         return;
     }
-    if (event === 'battle_won' && ['battle_attack', 'battle_position'].includes(currentStep)) {
-        goToStep('battle_win');
+    if (event === 'battle_won' && BATTLE_TUTORIAL_STEPS.includes(currentStep)) {
+        void handleBattleWonTutorial(payload);
         return;
     }
     if (event === 'battle_position' && currentStep === 'battle_position') { advanceStep(); return; }
@@ -1364,7 +1490,18 @@ export function getBpStartPoints() {
     return bpStartPoints;
 }
 
+function onTutorialViewportChange() {
+    if (!active || !currentStep) return;
+    if (currentStep === 'sell_mark' && window.isInWeaponShop) {
+        refreshWeaponShopSpotlight();
+    }
+    if (currentStep === 'learn_skill' && (window.isInWeaponShop || window.isInMagicShop)) {
+        refreshSkillShopSpotlight();
+    }
+}
+
 export function initTutorialSystem() {
+    onViewportChange(onTutorialViewportChange);
     window.TutorialSystem = {
         tryStart: tryStartTutorial,
         isActive: isTutorialActive,

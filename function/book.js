@@ -814,6 +814,27 @@ function initBookSystem() {
             return out;
         },
 
+        syncPlayerStatsFromEquipResult: function(result) {
+            if (!result || result.maxHp == null) return;
+            if (window.player) {
+                window.player.hp = result.hp;
+                window.player.mp = result.mp;
+                window.player.max_hp = result.maxHp;
+                window.player.max_mp = result.maxMp;
+            }
+            const ud = localStorage.getItem('game_user_data');
+            if (ud) {
+                try {
+                    const parsed = JSON.parse(ud);
+                    parsed.hp = result.hp;
+                    parsed.mp = result.mp;
+                    parsed.max_hp = result.maxHp;
+                    parsed.max_mp = result.maxMp;
+                    localStorage.setItem('game_user_data', JSON.stringify(parsed));
+                } catch (e) { /* ignore */ }
+            }
+        },
+
         calculateCombatStats: function(bp) {
             const bpRef = this.getBpRefinementBonuses();
             const v = (bp.vit || 0) + (bpRef.vit || 0);
@@ -990,6 +1011,10 @@ function initBookSystem() {
         open: function() {
             if (window.isInTrade) {
                 alert('交易中無法開啟手冊');
+                return;
+            }
+            if (window.isBattling && window.TutorialSystem?.getStep?.() === 'battle_win') {
+                setTimeout(() => this.open(), 300);
                 return;
             }
             if (window.TutorialSystem?.isActive?.() && !window.TutorialSystem.allowGameAction('open_book')) {
@@ -2075,6 +2100,7 @@ function initBookSystem() {
                 });
                 const result = await res.json();
                 if (result.success) {
+                    this.syncPlayerStatsFromEquipResult(result);
                     await this.renderInventoryPage();
                     if (window.TutorialSystem?.isActive?.()) {
                         const eq = window.playerEquipment || {};
@@ -2115,6 +2141,7 @@ function initBookSystem() {
                 });
                 const result = await res.json();
                 if (result.success) {
+                    this.syncPlayerStatsFromEquipResult(result);
                     await this.renderInventoryPage();
                 } else {
                     alert(result.message || '移動失敗');
@@ -2224,6 +2251,7 @@ function initBookSystem() {
                 });
                 const result = await res.json();
                 if (result.success) {
+                    this.syncPlayerStatsFromEquipResult(result);
                     await this.renderInventoryPage();
                 } else {
                     alert(result.message || '脫裝備失敗');
@@ -2960,7 +2988,7 @@ function initBookSystem() {
                     if (cs.hpBonus) extra += ' · HP上限 +' + cs.hpBonus;
                     if (cs.defBonus) extra += ' · 防禦 +' + cs.defBonus;
                     if (cs.appraiseMaxLvl) extra = ' · 可鑑 Lv' + cs.appraiseMaxLvl;
-                    if (cs.meditateMp) extra = ' · 冥想 +' + cs.meditateMp + ' MP';
+                    if (cs.meditateMp) extra = ' · 冥想 +' + cs.meditateMp + ' MP · 冷卻10分';
                     if (cs.darkRitualHint) extra = ' · ' + cs.darkRitualHint;
                     if (cs.gatherHint) extra = ' · ' + cs.gatherHint;
                     if (cs.craftHint) extra = ' · ' + cs.craftHint;

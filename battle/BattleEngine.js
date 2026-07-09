@@ -1480,6 +1480,13 @@ export function buildSkillComputedStats(meta, level) {
             cooldownMs: MP_RECOVERY_COOLDOWN_MS,
         };
     }
+    if (meta.skillKind === 'meditate') {
+        return {
+            mpCost: 0,
+            meditateMp: computeMeditateMp(lv),
+            cooldownMs: MP_RECOVERY_COOLDOWN_MS,
+        };
+    }
     if (meta.skillKind === 'dark_ritual') {
         return { mpCost: 10, darkRitualHint: '原地遇敵（map004）' };
     }
@@ -1565,7 +1572,7 @@ export function buildSkillComputedStats(meta, level) {
         powerPct,
         healAmount: meta.isHeal ? computeSkillHeal(level) : null,
         appraiseMaxLvl: meta.skillKey === 'life_appraise' ? computeAppraiseMaxLevel(level) : null,
-        meditateMp: meta.skillKey === 'life_meditate' ? computeMeditateMp(level) : null,
+        meditateMp: meta.skillKind === 'meditate' ? computeMeditateMp(level) : null,
         hitBonus: computeSkillHitBonus(level, meta.isMagic),
     };
 }

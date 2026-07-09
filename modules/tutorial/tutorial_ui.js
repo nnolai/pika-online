@@ -1,5 +1,7 @@
 /** 教學 UI：彈窗、對白、banner、高亮 */
 
+import { adjustRectForViewport, onViewportChange } from '../viewport.js';
+
 let overlayEl = null;
 let dialogEl = null;
 let bannerEl = null;
@@ -7,6 +9,8 @@ let gestureHintEl = null;
 let lineResolve = null;
 let spotlightRaf = null;
 let spotlightUpdateFn = null;
+let spotlightRoot = null;
+let viewportUnsub = null;
 
 function ensureOverlay() {
     if (overlayEl) return;
@@ -29,24 +33,39 @@ function ensurePulseStyle() {
     document.head.appendChild(st);
 }
 
+function ensureSpotlightRoot() {
+    if (spotlightRoot) return spotlightRoot;
+    spotlightRoot = document.createElement('div');
+    spotlightRoot.id = 'tutorial-spotlight-root';
+    spotlightRoot.style.cssText = 'position:fixed;inset:0;z-index:20001;pointer-events:none;overflow:hidden;';
+    document.documentElement.appendChild(spotlightRoot);
+    return spotlightRoot;
+}
+
 function stopSpotlightTracker() {
     if (spotlightRaf) {
         cancelAnimationFrame(spotlightRaf);
         spotlightRaf = null;
     }
     spotlightUpdateFn = null;
+    if (viewportUnsub) {
+        viewportUnsub();
+        viewportUnsub = null;
+    }
 }
 
 function placeRingAtRect(rect) {
-    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+    const adjusted = adjustRectForViewport(rect);
+    if (!adjusted || adjusted.width <= 0 || adjusted.height <= 0) return;
     ensurePulseStyle();
-    let ring = document.querySelector('.tutorial-spotlight-ring');
+    const root = ensureSpotlightRoot();
+    let ring = root.querySelector('.tutorial-spotlight-ring');
     if (!ring) {
         ring = document.createElement('div');
         ring.className = 'tutorial-spotlight-ring';
-        document.body.appendChild(ring);
+        root.appendChild(ring);
     }
-    ring.style.cssText = `position:fixed;left:${rect.left - 6}px;top:${rect.top - 6}px;width:${rect.width + 12}px;height:${rect.height + 12}px;border:3px solid #ff9800;border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,0.45);z-index:20001;pointer-events:none;animation:tutorial-pulse 1.2s ease-in-out infinite;`;
+    ring.style.cssText = `position:absolute;left:${adjusted.left - 6}px;top:${adjusted.top - 6}px;width:${adjusted.width + 12}px;height:${adjusted.height + 12}px;border:3px solid #ff9800;border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,0.45);pointer-events:none;animation:tutorial-pulse 1.2s ease-in-out infinite;`;
 }
 
 function startSpotlightTracker(updateFn) {
@@ -56,10 +75,15 @@ function startSpotlightTracker(updateFn) {
         if (!spotlightUpdateFn) return;
         const rect = spotlightUpdateFn();
         if (rect) placeRingAtRect(rect);
-        else document.querySelectorAll('.tutorial-spotlight-ring').forEach(el => el.remove());
+        else ensureSpotlightRoot().querySelectorAll('.tutorial-spotlight-ring').forEach(el => el.remove());
         spotlightRaf = requestAnimationFrame(tick);
     };
     tick();
+    viewportUnsub = onViewportChange(() => {
+        if (!spotlightUpdateFn) return;
+        const rect = spotlightUpdateFn();
+        if (rect) placeRingAtRect(rect);
+    });
 }
 
 export function hideBanner() {
@@ -95,6 +119,24 @@ export function hideGestureHint() {
 export function clearSpotlight() {
     stopSpotlightTracker();
     document.querySelectorAll('.tutorial-spotlight-ring').forEach(el => el.remove());
+    if (spotlightRoot) {
+        spotlightRoot.querySelectorAll('.tutorial-spotlight-ring').forEach(el => el.remove());
+    }
+}
+
+export function mapCanvasRectToViewport(canvas, rect) {
+    if (!canvas || !rect) return null;
+    const crect = canvas.getBoundingClientRect();
+    const cw = canvas.width || crect.width;
+    const ch = canvas.height || crect.height;
+    const scaleX = crect.width / cw;
+    const scaleY = crect.height / ch;
+    return {
+        left: crect.left + rect.x * scaleX,
+        top: crect.top + rect.y * scaleY,
+        width: rect.w * scaleX,
+        height: rect.h * scaleY,
+    };
 }
 
 export function spotlightElement(selector) {
@@ -112,18 +154,7 @@ export function spotlightCanvasRect(canvas, getRectFn) {
     if (!canvas || !getRectFn) return;
     startSpotlightTracker(() => {
         const r = getRectFn();
-        if (!r) return null;
-        const crect = canvas.getBoundingClientRect();
-        const cw = canvas.width || crect.width;
-        const ch = canvas.height || crect.height;
-        const scaleX = crect.width / cw;
-        const scaleY = crect.height / ch;
-        return {
-            left: crect.left + r.x * scaleX,
-            top: crect.top + r.y * scaleY,
-            width: r.w * scaleX,
-            height: r.h * scaleY,
-        };
+        return r ? mapCanvasRectToViewport(canvas, r) : null;
     });
 }
 
@@ -138,6 +169,10 @@ function closeDialog() {
         dialogEl.remove();
         dialogEl = null;
     }
+}
+
+export function dismissTutorialDialog() {
+    closeDialog();
 }
 
 export function showYesNoPrompt({ title, body }) {
@@ -246,6 +281,7 @@ export function destroyTutorialUI() {
     hideBanner();
     hideGestureHint();
     clearSpotlight();
+    if (spotlightRoot) { spotlightRoot.remove(); spotlightRoot = null; }
     if (overlayEl) { overlayEl.remove(); overlayEl = null; }
     if (bannerEl) { bannerEl.remove(); bannerEl = null; }
 }

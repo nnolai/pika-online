@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_5_7_2026_20';
+const CLIENT_BUILD = 'ver_9_7_2026_6';
 
 const express = require('express');
 const https = require('https'); 
@@ -149,6 +149,52 @@ async function resolveCharPersistentStats(charId, bp, storedHp, storedMp, txDb =
     });
 }
 
+/** 頭部 (21) + 飾品 (25–28) 的 HP/MP 加成（ext_tgh=HP, ext_mag=MP） */
+async function loadEquippedHpMpBonuses(username, txDb = null) {
+    if (!username) return { hp: 0, mp: 0 };
+    const query = txDb?.all || dbAll;
+    const rows = await query(
+        'SELECT ext_tgh, ext_mag FROM Player_Inventory WHERE username = ? AND slot_id IN (21, 25, 26, 27, 28)',
+        [username]
+    );
+    let hp = 0;
+    let mp = 0;
+    for (const row of rows) {
+        hp += Number(row.ext_tgh) || 0;
+        mp += Number(row.ext_mag) || 0;
+    }
+    return { hp, mp };
+}
+
+async function computeEffectiveMaxStats(charId, username, bp, txDb = null) {
+    const persistent = await resolveCharPersistentStats(charId, bp, null, null, txDb);
+    const eq = await loadEquippedHpMpBonuses(username, txDb);
+    return {
+        maxHp: persistent.maxHp + eq.hp,
+        maxMp: persistent.maxMp + eq.mp,
+    };
+}
+
+/** 重算含裝備的 max_hp/max_mp 寫入 DB；當前 hp/mp 不補差，僅在超出新上限時 clamp */
+async function recalcAndPersistCharStats(charId, username, txDb, storedHp = undefined, storedMp = undefined) {
+    const query = txDb?.all || dbAll;
+    const run = txDb?.run || dbRun;
+    const userRows = await query('SELECT hp, mp, bp_data FROM users WHERE id = ?', [charId]);
+    if (!userRows.length) return null;
+    const u = userRows[0];
+    const bp = parseJsonField(u.bp_data, {});
+    const { maxHp, maxMp } = await computeEffectiveMaxStats(charId, username, bp, txDb);
+    const hpRaw = storedHp !== undefined ? storedHp : u.hp;
+    const mpRaw = storedMp !== undefined ? storedMp : u.mp;
+    const hp = Math.max(0, Math.min(Number(hpRaw ?? maxHp), maxHp));
+    const mp = Math.max(0, Math.min(Number(mpRaw ?? maxMp), maxMp));
+    await run(
+        'UPDATE users SET hp = ?, mp = ?, max_hp = ?, max_mp = ? WHERE id = ?',
+        [hp, mp, maxHp, maxMp, charId]
+    );
+    return { hp, mp, maxHp, maxMp };
+}
+
 async function enrichPartyUnitsMasteryAtk(partyUnits) {
     for (const unit of partyUnits) {
         if (unit.char_id) {
@@ -208,7 +254,7 @@ async function formatSkillRow(row, be, skillDb) {
     const maxLevel = row.max_level || skillDb.SKILL_MAX_LEVEL;
     const computedStats = be.buildSkillComputedStats(meta, level);
     let cooldownRemainingMs = null;
-    if (meta?.skillKind === 'mp_recovery' && row.last_used_at) {
+    if ((meta?.skillKind === 'mp_recovery' || meta?.skillKind === 'meditate') && row.last_used_at) {
         const elapsed = Date.now() - Number(row.last_used_at);
         const cd = be.MP_RECOVERY_COOLDOWN_MS || 600000;
         if (elapsed < cd) cooldownRemainingMs = cd - elapsed;
@@ -434,7 +480,7 @@ function skillShopDetailLabel(meta) {
         return `MP ${base}（每升Lv +${step}） · 回復魔法 · 全場目標`;
     }
     if (meta.isHeal) return `MP ${meta.baseMp ?? 10} · 恢復魔法`;
-    if (meta.skillKey === 'life_meditate') return 'MP 0 · 冥想回魔';
+    if (meta.skillKind === 'meditate') return 'MP 0 · 冥想回魔 · 每10分鐘一次';
     if (meta.skillKind === 'gather_wood') return 'MP 5 · map004 伐木採集';
     if (meta.skillKind === 'gather_ore') return 'MP 5 · map004 挖礦採集';
     if (meta.skillKind === 'gather_thread') return 'MP 5 · map004 採線採集';
@@ -1390,7 +1436,7 @@ const SKILL_SEED_DESCRIPTIONS = {
     ml_thunder_bolt: '雷屬性魔法',
     ml_recover: '回復任意目標 HP；150×技能Lv + 目標Lv×3；每次 +10 技能EXP、+自身Lv×2 人物EXP',
     life_appraise: '鑑定物品等級',
-    life_meditate: '非戰鬥回復 MP',
+    life_meditate: '非戰鬥原地回復 MP，每 10 分鐘可用一次',
     life_dark_ritual: '原地遇敵（map004）',
     life_logging: 'map004 伐木採集（每次 -5 MP，+5 技能EXP）',
     life_mining: 'map004 挖礦採集（每次 -5 MP，+5 技能EXP）',
@@ -1745,10 +1791,11 @@ app.post('/add-point', async (req, res) => {
             const bp = parseJsonField(bp_data, {});
             if (bp_points <= 0) return { success: false, message: "點數不足！" };
             bp[attr] = (bp[attr] || 0) + 1;
-            const stats = calcPlayerStats(bp);
-            await run('UPDATE users SET bp_data = ?, bp_points = ?, max_hp = ?, max_mp = ? WHERE id = ?',
-                [JSON.stringify(bp), bp_points - 1, stats.max_hp, stats.max_mp, charId]);
-            return { success: true, new_bp: bp, new_points: bp_points - 1, ...stats };
+            await run('UPDATE users SET bp_data = ?, bp_points = ? WHERE id = ?',
+                [JSON.stringify(bp), bp_points - 1, charId]);
+            const userRow = await all('SELECT username FROM users WHERE id = ?', [charId]);
+            const stats = await recalcAndPersistCharStats(charId, userRow[0].username, { all, run });
+            return { success: true, new_bp: bp, new_points: bp_points - 1, max_hp: stats.maxHp, max_mp: stats.maxMp };
         });
         res.json(result);
     } catch (err) {
@@ -1766,7 +1813,11 @@ app.post('/update-battle-result', async (req, res) => {
             const bp = parseJsonField(bp_data, {});
             const be = await loadBattleEngine();
             const mdb = MonsterDB;
-            let stats = await resolveCharPersistentStats(charId, bp, currentHp, currentMp, { all });
+            const effective = await computeEffectiveMaxStats(charId, username, bp, { all });
+            let hp = Math.max(0, Math.min(Number(currentHp ?? effective.maxHp), effective.maxHp));
+            let mp = Math.max(0, Math.min(Number(currentMp ?? effective.maxMp), effective.maxMp));
+            let maxHp = effective.maxHp;
+            let maxMp = effective.maxMp;
             let leveledUp = false;
 
             if (!fled && (expGained || 0) > 0) {
@@ -1775,14 +1826,11 @@ app.post('/update-battle-result', async (req, res) => {
                 exp = applied.exp;
                 bp_points += applied.bpGained;
                 leveledUp = applied.leveledUp;
-                if (leveledUp) {
-                    stats = await resolveCharPersistentStats(charId, bp, stats.hp, stats.mp, { all });
-                }
             }
 
             await run(
                 'UPDATE users SET exp = ?, level = ?, bp_points = ?, hp = ?, mp = ?, max_hp = ?, max_mp = ? WHERE username = ?',
-                [exp, level, bp_points, stats.hp, stats.mp, stats.maxHp, stats.maxMp, username]
+                [exp, level, bp_points, hp, mp, maxHp, maxMp, username]
             );
 
             let lootGranted = [];
@@ -1806,10 +1854,10 @@ app.post('/update-battle-result', async (req, res) => {
                 leveledUp,
                 newLevel: level,
                 newBpPoints: bp_points,
-                hp: stats.hp,
-                mp: stats.mp,
-                maxHp: stats.maxHp,
-                maxMp: stats.maxMp,
+                hp,
+                mp,
+                maxHp,
+                maxMp,
                 lootGranted,
                 skillExpReport,
                 message: leveledUp ? `恭喜升到 ${level} 級！` : (fled ? '已保存 HP/MP' : '戰鬥完成'),
@@ -1872,15 +1920,15 @@ app.post('/hospital-heal', async (req, res) => {
     }
     try {
         const result = await withTransaction(async ({ all, run }) => {
-            const userRows = await all('SELECT id, level, hp, mp, max_hp, max_mp, gold, bp_data FROM users WHERE id = ?', [charId]);
+            const userRows = await all('SELECT id, username, level, hp, mp, max_hp, max_mp, gold, bp_data FROM users WHERE id = ?', [charId]);
             if (userRows.length === 0) return { success: false, message: '找不到角色' };
             const u = userRows[0];
             const bp = parseJsonField(u.bp_data, {});
-            const persistent = await resolveCharPersistentStats(charId, bp, u.hp, u.mp, { all });
-            const maxHp = persistent.maxHp;
-            const maxMp = persistent.maxMp;
-            let hp = persistent.hp;
-            let mp = persistent.mp;
+            const synced = await recalcAndPersistCharStats(charId, u.username, { all, run });
+            const maxHp = synced.maxHp;
+            const maxMp = synced.maxMp;
+            let hp = synced.hp;
+            let mp = synced.mp;
             let gold = u.gold ?? 0;
             let cost = 0;
 
@@ -2824,13 +2872,20 @@ app.post('/use-life-skill', async (req, res) => {
             mp -= mpCost;
             let message = '';
             let lastUsedAt = row.last_used_at ? Number(row.last_used_at) : null;
+            const cooldownMs = be.MP_RECOVERY_COOLDOWN_MS || 600000;
+            const now = Date.now();
             if (skillKey === 'life_meditate') {
+                if (lastUsedAt && now - lastUsedAt < cooldownMs) {
+                    const remainSec = Math.ceil((cooldownMs - (now - lastUsedAt)) / 1000);
+                    const mins = Math.floor(remainSec / 60);
+                    const secs = remainSec % 60;
+                    return { success: false, message: `冷卻中，尚餘 ${mins}分${secs}秒` };
+                }
                 const restore = be.computeMeditateMp(row.level);
                 mp = Math.min(effectiveMaxMp, mp + restore);
                 message = `冥想回復 ${restore} MP`;
+                lastUsedAt = now;
             } else if (skillKey === 'life_mp_recovery') {
-                const cooldownMs = be.MP_RECOVERY_COOLDOWN_MS || 600000;
-                const now = Date.now();
                 if (lastUsedAt && now - lastUsedAt < cooldownMs) {
                     const remainSec = Math.ceil((cooldownMs - (now - lastUsedAt)) / 1000);
                     const mins = Math.floor(remainSec / 60);
@@ -2848,7 +2903,7 @@ app.post('/use-life-skill', async (req, res) => {
                 return { success: false, message: '生活技能未實装' };
             }
             const applied = be.applySkillExpGain(row.level, row.exp, skillDb.SKILL_EXP_PER_USE, row.max_level || skillDb.SKILL_MAX_LEVEL);
-            if (skillKey === 'life_mp_recovery') {
+            if (skillKey === 'life_mp_recovery' || skillKey === 'life_meditate') {
                 await run('UPDATE Player_Skills SET level = ?, exp = ?, last_used_at = ? WHERE char_id = ? AND skill_id = ?',
                     [applied.level, applied.exp, lastUsedAt, cid, row.skill_id]);
             } else {
@@ -3158,6 +3213,10 @@ app.post('/equip-item', async (req, res) => {
     try {
         if (await rejectIfUsernameInTrade(username, res)) return;
         const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id FROM users WHERE username = ?', [username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            const charId = userRows[0].id;
+
             const rows = await all(
                 'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
                 [instId, username]
@@ -3192,7 +3251,15 @@ app.post('/equip-item', async (req, res) => {
                     [sourceSlot, swapRow.instance_id, username]
                 );
             }
-            return { success: true, message: '裝備成功' };
+            const stats = await recalcAndPersistCharStats(charId, username, { all, run });
+            return {
+                success: true,
+                message: '裝備成功',
+                hp: stats.hp,
+                mp: stats.mp,
+                maxHp: stats.maxHp,
+                maxMp: stats.maxMp,
+            };
         });
         if (!result.success) {
             return res.status(400).json(result);
@@ -5316,7 +5383,11 @@ async function settlePartyBattleExp(session, win) {
                     const r = await all('SELECT level, exp, bp_points, bp_data FROM users WHERE username = ?', [username]);
                     if (r.length > 0) {
                         const bp = parseJsonField(r[0].bp_data, {});
-                        let stats = await resolveCharPersistentStats(charId, bp, heroUnit.hp, heroUnit.mp, { all });
+                        const effective = await computeEffectiveMaxStats(charId, username, bp, { all });
+                        let hp = Math.max(0, Math.min(Number(heroUnit.hp ?? effective.maxHp), effective.maxHp));
+                        let mp = Math.max(0, Math.min(Number(heroUnit.mp ?? effective.maxMp), effective.maxMp));
+                        let maxHp = effective.maxHp;
+                        let maxMp = effective.maxMp;
                         let level = r[0].level;
                         let exp = r[0].exp;
                         let bpPoints = r[0].bp_points;
@@ -5334,14 +5405,11 @@ async function settlePartyBattleExp(session, win) {
                             level = applied.level;
                             exp = applied.exp;
                             bpPoints += applied.bpGained;
-                            if (applied.leveledUp) {
-                                stats = await resolveCharPersistentStats(charId, bp, stats.hp, stats.mp, { all });
-                            }
                         }
 
                         await run(
                             'UPDATE users SET exp = ?, level = ?, bp_points = ?, hp = ?, mp = ?, max_hp = ?, max_mp = ? WHERE username = ?',
-                            [exp, level, bpPoints, stats.hp, stats.mp, stats.maxHp, stats.maxMp, username]
+                            [exp, level, bpPoints, hp, mp, maxHp, maxMp, username]
                         );
                     }
 

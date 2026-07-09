@@ -4,6 +4,7 @@
 import { myId, allPlayers, sendChat, uploadVoiceChat } from './network.js';
 import { player } from './player.js';
 import { startBattle } from './battle_launcher.js';
+import { dispatchViewportChange } from './viewport.js';
 
 export const VOICE_CHAT_REV = 6;
 
@@ -86,6 +87,7 @@ function initIosViewportFix() {
             resetPageScroll();
         }
         lastHeight = vv.height;
+        dispatchViewportChange();
     };
 
     vv.addEventListener('resize', onViewportChange);
@@ -815,6 +817,10 @@ export function initChat() {
 function openBookFromChat() {
     if (window.isInTrade) {
         alert('交易中無法開啟手冊');
+        return;
+    }
+    if (window.isBattling && window.TutorialSystem?.getStep?.() === 'battle_win') {
+        setTimeout(openBookFromChat, 300);
         return;
     }
     if (window.TutorialSystem?.isActive?.() && !window.TutorialSystem.allowGameAction('open_book')) {

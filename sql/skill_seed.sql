@@ -14,7 +14,7 @@ VALUES
   ('ml_recover',      '單體治療','battle', 'magic',    10, 15, 'ml_heal_all',   '回復任意目標 HP'),
   ('ml_v2_group_heal','三連治療','battle', 'magic',    10, 20, 'ml_heal_all',   'V2 群體回復：橫/直排最多3格'),
   ('life_appraise',   '鑑定',   'life',   'craft',    10,  5, NULL,              '鑑定物品等級'),
-  ('life_meditate',   '冥想',   'life',   'support',  10,  0, NULL,              '非戰鬥回復 MP'),
+  ('life_meditate',   '冥想',   'life',   'support',  10,  0, NULL,              '非戰鬥原地回復 MP，每 10 分鐘可用一次'),
   ('ml_v2_combo',        '連擊',       'battle', 'physical', 10, 5, 'ml_v2_combo',        'V2 連擊：每段 70% 傷害，隨機多段'),
   ('ml_v2_power_slash',  '強力斬',     'battle', 'physical', 10, 5, 'ml_v2_power_slash',  'V2 強力斬：高傷低命中'),
   ('ml_v2_magic_earth',  '落石魔法',   'battle', 'magic',    10, 10, 'ml_v2_magic_earth',  'V2 地屬性固定傷害'),

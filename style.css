@@ -118,8 +118,8 @@ body {
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
     transition: transform 0.1s ease, opacity 0.1s ease, background 0.15s ease;
 }
-#shortcut-book-btn { left: 12px; }
-#shortcut-action-btn { right: 12px; }
+#shortcut-book-btn { left: 12px; bottom: calc(15px + env(safe-area-inset-bottom, 0px)); }
+#shortcut-action-btn { right: 12px; bottom: calc(15px + env(safe-area-inset-bottom, 0px)); }
 .shortcut-fab:active {
     transform: scale(0.88);
     opacity: 0.85;

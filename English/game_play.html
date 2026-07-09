@@ -159,7 +159,7 @@
             display: block;
         }
 
-        /* 玩家列表彈出框 */
+        /* 玩家列表彈出框（可捲動） */
         #player-list-popup {
             display: none;
             position: absolute;
@@ -169,23 +169,40 @@
             background: rgba(0,0,0,0.9);
             border: 1px solid #888;
             border-radius: 4px;
-            padding: 4px 0;
-            min-width: 140px;
+            padding: 0;
+            min-width: 160px;
+            max-width: min(70vw, 220px);
             z-index: 310;
-            max-height: min(50vh, 240px);
-            overflow-y: auto;
-            -webkit-overflow-scrolling: touch;
-            overscroll-behavior: contain;
+            max-height: min(60vh, 320px);
+            overflow: hidden;
             touch-action: pan-y;
         }
         #player-list-popup.visible {
-            display: block;
+            display: flex;
+            flex-direction: column;
         }
         #player-list {
             list-style: none;
-            padding: 0;
+            padding: 4px 0;
             margin: 0;
             color: white;
+            flex: 1;
+            min-height: 0;
+            max-height: min(60vh, 320px);
+            overflow-y: auto;
+            overflow-x: hidden;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            touch-action: pan-y;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.45) transparent;
+        }
+        #player-list::-webkit-scrollbar {
+            width: 6px;
+        }
+        #player-list::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.35);
+            border-radius: 3px;
         }
         #player-list li {
             padding: 6px 10px;
@@ -244,7 +261,7 @@
             <span id="st">Loading...</span>
         </div>
         <div id="player-info">
-            <div id="player-counter">Online(0)</div>
+            <div id="player-counter">Online Players(0)</div>
             <div id="player-list-popup">
                 <ul id="player-list"></ul>
             </div>

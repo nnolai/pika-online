@@ -1952,6 +1952,7 @@ export function initMagicShop() {
     };
 
     window.__magicShopTutorialSkillRowRect = (skillKey) => {
+        skillListMetrics();
         const idx = skillCatalog.findIndex((e) => e.skillKey === skillKey);
         if (idx < 0) return null;
         return skillRowRect(idx);
@@ -1990,7 +1991,11 @@ export function startMagicShopEntry(gridX, gridY) {
         showOverlay();
         window.isInMagicShop = true;
         window.magicShopEntryLock = false;
-        window.TutorialSystem?.refreshSkillShopSpotlight?.();
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                window.TutorialSystem?.refreshSkillShopSpotlight?.();
+            });
+        });
     });
 }
 

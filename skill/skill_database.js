@@ -72,7 +72,8 @@ export const SKILL_CATALOG = {
     life_meditate: {
         skillKey: 'life_meditate', name: '冥想', category: 'life', subCategory: 'support',
         baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
-        description: '非戰鬥專用。原地冥想回復 MP，回復量隨技能等級提升。',
+        skillKind: 'meditate',
+        description: '非戰鬥專用。原地冥想回復 MP，回復量隨技能等級提升；每 10 分鐘可用一次。',
     },
     life_dark_ritual: {
         skillKey: 'life_dark_ritual', name: '黑暗儀式', category: 'life', subCategory: 'support',

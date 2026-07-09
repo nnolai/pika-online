@@ -610,11 +610,14 @@ function updatePlayerListDOM() {
     if (!playerList || !playerCounter) return;
 
     const { totalCount, myName, others } = getOnlineRosterForDisplay();
+    const selfTag = window.PIKA_LANG === 'en' ? 'You' : '我';
 
-    playerCounter.textContent = `線上(${totalCount})`;
+    playerCounter.textContent = window.PIKA_LANG === 'en'
+        ? `Online Players(${totalCount})`
+        : `線上玩家(${totalCount})`;
     playerList.innerHTML = '';
 
-    playerList.innerHTML += `<li>${myName} (You)</li>`;
+    playerList.innerHTML += `<li>${myName} (${selfTag})</li>`;
     for (const name of others) {
         playerList.innerHTML += `<li>${name}</li>`;
     }

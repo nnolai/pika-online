@@ -5,7 +5,6 @@ import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
 import { drawShopScene, fillShopFallback } from './shop_bg.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
-import { sumHpMasteryFromSkills, sumMpMasteryFromSkills } from '../battle/BattleEngine.js';
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 const W = 320;
@@ -166,17 +165,6 @@ function calcAllPetsHealCost(pets) {
         if (missingHp > 0 || missingMp > 0) needCount++;
     }
     return { needsHeal: needCount > 0, count: pets.length, needCount };
-}
-
-function calcHeroMaxFromBp(bp, skills = []) {
-    const v = bp?.vit || 0, s = bp?.str || 0, t = bp?.tgh || 0, a = bp?.agi || 0, m = bp?.mag || 0;
-    const f = Math.floor;
-    const baseMaxHp = f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m);
-    const baseMaxMp = f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20);
-    return {
-        maxHp: baseMaxHp + sumHpMasteryFromSkills(skills),
-        maxMp: baseMaxMp + sumMpMasteryFromSkills(skills),
-    };
 }
 
 function samePetId(a, b) {
@@ -589,31 +577,18 @@ function renderFrame() {
 
 async function loadHospitalData() {
     const charId = player.char_id;
-    let skills = Array.isArray(window.playerSkills) ? window.playerSkills : [];
     if (charId) {
         try {
-            const [abilityRes, skillsRes] = await Promise.all([
-                fetch(`${API_BASE}/get-ability/${charId}`),
-                skills.length ? Promise.resolve(null) : fetch(`${API_BASE}/get-skills/${charId}`),
-            ]);
+            const abilityRes = await fetch(`${API_BASE}/get-ability/${charId}`);
             const data = await abilityRes.json();
-            if (!skills.length && skillsRes) {
-                const skillsData = await skillsRes.json();
-                if (skillsData.success && Array.isArray(skillsData.skills)) {
-                    skills = skillsData.skills;
-                    window.playerSkills = skills;
-                }
-            }
             if (data.success && data.ability) {
                 const a = data.ability;
-                const bp = a.bp || player.bp || {};
-                const stats = calcHeroMaxFromBp(bp, skills);
                 healPlayer.level = a.level || 1;
                 healPlayer.gold = a.gold ?? 0;
-                healPlayer.maxHp = stats.maxHp;
-                healPlayer.maxMp = stats.maxMp;
-                healPlayer.hp = Math.max(0, Math.min(healPlayer.maxHp, Number(player.hp ?? a.hp ?? healPlayer.maxHp)));
-                healPlayer.mp = Math.max(0, Math.min(healPlayer.maxMp, Number(player.mp ?? a.mp ?? healPlayer.maxMp)));
+                healPlayer.maxHp = Number(a.max_hp) || 100;
+                healPlayer.maxMp = Number(a.max_mp) || 50;
+                healPlayer.hp = Math.max(0, Math.min(healPlayer.maxHp, Number(a.hp ?? player.hp ?? healPlayer.maxHp)));
+                healPlayer.mp = Math.max(0, Math.min(healPlayer.maxMp, Number(a.mp ?? player.mp ?? healPlayer.maxMp)));
                 healPlayer.name = a.char_name || player.name;
             }
         } catch (e) {

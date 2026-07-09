@@ -1785,6 +1785,15 @@ export function initWeaponShop() {
             const item = shopInventory[i];
             if (item && (String(item.id) === '251' || Number(item.id) === 251)) return slotRect(i);
         }
+        for (let i = 0; i < INV_SLOTS; i++) {
+            const item = shopInventory[i];
+            if (!item) continue;
+            const info = window.getItemInfo?.(item.id);
+            if (info?.type === 'mark') return slotRect(i);
+        }
+        for (let i = 0; i < INV_SLOTS; i++) {
+            if (shopInventory[i]) return slotRect(i);
+        }
         return null;
     };
 
@@ -1819,6 +1828,7 @@ export function initWeaponShop() {
     };
 
     window.__weaponShopTutorialSkillRowRect = (skillKey) => {
+        skillListMetrics();
         const idx = skillCatalog.findIndex((e) => e.skillKey === skillKey);
         if (idx < 0) return null;
         return skillRowRect(idx);
@@ -1859,8 +1869,12 @@ export function startWeaponShopEntry(gridX, gridY) {
         showOverlay();
         window.isInWeaponShop = true;
         window.weaponShopEntryLock = false;
-        window.TutorialSystem?.refreshWeaponShopSpotlight?.();
-        window.TutorialSystem?.refreshSkillShopSpotlight?.();
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                window.TutorialSystem?.refreshWeaponShopSpotlight?.();
+                window.TutorialSystem?.refreshSkillShopSpotlight?.();
+            });
+        });
     });
 }
 
