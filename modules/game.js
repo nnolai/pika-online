@@ -13,6 +13,7 @@ import { map004Config } from '../maps/map004.js';
 import { skinMap, GRID_SIZE, npcs } from './config.js';
 import { heroConfig as cfg } from '../model/player_move.js';
 import { GameController } from '../battle/main.js';
+import { MonsterDB } from '../battle/MonsterDB.js';
 import { BattleTransitionEffects } from '../battle/battle_transition_effects.js';
 import { initHospital, startHospitalEntry, exitHospital, initWeaponShop, startWeaponShopEntry, exitWeaponShop, initMagicShop, startMagicShopEntry, exitMagicShop, initAdventureShop, startAdventureShopEntry, exitAdventureShop, initWellShop, openWellShop, exitWellShop, initItemShop, startItemShopEntry, exitItemShop, initPetShop, startPetShopEntry, exitPetShop, initArmorShop, startArmorShopEntry, exitArmorShop, initGroceryShop, startGroceryShopEntry, exitGroceryShop } from './shop_registry.js';
 import { initGuardQuest } from './guard_quest.js';
@@ -32,6 +33,7 @@ import { updateLocationHud } from './hud.js';
 
 window.isBattling = false;
 window.isInTrade = false;
+window.MonsterDB = MonsterDB;
 window.currentMapConfig = map003Config;
 window.heroConfig = cfg;
 window.sendPlayerState = sendPlayerState;

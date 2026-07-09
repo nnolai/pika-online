@@ -2,6 +2,7 @@
 // v43.1: 🐞【最終 Bug 修正】根據單位陣營 (side) 動態決定是否鏡像
 
 import { PetRenderer, resolvePetSkin } from '../pet/pet_renderer.js';
+import { MonsterDB } from './MonsterDB.js';
 
 export class BattleRenderer {
     constructor(canvasId) {
@@ -248,8 +249,9 @@ export class BattleRenderer {
             ctx.save();
             ctx.translate(u.x + sx, u.y);
             const shouldFlip = (u.side === 'red'); // ❤️【v43.1 鏡像修正】只有紅隊單位需要鏡像
-            const petSkin = resolvePetSkin(u.monsterKey || (u.pet_id ? `monster_${String(u.pet_id).padStart(3, '0')}` : null));
-            this.petRenderer.draw(this.ctx, petSkin, u.moving ? 'RUN' : 'IDLE', 0.5, shouldFlip);
+            const petSkin = resolvePetSkin(u.monsterKey || (u.pet_id ? `monster_${String(u.pet_id).padStart(3, '0')}` : null), MonsterDB);
+            const tintOpts = u.monsterKey ? { monsterKey: u.monsterKey, monsterDb: MonsterDB } : {};
+            this.petRenderer.draw(this.ctx, petSkin, u.moving ? 'RUN' : 'IDLE', 0.5, shouldFlip, 1, tintOpts);
             ctx.restore();
         }
 

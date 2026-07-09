@@ -44,7 +44,8 @@ import {
     rollSkillHit,
     rollV2PowerSlashHit,
     rollMonsterDrops,
-    pickEncounterMonster,
+    pickEncounterMonsterWithVariant,
+    resolveEncounterMonsterKey,
     parsePetSkillCommand,
     isPetTechniqueSkillKey,
     isPetMagicSkillKey,
@@ -236,7 +237,19 @@ function applyHeadBonusesToBattleUnit(unit, bonus) {
 function resolvePetMonsterId(raw) {
     if (raw == null) return 1;
     const s = String(raw);
-    if (s.includes('_')) return parseInt(s.split('_')[1], 10) || 1;
+    if (MonsterDB?.[s]?.id != null) {
+        return parseInt(MonsterDB[s].id, 10) || 1;
+    }
+    if (s.startsWith('monster_')) {
+        const variantMatch = s.match(/^(monster_\d{3})_\d{2}$/);
+        const baseKey = variantMatch ? variantMatch[1] : s;
+        if (MonsterDB?.[baseKey]?.id != null) {
+            return parseInt(MonsterDB[baseKey].id, 10) || 1;
+        }
+        const m = s.match(/^monster_(\d{3})/);
+        if (m) return parseInt(m[1], 10) || 1;
+    }
+    if (s.includes('_')) return parseInt(s.split('_').pop(), 10) || 1;
     return parseInt(s, 10) || 1;
 }
 
@@ -942,7 +955,10 @@ export class GameController {
         if (this.enemyDefinitions && this.enemyDefinitions.length > 0) {
             for (let i = 0; i < this.enemyDefinitions.length; i++) {
                 const ed = this.enemyDefinitions[i];
-                const mIdString = ed.battleData?.monsterKey || pickEncounterMonster(this.tierInfo);
+                const explicitKey = ed.battleData?.monsterKey;
+                const mIdString = explicitKey
+                    ? resolveEncounterMonsterKey(explicitKey)
+                    : pickEncounterMonsterWithVariant(this.tierInfo, MonsterDB);
                 const eData = MonsterDB[mIdString] || MonsterDB["monster_001"];
                 const rawSlot = ed.slotNumber ?? ed.slotIndex ?? i;
                 const slotNumber = this.normalizeRedSlotNumber(rawSlot);
@@ -982,7 +998,7 @@ export class GameController {
             for (let i = 0; i < enemyCount; i++) {
                 const slotNumber = availableSlots[i];
                 if (slotNumber === undefined) continue;
-                const mIdString = pickEncounterMonster(this.tierInfo);
+                const mIdString = pickEncounterMonsterWithVariant(this.tierInfo, MonsterDB);
                 const eData = MonsterDB[mIdString] || MonsterDB["monster_001"];
 
                 const statMap = { v: 'vit', s: 'str', t: 'tgh', q: 'agi', m: 'mag' };

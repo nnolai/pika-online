@@ -356,10 +356,14 @@
             var moduleDir = base + '/modules/';
             var shopDir = base + '/shop/';
             var battleFiles = [
-                'BattleEngine.js', 'BattleRenderer3D.js', 'skill_v2_effects.js',
+                'BattleEngine.js', 'BattleRenderer3D.js', 'skill_v2_effects.js', 'monster_variant_config.js',
                 'MonsterDB.js', 'attack_effects.js', 'main.js', 'battle_transition_effects.js'
             ];
             var battleScope = scopeWithVersion(battleDir, battleFiles);
+            battleScope['../pet/pet_renderer.js'] = origin + base + '/pet/pet_renderer.js' + versionQuery('pet_renderer.js');
+            battleScope['../pet/pet_element_tint.js'] = origin + base + '/pet/pet_element_tint.js' + versionQuery('pet_element_tint.js');
+            battleScope['../pet/pet_element_tint_v2.js'] = origin + base + '/pet/pet_element_tint_v2.js' + versionQuery('pet_element_tint_v2.js');
+            battleScope['../pet/pet_palette_tint_v3.js'] = origin + base + '/pet/pet_palette_tint_v3.js' + versionQuery('pet_palette_tint_v3.js');
             var moduleFiles = [
                 'game.js', 'shop_registry.js', 'battle_launcher.js', 'network.js', 'rendering.js', 'player.js',
                 'chat.js', 'party.js', 'gather.js', 'friends.js', 'mode7.js', 'config.js',
@@ -380,7 +384,12 @@
                 '../modules/network.js': origin + moduleDir + 'network.js',
                 '../modules/adventure_rank.js': origin + moduleDir + 'adventure_rank.js',
                 '../battle/BattleEngine.js': origin + battleDir + 'BattleEngine.js',
-                '../pet/pet_renderer.js': origin + base + '/pet/pet_renderer.js'
+                '../battle/MonsterDB.js': origin + battleDir + 'MonsterDB.js',
+                '../battle/monster_variant_config.js': origin + battleDir + 'monster_variant_config.js',
+                '../pet/pet_renderer.js': origin + base + '/pet/pet_renderer.js',
+                '../pet/pet_element_tint.js': origin + base + '/pet/pet_element_tint.js',
+                '../pet/pet_element_tint_v2.js': origin + base + '/pet/pet_element_tint_v2.js',
+                '../pet/pet_palette_tint_v3.js': origin + base + '/pet/pet_palette_tint_v3.js'
             };
             Object.keys(shopCross).forEach(function (key) {
                 shopScope[key] = shopCross[key] + versionQuery(key);
@@ -399,7 +408,12 @@
                 '../modules/gather.js': origin + moduleDir + 'gather.js',
                 '../modules/rendering.js': origin + moduleDir + 'rendering.js',
                 '../battle/BattleEngine.js': origin + battleDir + 'BattleEngine.js',
-                '../pet/pet_renderer.js': origin + base + '/pet/pet_renderer.js'
+                '../battle/MonsterDB.js': origin + battleDir + 'MonsterDB.js',
+                '../battle/monster_variant_config.js': origin + battleDir + 'monster_variant_config.js',
+                '../pet/pet_renderer.js': origin + base + '/pet/pet_renderer.js',
+                '../pet/pet_element_tint.js': origin + base + '/pet/pet_element_tint.js',
+                '../pet/pet_element_tint_v2.js': origin + base + '/pet/pet_element_tint_v2.js',
+                '../pet/pet_palette_tint_v3.js': origin + base + '/pet/pet_palette_tint_v3.js'
             };
             Object.keys(mapsCross).forEach(function (key) {
                 var file = key.split('/').pop();
@@ -410,6 +424,12 @@
             moduleScope['../model/player_move.js'] = origin + base + '/model/player_move.js' + versionQuery('player_move.js');
             moduleScope['../npc/npc_icon.js'] = origin + base + '/npc/npc_icon.js' + versionQuery('npc_icon.js');
             moduleScope['../shop/well_shop.js'] = origin + shopDir + 'well_shop.js' + versionQuery('well_shop.js');
+            moduleScope['../battle/MonsterDB.js'] = origin + battleDir + 'MonsterDB.js' + versionQuery('MonsterDB.js');
+            moduleScope['../battle/monster_variant_config.js'] = origin + battleDir + 'monster_variant_config.js' + versionQuery('monster_variant_config.js');
+            moduleScope['../pet/pet_renderer.js'] = origin + base + '/pet/pet_renderer.js' + versionQuery('pet_renderer.js');
+            moduleScope['../pet/pet_element_tint.js'] = origin + base + '/pet/pet_element_tint.js' + versionQuery('pet_element_tint.js');
+            moduleScope['../pet/pet_element_tint_v2.js'] = origin + base + '/pet/pet_element_tint_v2.js' + versionQuery('pet_element_tint_v2.js');
+            moduleScope['../pet/pet_palette_tint_v3.js'] = origin + base + '/pet/pet_palette_tint_v3.js' + versionQuery('pet_palette_tint_v3.js');
             var moduleScopeUrl = origin + moduleDir;
             var shopScopeUrl = origin + shopDir;
             var battleScopeUrl = origin + battleDir;

@@ -637,8 +637,15 @@ function generateAndShuffleAICommands() {
     ]);
 }
 
+function resolveBaseMonsterKey(monsterKey) {
+    const key = String(monsterKey || '');
+    const variantMatch = key.match(/^(monster_\d{3})_\d{2}$/);
+    if (variantMatch) return variantMatch[1];
+    return key;
+}
+
 function generateMonsterPetAICommands(monsterId) {
-    if (monsterId === 'monster_056') {
+    if (resolveBaseMonsterKey(monsterId) === 'monster_056') {
         return shuffleAiCommands([
             ...Array(8).fill('attack'),
             ...Array(4).fill('defense'),
@@ -1571,7 +1578,13 @@ async function ensureSkillDefinitionsSeed() {
 
 // 🐾 給予玩家寵物系統
 async function givePetToPlayerTx(ownerId, monsterId, creatorName, tx, petName = null) {
-    const monsterTemplate = MonsterDB[monsterId];
+    const be = await loadBattleEngine();
+    let resolvedMonsterId = monsterId;
+    if (be.isPetFamilyKey(monsterId) && !be.hasVariantSuffix(monsterId)) {
+        resolvedMonsterId = be.pickRandomVariantKey(monsterId);
+    }
+
+    const monsterTemplate = MonsterDB[resolvedMonsterId];
     if (!monsterTemplate) return { success: false, error: 'Invalid monsterId.' };
 
     const baseGrowth = monsterTemplate.bp;
@@ -1585,12 +1598,12 @@ async function givePetToPlayerTx(ownerId, monsterId, creatorName, tx, petName = 
     const absoluteBP_lvl1 = { vit: 8, str: 8, tgh: 8, agi: 8, mag: 8 };
     const initialStats = calculateCombatStats(absoluteBP_lvl1);
     const finalPetName = petName || monsterTemplate.name;
-    const aiCommands = generateMonsterPetAICommands(monsterId);
+    const aiCommands = generateMonsterPetAICommands(resolvedMonsterId);
     const sql = `INSERT INTO Player_Pets (owner_id, monster_id, pet_name, creator_name, level, hp, mp, exp, bp, is_active, ai_commands) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`;
 
     try {
         const result = await tx.run(sql, [
-            ownerId, monsterId, finalPetName, creatorName, 1,
+            ownerId, resolvedMonsterId, finalPetName, creatorName, 1,
             initialStats.maxHp, initialStats.maxMp, 0,
             JSON.stringify(droppedGrowthRates), JSON.stringify(aiCommands),
         ]);
@@ -4255,7 +4268,8 @@ function buildTeamPvpInitialUnits(blueMetas, redMetas, be) {
                 isPet: true,
                 ownerSocketId: meta.socketId,
                 petId: pet.pet_id,
-                petMonsterId: resolvePetMonsterId(pet.monster_id),
+                petMonsterId: resolvePetMonsterId(pet.monster_id, MonsterDB),
+                monsterKey: pet.monster_id,
                 ai_commands: pet.ai_commands || [],
             });
         }
@@ -4381,7 +4395,7 @@ async function buildPartyBattleUnitAsync(socket, unitId) {
 
 async function buildEnemyUnits(tierInfo) {
     const be = await loadBattleEngine();
-    const { BattleEngine, resolveQuantity, calcMonsterBP, SLOT_RED_START, resolvePetMonsterId, pickEncounterMonster } = be;
+    const { BattleEngine, resolveQuantity, calcMonsterBP, SLOT_RED_START, resolvePetMonsterId, pickEncounterMonsterWithVariant, resolveEncounterMonsterKey } = be;
     const engine = new BattleEngine();
 
     function normalizeRedSlotNumber(raw) {
@@ -4396,7 +4410,10 @@ async function buildEnemyUnits(tierInfo) {
         const enemies = [];
         for (let i = 0; i < tierInfo.enemies.length; i++) {
             const ed = tierInfo.enemies[i];
-            const monsterKey = ed.battleData?.monsterKey || ed.monsterKey || pickEncounterMonster(tierInfo);
+            const explicitKey = ed.battleData?.monsterKey || ed.monsterKey;
+            const monsterKey = explicitKey
+                ? resolveEncounterMonsterKey(explicitKey)
+                : pickEncounterMonsterWithVariant(tierInfo, MonsterDB);
             const monsterBase = MonsterDB[monsterKey] || MonsterDB['monster_001'];
             const absoluteBP = calcMonsterBP(monsterBase, level);
             const stats = engine.calcStats(absoluteBP);
@@ -4415,7 +4432,7 @@ async function buildEnemyUnits(tierInfo) {
                 monsterKey,
                 level,
                 attributes: monsterBase.attributes || null,
-                petMonsterId: resolvePetMonsterId(monsterBase.id),
+                petMonsterId: resolvePetMonsterId(monsterKey, MonsterDB),
                 battleData: { level, monsterKey },
             });
         }
@@ -4431,7 +4448,7 @@ async function buildEnemyUnits(tierInfo) {
     }
     const level = tierInfo.level || 1;
     for (let i = 0; i < quantity; i++) {
-        const monsterKey = pickEncounterMonster(tierInfo);
+        const monsterKey = pickEncounterMonsterWithVariant(tierInfo, MonsterDB);
         const monsterBase = MonsterDB[monsterKey] || MonsterDB['monster_001'];
         const absoluteBP = calcMonsterBP(monsterBase, level);
         const stats = engine.calcStats(absoluteBP);
@@ -4450,7 +4467,7 @@ async function buildEnemyUnits(tierInfo) {
             monsterKey,
             level,
             attributes: monsterBase.attributes || null,
-            petMonsterId: resolvePetMonsterId(monsterBase.id),
+            petMonsterId: resolvePetMonsterId(monsterKey, MonsterDB),
             battleData: { level, monsterKey },
         });
     }
@@ -4570,7 +4587,8 @@ function buildInitialUnits(partyUnits, enemies, be) {
                 isPet: true,
                 ownerSocketId: member.socketId,
                 petId: pet.pet_id,
-                petMonsterId: resolvePetMonsterId(pet.monster_id),
+                petMonsterId: resolvePetMonsterId(pet.monster_id, MonsterDB),
+                monsterKey: pet.monster_id,
                 ai_commands: pet.ai_commands || [],
             });
         }

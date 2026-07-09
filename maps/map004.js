@@ -24,7 +24,8 @@ import {
 import { shouldShowPetForPlayer } from '../modules/party.js';
 import { setGatherTargetMode } from '../modules/gather.js';
 import { getPetRenderPosition } from '../modules/rendering.js';
-import { pickEncounterMonster } from '../battle/BattleEngine.js';
+import { pickEncounterMonsterWithVariant } from '../battle/BattleEngine.js';
+import { MonsterDB } from '../battle/MonsterDB.js';
 import {
     DEEP_ELEMENT_THEMES,
     DEEP_FLOOR_PORTAL_CANDIDATES,
@@ -434,7 +435,7 @@ function buildFloor10GuardEnemies(encounterTiers) {
     const tier = encounterTiers['10'];
     const minionSlots = [36, 37, 39, 40];
     const enemies = minionSlots.map((slotNumber) => ({
-        battleData: { monsterKey: pickEncounterMonster(tier) },
+        battleData: { monsterKey: pickEncounterMonsterWithVariant(tier, MonsterDB) },
         slotNumber,
     }));
     enemies.splice(2, 0, { battleData: { monsterKey: 'boss_002' }, slotNumber: 38 });

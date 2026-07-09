@@ -15,6 +15,7 @@ import { processedSprites, map006Img, initMode7Assets } from './mode7.js';
 import { heroConfig as cfg } from '../model/player_move.js';
 import { updateLocationHud } from './hud.js';
 import { PetRenderer, resolvePetSkin } from '../pet/pet_renderer.js';
+import { MonsterDB } from '../battle/MonsterDB.js';
 import { shouldShowPetForPlayer, isPartyTrainActive } from './party.js';
 import { getGuideRenderState, TUTORIAL_GUIDE_ID, pickGuideAtCanvas, tickGuideMovement } from './tutorial/tutorial_guide.js';
 import {
@@ -1284,11 +1285,11 @@ export function renderLoop(timestamp, renderOptions = {}) {
                     const targetPlayer = ent.type === 'pet' ? (window.player || player) : ent.p;
                     if (shouldShowPetForPlayer(targetPlayer) && targetPlayer && targetPlayer.active_pet) {
                         const mIdStr = String(targetPlayer.active_pet.monster_id);
-                        const skinRow = resolvePetSkin(mIdStr);
+                        const skinRow = resolvePetSkin(mIdStr, MonsterDB);
                         if (!isNaN(skinRow)) {
                             const animType = (ent.visualMoving ?? ent.p?.isMoving) ? 'RUN' : 'IDLE';
                             const flipX = (targetPlayer.face === -1);
-                            petRenderer.draw(drawCtx, skinRow, animType, HERO_SCALE * 3.0, flipX);
+                            petRenderer.draw(drawCtx, skinRow, animType, HERO_SCALE * 3.0, flipX, 1, { monsterKey: mIdStr, monsterDb: MonsterDB });
 
                             const pName = targetPlayer.active_pet.name || targetPlayer.active_pet.pet_name;
                             if (pName) {
@@ -1454,9 +1455,10 @@ export function renderLoop(timestamp, renderOptions = {}) {
                         if (!shouldShowPetForPlayer(tgt)) return;
                         if (tgt && tgt.active_pet) {
                             const mIdStr = String(tgt.active_pet.monster_id);
-                            const skinRow = resolvePetSkin(mIdStr);
+                            const skinRow = resolvePetSkin(mIdStr, MonsterDB);
                             if (!isNaN(skinRow)) {
-                                const anim = (ent.visualMoving ?? tgt.isMoving) ? 'RUN' : 'IDLE'; petRenderer.draw(drawCtx, skinRow, anim, HERO_SCALE * 3.0, (tgt.face === -1));
+                                const anim = (ent.visualMoving ?? tgt.isMoving) ? 'RUN' : 'IDLE';
+                                petRenderer.draw(drawCtx, skinRow, anim, HERO_SCALE * 3.0, (tgt.face === -1), 1, { monsterKey: mIdStr, monsterDb: MonsterDB });
                                 const pName = tgt.active_pet.name || tgt.active_pet.pet_name;
                                 if (pName) { drawCtx.fillStyle = "rgba(255, 255, 0, 0.9)"; drawCtx.font = "bold 10px Arial"; drawCtx.textAlign = "center"; drawCtx.fillText(pName, 0, -70); }
                             }

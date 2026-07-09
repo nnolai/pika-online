@@ -1,5 +1,26 @@
 // battle/BattleEngine.js — 戰鬥公式、站位規則、傷害計算（client + server 共用）
 
+import {
+    pickRandomVariantKey,
+    isPetFamilyKey,
+    hasVariantSuffix,
+    resolveBaseMonsterKey,
+    resolveMonsterDropsKey,
+    parseVariantFromKey,
+    resolveEncounterMonsterKey,
+    pickEncounterMonsterWithVariant as pickEncounterMonsterWithVariantFromConfig,
+} from './monster_variant_config.js';
+
+export {
+    pickRandomVariantKey,
+    isPetFamilyKey,
+    hasVariantSuffix,
+    resolveBaseMonsterKey,
+    resolveMonsterDropsKey,
+    parseVariantFromKey,
+    resolveEncounterMonsterKey,
+};
+
 export const KILL_EXP_PER_MONSTER = 5;
 export const KILL_EXP_LEVEL_MULT = 1.2;
 export const FLEE_SUCCESS_RATE = 0.80;
@@ -51,6 +72,11 @@ export function pickEncounterMonster(tierInfo, rng = Math.random) {
     }
 
     return list[Math.floor(rng() * list.length)];
+}
+
+/** 遇敵 tier 抽 base 後，pet family 再 1/19 roll 異色 */
+export function pickEncounterMonsterWithVariant(tierInfo, monsterDb, rng = Math.random) {
+    return pickEncounterMonsterWithVariantFromConfig(tierInfo, monsterDb, rng);
 }
 
 /** 依 MonsterDB combatTrait.actionWeights 加權抽取敵人行動 */
@@ -414,9 +440,10 @@ export function resolvePersistentStats(bp, storedHp, storedMp, masteryBonuses = 
     };
 }
 
-/** 依 MonsterDB.drops 擲掉落（rate=1 必掉） */
+/** 依 MonsterDB.drops 擲掉落（rate=1 必掉）；異色版沿用 base 掉落 */
 export function rollMonsterDrops(monsterKey, monsterDb, rng = Math.random) {
-    const monster = monsterDb?.[monsterKey];
+    const dropsKey = resolveMonsterDropsKey(monsterKey, monsterDb);
+    const monster = monsterDb?.[dropsKey];
     if (!monster?.drops?.length) return [];
     const out = [];
     for (const d of monster.drops) {
@@ -523,10 +550,21 @@ export function applyExpLevelUp(level, exp, expGained, { isPet = false } = {}) {
     return { level: newLvl, exp: newExp, bpGained, leveledUp };
 }
 
-export function resolvePetMonsterId(raw) {
+export function resolvePetMonsterId(raw, monsterDb = null) {
     if (raw == null) return 1;
     const s = String(raw);
-    if (s.includes('_')) return parseInt(s.split('_')[1], 10) || 1;
+    if (monsterDb?.[s]?.id != null) {
+        return parseInt(monsterDb[s].id, 10) || 1;
+    }
+    if (s.startsWith('monster_')) {
+        const baseKey = resolveBaseMonsterKey(s);
+        if (monsterDb?.[baseKey]?.id != null) {
+            return parseInt(monsterDb[baseKey].id, 10) || 1;
+        }
+        const m = s.match(/^monster_(\d{3})/);
+        if (m) return parseInt(m[1], 10) || 1;
+    }
+    if (s.includes('_')) return parseInt(s.split('_').pop(), 10) || 1;
     return parseInt(s, 10) || 1;
 }
 
