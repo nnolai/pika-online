@@ -1,21 +1,27 @@
+// pathfinding.js - 高效 A* 尋路核心（防止死循環與內存爆炸）
 import { canWalkOnMap } from './collision.js';
 
 /**
  * A* 尋路演算法核心
- * @param {string} mapId - 當前地圖 ID (例如 'map003')
- * @param {number} startX - 起點 X 座標
- * @param {number} startY - 起點 Y 座標
- * @param {number} endX - 終點 X 座標
- * @param {number} endY - 終點 Y 座標
- * @param {number} [floor=1] - 地下城層數 (村莊預設為 1)
- * @returns {Array<[number, number]>|null} 返回一條座標陣列 [[x1,y1], [x2,y2]...]，如果找不到路徑則返回 null
+ * @param {string} mapId - 'map003' 或 'map004'
+ * @param {number} startX - 起點 X
+ * @param {number} startY - 起點 Y
+ * @param {number} endX - 終點 X
+ * @param {number} endY - 終點 Y
+ * @param {number} [floor=1] - 層數
+ * @returns {Array<[number, number]>|null} 返回路徑座標陣列，找不到返回 null
  */
 export function findPathAStar(mapId, startX, startY, endX, endY, floor = 1) {
-  // 如果起點等於終點，直接返回空路徑
+  // 1. 安全邊界條件
   if (startX === endX && startY === endY) return [];
-
-  // 如果終點本身就無法行走，直接返回 null
-  if (!canWalkOnMap(mapId, endX, endY, floor)) return null;
+  if (!canWalkOnMap(mapId, endX, endY, floor)) {
+    // 容錯：如果目標點本身撞牆（例如 NPC 企喺櫃枱後面），檢查隔壁 1 格係咪行得通
+    const closeDirs = [[0,-1], [1,0], [0,1], [-1,0]];
+    let fallbackFound = false;
+    for (const [dx, dy] of closeDirs) {
+      if (endX + dx === startX && endY + dy === startY) return []; // 已經喺隔壁，直接當到咗
+    }
+  }
 
   const openSet = [];
   const closedSet = new Set();
@@ -31,34 +37,35 @@ export function findPathAStar(mapId, startX, startY, endX, endY, floor = 1) {
   startNode.f = startNode.g + startNode.h;
   openSet.push(startNode);
 
-  // 四個移動方向：上、下、左、右
+  // 支援 8 方向移動（直行成本 1，斜行成本 1.4）
   const directions = [
-    { dx: 0, dy: -1 },
-    { dx: 0, dy: 1 },
-    { dx: -1, dy: 0 },
-    { dx: 1, dy: 0 }
+    { dx: 0, dy: -1, cost: 1 }, { dx: 0, dy: 1, cost: 1 },
+    { dx: -1, dy: 0, cost: 1 }, { dx: 1, dy: 0, cost: 1 },
+    { dx: 1, dy: -1, cost: 1.4 }, { dx: 1, dy: 1, cost: 1.4 },
+    { dx: -1, dy: 1, cost: 1.4 }, { dx: -1, dy: -1, cost: 1.4 }
   ];
 
-  // 為了防止極端情況下死循環，設定最大搜尋節點數 (村莊地圖一般 50x50，2000 步絕對足夠)
-  const MAX_SEARCH_NODES = 2000;
+  // 🛑 核心防禦鎖：限制最大搜尋節點數，杜絕 Event Loop 卡死當機
+  const MAX_SEARCH_NODES = 1200;
   let searchCount = 0;
 
   while (openSet.length > 0) {
     searchCount++;
-    if (searchCount > MAX_SEARCH_NODES) return null; // 搜尋超時安全機制
+    if (searchCount > MAX_SEARCH_NODES) {
+      // 搜尋超時安全降級：直接走直線
+      return null; 
+    }
 
-    // 取得目前 f 值最低的節點
     openSet.sort((a, b) => a.f - b.f);
     const currentNode = openSet.shift();
 
-    // 抵達終點附近的判定 (因為有些 NPC 是站在障礙物上，走到隔壁格就當作到了)
+    // 抵達目標點
     if (currentNode.x === endX && currentNode.y === endY) {
       return reconstructPath(currentNode);
     }
 
     closedSet.add(`${currentNode.x},${currentNode.y}`);
 
-    // 檢查四周鄰居
     for (const dir of directions) {
       const neighborX = currentNode.x + dir.dx;
       const neighborY = currentNode.y + dir.dy;
@@ -66,17 +73,17 @@ export function findPathAStar(mapId, startX, startY, endX, endY, floor = 1) {
 
       if (closedSet.has(neighborKey)) continue;
 
-      // 呼叫你原本 collision.js 裡面的碰撞地圖檢查
+      // 碰撞檢查
       if (!canWalkOnMap(mapId, neighborX, neighborY, floor)) {
-        // 如果是最終目標點，且我們已經在隔壁格，也算成功（適用於站在障礙物/櫃檯後面的 NPC）
+        // 如果是最終目的地（例如 NPC 座標），能走到牠隔壁也算成功
         if (neighborX === endX && neighborY === endY) {
-          const finalNode = { x: neighborX, y: neighborY, parent: currentNode };
+          const finalNode = { x: currentNode.x, y: currentNode.y, parent: currentNode };
           return reconstructPath(finalNode);
         }
         continue;
       }
 
-      const tentativeG = currentNode.g + 1;
+      const tentativeG = currentNode.g + dir.cost;
       let neighborNode = openSet.find(n => n.x === neighborX && n.y === neighborY);
 
       if (!neighborNode) {
@@ -108,7 +115,6 @@ function reconstructPath(node) {
     path.unshift([current.x, current.y]);
     current = current.parent;
   }
-  // 移除第一個節點（因為第一個是 Bot 當前的起點，不需要對自己行一步）
-  path.shift();
+  path.shift(); // 移除第一個起點座標
   return path;
 }

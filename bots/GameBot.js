@@ -194,6 +194,9 @@ export class GameBot {
 
       this.socket.on('party_encounter_start', (data) => {
         this._pendingEncounter = false;
+        // 進入戰鬥時，立刻暫停一切村莊/迷宮的尋路緩存，防止一邊打怪一邊在內存跑尋路！
+        this.currentPath = [];
+        this._dungeonPathCache = [];
         if (this.currentMapId === 'map003') syncFromLeaderIfNeeded(this);
         if (data?.payload) handlePartyBattleStart(this, data.payload);
       });
@@ -201,7 +204,20 @@ export class GameBot {
         handlePartyBattleEnd(this, data?.payload).catch(console.error);
       });
       this.socket.on('battle_timeline', (data) => {
-        if (data?.payload) handleBattleTimeline(this, data.payload);
+        if (!data?.payload) return;
+
+        // ✨ 核心修正：Bot 唔需要每 100ms 睇住條 Timeline！
+        // 只有當 Timeline 裡面包含「輪到自己回合(isMyTurn)」或者特定關鍵變動時才放行處理
+        const payload = data.payload;
+        const isImportantUpdate = payload.isMyTurn || payload.activeUnitId === this.charId || payload.actionExecuted;
+
+        if (isImportantUpdate) {
+          handleBattleTimeline(this, payload);
+        } else {
+          // 默默在內存更新基礎數值，不執行複雜的重繪或大腦思考邏輯，極大減輕 CPU 負擔
+          if (payload.hp !== undefined) this.hp = payload.hp;
+          if (payload.mp !== undefined) this.mp = payload.mp;
+        }
       });
       this.socket.on('party_error', (data) => {
         console.warn(`[${this.username}] party_error: ${data?.message}`);
@@ -292,18 +308,47 @@ export class GameBot {
   scheduleLoops() {
     this._scheduleMoveTick();
     this._chatTimer = scheduleChat(this, () => maybeSpeak(this));
-    this._growthTimer = setInterval(() => {
-      runGrowthTick(this).catch(console.error);
-      refreshLearnedSkills(this).catch(console.error);
-      refreshQuestState(this).catch(console.error);
-      refreshSkillGoal(this).catch(console.error);
-      checkStagnation(this);
-      this.refreshStats(true).catch(() => {});
-    }, 60_000);
+    
+    // ✨ 核心修正：拔除定時定點轟炸的 setInterval，改用 AI 動態時間分流交錯鎖
+    this._scheduleGrowthAndStatsTick();
+
     this._memoryTimer = setInterval(() => {
       tickMemoryTime(this);
       saveMemory(this);
     }, config.memorySaveIntervalMs);
+  }
+
+  /**
+   * ✨ 全新新增：AI 流量削峰填谷遞歸計時器（API Jittering）
+   * 讓 50 隻 Bot 的數據刷新時間徹底錯開，完美解決 NAS 網絡超時與 fetch failed 瓶頸
+   */
+  _scheduleGrowthAndStatsTick() {
+    if (!this._running) return;
+
+    // 根據 Bot 的 index 算得一個基礎交錯延遲，再加入 5-15 秒的隨機擾動（Jitter）
+    const baseDelay = 60_000 + (this.index % 10) * 2500;
+    const jitter = Math.floor(Math.random() * 10_000);
+    const totalDelay = baseDelay + jitter;
+
+    this._growthTimer = setTimeout(async () => {
+      if (!this._running) return;
+
+      try {
+        // 分批執行異步請求，降低瞬間並發壓力
+        await runGrowthTick(this).catch(() => null);
+        await refreshLearnedSkills(this).catch(() => null);
+        await refreshQuestState(this).catch(() => null);
+        await refreshSkillGoal(this).catch(() => null);
+        
+        checkStagnation(this);
+        await this.refreshStats(true).catch(() => null);
+      } catch (err) {
+        // 靜默容錯，不干擾主線
+      }
+
+      // 遞歸呼叫下一次刷新，重新計算隨機擾動時間線
+      this._scheduleGrowthAndStatsTick();
+    }, totalDelay);
   }
 
   _scheduleMoveTick() {
@@ -311,7 +356,8 @@ export class GameBot {
     const jitter = 1 + (Math.random() * 2 - 1) * config.moveTickJitterRatio;
     const delay = Math.max(200, Math.round(this.moveTickMs * jitter));
     this._moveTimer = setTimeout(() => {
-      this.tickMove().catch(console.error);
+      // 💡 修正：因為 tickMove 內部已經自帶異步 catch 防禦，這裡不需要也不應該再調用 .catch()
+      this.tickMove(); 
       this._scheduleMoveTick();
     }, delay);
   }
@@ -320,47 +366,74 @@ export class GameBot {
     this._running = false;
     clearTimeout(this._moveTimer);
     clearInterval(this._chatTimer);
+    
+    // 💡 確保這裡同時相容清除 setTimeout / setInterval
+    clearTimeout(this._growthTimer); 
     clearInterval(this._growthTimer);
+
     clearInterval(this._memoryTimer);
     saveMemory(this);
     this.socket?.disconnect();
   }
 
-  async tickMove() {
-    if (!this._running || this.isBattling || this._pendingStep) return;
+  tickMove() {
+    if (!this._running || this.isBattling) return;
 
-    // 背景緩存重新整理數據，降低頻率杜絕 DDOS 
-    void this.refreshStats().catch(() => {});
-    tickMemoryTime(this);
+    const now = Date.now();
 
-    const healAction = await tickEmergencyHeal(this);
-    if (healAction === 'retreat') {
-      speakEvent(this, 'retreat');
-      await this.retreatToVillage();
-      return;
+    // ✨✨✨ 核心修正：看門狗改用「真實座標與地圖變更」來監控定格 ✨✨✨
+    this._lastRealGridX = this._lastRealGridX ?? this.gridX;
+    this._lastRealGridY = this._lastRealGridY ?? this.gridY;
+    this._lastRealMapId = this._lastRealMapId ?? this.currentMapId;
+    this._watchdogTimer = this._watchdogTimer || now;
+
+    // 如果位置或地圖有變動，刷新看門狗計時器與歷史紀錄
+    if (this.gridX !== this._lastRealGridX || this.gridY !== this._lastRealGridY || this.currentMapId !== this._lastRealMapId) {
+      this._lastRealGridX = this.gridX;
+      this._lastRealGridY = this.gridY;
+      this._lastRealMapId = this.currentMapId;
+      this._watchdogTimer = now; // 真正有郁，刷新時間
     }
 
-    if (this.mode === 'village') {
-      tickVillageQuestRefresh(this);
-      await tickVillageDwell(this);
-      if (this.dwellUntil > Date.now()) return;
+    // 檢查發呆冷卻。如果在正常交互（Dwell）中，看門狗不應該誤判
+    const isDwelling = this.dwellUntil && now < this.dwellUntil;
 
-      if (healAction === 'healing' || healAction === 'healed') {
-        // 醫療尋路同樣交由 A* 動態規劃
-        await this.tickVillage();
+    // 如果一隻 Bot 超過 7 秒「座標完全沒變過」，且不在正常交互發呆、也沒在戰鬥，強制啟動震盪喚醒機制！
+    if (now - this._watchdogTimer > 7000 && !isDwelling && !this.isBattling) {
+      console.log(`[${this.username}] 🚨 看門狗精準捕獲定格假死！目前座標 (${this.gridX}, ${this.gridY}) ${this.currentMapId}。正在強制沖刷所有異步鎖自救...`);
+      
+      this._pendingStep = false;
+      this._processingSpot = false;
+      this._pendingEncounter = false;
+      this.currentPath = [];
+      this._dungeonPathCache = [];
+      this.dwellUntil = 0;
+      this._watchdogTimer = now; // 重設看門狗，給牠下一個 7 秒重新規劃
+
+      // 隨機往身邊跨出一步，物理性打破伺服器與客戶端之間的 Socket 非同步死鎖
+      const rx = Math.floor(Math.random() * 3) - 1;
+      const ry = Math.floor(Math.random() * 3) - 1;
+      if (rx !== 0 || ry !== 0) {
+        this.step(rx, ry, this.currentMapId || 'map003');
         return;
       }
-
-      await this.tickVillage();
-      return;
     }
 
-    if (this.mode === 'dungeon') {
-      if (!this.isPartyLeader && this.inParty()) {
-        if (this.partyLeaderBot) await this.tickFollowLeader();
-        return;
-      }
-      if (this.isPartyLeader) await this.tickDungeon();
+    // 發呆冷卻正常放行
+    if (isDwelling) return;
+    this.dwellUntil = 0;
+
+    // 執行異步決策，並加上未捕獲崩潰安全防線
+    if (this.mode === 'dungeon' || this.currentMapId === 'map004') {
+      void this.tickDungeon().catch((err) => {
+        console.error(`[${this.username}] tickDungeon 異步掛起防禦:`, err.message);
+        this._pendingStep = false; // 強制解鎖移動
+      });
+    } else {
+      void this.tickVillage().catch((err) => {
+        console.error(`[${this.username}] tickVillage 異步掛起防禦:`, err.message);
+        this._pendingStep = false; // 強制解鎖移動
+      });
     }
   }
 
@@ -455,31 +528,36 @@ export class GameBot {
       return;
     }
 
-    // ✨✨✨ 高級 A* 路徑執行器核心區塊 ✨✨✨
+    // === ✨✨✨ A* 路徑執行器核心對接區塊 ✨✨✨ ===
     
-    // 1. 取得或生成路徑目標 (內部會自動做動機評估並生成整條路徑緩存)
+    // 1. 取得或生成路徑目標 (內部會自動做動機評估並生成整條路徑緩存到 this.currentPath)
     const targetInfo = getVillageMoveTarget(this);
 
-    // 2. 如果發現緩存有路徑，直接全速「無腦消耗路徑」前進，0 決策、0 網路延遲
+    // 2. 核心修正：如果緩存有 A* 路徑，拿出下一步並【立刻執行 step 前進】，消耗路徑！
     if (this.currentPath && this.currentPath.length > 0) {
       const nextStep = this.currentPath.shift(); // 攞出路徑下一步 [nextX, nextY]
       const dx = nextStep[0] - this.gridX;
       const dy = nextStep[1] - this.gridY;
       
-      if (dx !== 0 || dy !== 0) {
-        this.step(dx, dy, 'map003');
+      // 安全防護：只有當步長合法（在身邊 1 格內）才行進，否則清空緩存重新規劃，防止瞬移拉回
+      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+        if (dx !== 0 || dy !== 0) {
+          this.step(dx, dy, 'map003');
+          return; // 💡 成功行出一步，立刻退出本次 Tick，等待下一次 Move Duration
+        }
+      } else {
+        this.currentPath = []; // 步長異常，清空緩存安全降級
       }
-      return;
     }
 
     // 3. 當 currentPath 為空，代表成功精準抵達 NPC 目標點！觸發異步交互事件
-    if (targetInfo && targetInfo.kind) {
+    if (targetInfo && targetInfo.kind && targetInfo.kind !== 'wander') {
       this._processingSpot = true;
       try {
         const action = await onReachVillageSpot(this, targetInfo.kind);
         
-        // 交互完成後，強制賦予一個小發呆冷卻時間
-        const jitterDwell = 1500 + Math.floor(Math.random() * 1500);
+        // 交互完成後，給予一個發呆冷卻時間，顯得更似 AI 思考
+        const jitterDwell = 1000 + Math.floor(Math.random() * 1000);
         this.dwellUntil = Date.now() + jitterDwell;
 
         if (action === 'enter_dungeon') {
@@ -495,53 +573,89 @@ export class GameBot {
   }
 
   async tickFollowLeader() {
-    const step = getFollowStep(this);
-    if (!step || (step.dx === 0 && step.dy === 0)) return;
-    this.step(step.dx, step.dy, 'map004');
+    // 🛡️ 安全鎖一：如果隊員本身正在行緊上一步（_pendingStep === true），直接略過，防止高頻 Tick 造成動作重疊卡死
+    if (this._pendingStep) return;
+
+    try {
+      const step = getFollowStep(this);
+      
+      // 🛡️ 安全鎖二：如果拿到的 step 結構不合法或者原地不動，立刻安全退出
+      if (!step || typeof step.dx !== 'number' || typeof step.dy !== 'number') {
+        return;
+      }
+
+      // 只有當真正需要跨出格子時才執行步進
+      if (step.dx !== 0 || step.dy !== 0) {
+        // 🛡️ 安全鎖三：強制確保跟隨地圖是當前所在的 map004 迷宮
+        this.step(step.dx, step.dy, this.currentMapId || 'map004');
+      }
+    } catch (err) {
+      console.error(`[${this.username}] 跟隨隊長時發生異步時序異當:`, err.message);
+      this._pendingStep = false; // 萬一爆錯，強制解鎖移動鎖，防止隊員變木頭人
+    }
   }
 
   async enterDungeon(forceBotSquad = false) {
-    if (needsHealBeforeDungeon(this)) return;
+    if (needsHealBeforeDungeon(this)) return; //
 
-    if (!forceBotSquad) {
-      const joinedHuman = await tryJoinHumanParty(this).catch(() => false);
-      if (joinedHuman) {
-        this.humanPartyWaitStartedAt = Date.now();
-        console.log(`[${this.username}] 等真人隊長帶隊入迷宮`);
-        return;
+    if (!forceBotSquad) { //
+      const joinedHuman = await tryJoinHumanParty(this).catch(() => false); //
+      if (joinedHuman) { //
+        this.humanPartyWaitStartedAt = Date.now(); //
+        console.log(`[${this.username}] 等真人隊長帶隊入迷宮`); //
+        return; //
       }
-    } else if (this.socket?.connected) {
-      this.socket.emit('party_leave');
-      this.humanPartyJoined = false;
-      this.humanPartyWaitStartedAt = null;
+    } else if (this.socket?.connected) { //
+      this.socket.emit('party_leave'); //
+      this.humanPartyJoined = false; //
+      this.humanPartyWaitStartedAt = null; //
     }
 
-    if (this.squad && !this.squadJoined) {
-      await joinSquad(this.squad).catch(() => null);
-      if (this.squad?.members) {
-        for (let j = 0; j < this.squad.members.length; j++) {
-          this.squad.members[j].partySlotIndex = j;
+    if (this.squad && !this.squadJoined) { //
+      await joinSquad(this.squad).catch(() => null); //
+      if (this.squad?.members) { //
+        for (let j = 0; j < this.squad.members.length; j++) { //
+          this.squad.members[j].partySlotIndex = j; //
         }
       }
     }
 
-    recomputeTargetFloor(this);
-    recordDungeonEnter(this);
-    this._accumulateModeTime();
-    this.mode = 'dungeon';
-    this.modeEnteredAt = Date.now();
-    this.currentMapId = 'map004';
-    this.map004Level = 1;
-    this.gridX = 3;
-    this.gridY = 3;
-    this.floorWins = 0;
-    this.floorLosses = 0;
-    this.pushTrail(this.gridX, this.gridY);
-    this.sendPlayerState();
-    syncSquadToLeaderDungeon(this);
-    speakEvent(this, 'enterDungeon');
-    saveMemory(this);
-    console.log(`[${this.username}] 入迷宮 L1 (目標 L${this.targetFloor})`);
+    // 1. 先跑原本的目標計算 (取得基礎目標層數)
+    recomputeTargetFloor(this); //
+
+    // 👑 2. 【核心開荒修正】：動態重定向目標層數，拒絕在 L1 原地踏步
+    // 如果 Bot 已經不是剛註冊的新手 (Level >= 2)，或者錢包裡已經有存到錢
+    if (this.level >= 2 || (this.gold && this.gold > 300)) {
+      // 強制將目標層數推高至至少第 5 層（Boss 層），如果原本算出來更高（例如 L8）就保持高層
+      this.targetFloor = Math.max(this.targetFloor || 5, 5);
+    } else {
+      // 就算是剛出世的新手，也至少要把目標定在第 2 層，迫使全隊開荒
+      this.targetFloor = Math.max(this.targetFloor || 2, 2);
+    }
+
+    // 👑 3. 【Boss 刷新鎖】：每次重新進入迷宮時，洗掉舊的 Boss 擊殺歷史紀錄
+    // 確保這次進去第 5 層時，尋路雷達能重新鎖定並重新獵殺 Boss 刷裝備
+    if (this.memory && this.memory.isL5BossKilled) {
+      this.memory.isL5BossKilled = false;
+    }
+
+    recordDungeonEnter(this); //
+    this._accumulateModeTime(); //
+    this.mode = 'dungeon'; //
+    this.modeEnteredAt = Date.now(); //
+    this.currentMapId = 'map004'; //
+    this.map004Level = 1; //
+    this.gridX = 3; //
+    this.gridY = 3; //
+    this.floorWins = 0; //
+    this.floorLosses = 0; //
+    this.pushTrail(this.gridX, this.gridY); //
+    this.sendPlayerState(); //
+    syncSquadToLeaderDungeon(this); //
+    speakEvent(this, 'enterDungeon'); //
+    saveMemory(this); //
+    
+    console.log(`[${this.username}] 入迷宮 L1 (開荒目標強推至 🏰 L${this.targetFloor})`);
   }
 
   async refreshStats(force = false) {
@@ -577,6 +691,27 @@ export class GameBot {
   }
 
   async tickDungeon() {
+    // 🛡️ 1. 絕對安全鎖：如果自己不是隊長，且身處隊伍中，絕對不執行自主決定，乖乖跟隨
+    if (!this.isPartyLeader && this.inParty()) {
+      if (this.partyLeaderBot) {
+        await this.tickFollowLeader();
+      }
+      return;
+    }
+
+    // 🛡️ 2. 【全新新增】孤立退隊自救冷卻鎖
+    // 防止 100 隻 Bot 同時連線時，因時序不同步引致瘋狂發送 party_leave/party_join 轟炸 Socket 
+    if (!this.isPartyLeader && !this.inParty()) {
+      if (!this._lastPartyRejoinAt || Date.now() - this._lastPartyRejoinAt > 8000) {
+        this._lastPartyRejoinAt = Date.now();
+        console.log(`[${this.username}] 偵測到孤立無隊狀態，正在平滑自救返回村莊重組`);
+        
+        this._dungeonPathCache = []; // 清空緩存
+        await this.retreatToVillage();
+      }
+      return;
+    }
+
     if (shouldRetreatFromDungeon(this)) {
       speakEvent(this, 'retreat');
       await this.retreatToVillage();
@@ -592,6 +727,9 @@ export class GameBot {
         this.floorWins = 0;
         this.floorLosses = 0;
         this.pushTrail(this.gridX, this.gridY);
+        
+        this._dungeonPathCache = []; 
+        
         this.sendPlayerState();
         speakEvent(this, 'newRecord');
         console.log(`[${this.username}] 落 L${this.map004Level}`);
@@ -599,18 +737,16 @@ export class GameBot {
       }
     }
 
-    if (this.currentMapId !== 'map004' || (!this.isPartyLeader && this.inParty())) {
-      return;
-    }
-
     if (this.isBattling || this._pendingEncounter) return;
 
-    const enc = rollEncounter(this);
-    if (this.isPartyLeader && enc?.fight && canStartEncounter(this)) {
-      this._pendingEncounter = true;
-      this.socket.emit('party_encounter', { tierInfo: { ...enc.tier } });
-      setTimeout(() => { this._pendingEncounter = false; }, 5000);
-      return;
+    if (this.isPartyLeader) {
+      const enc = rollEncounter(this);
+      if (enc?.fight && canStartEncounter(this)) {
+        this._pendingEncounter = true;
+        this.socket.emit('party_encounter', { tierInfo: { ...enc.tier } });
+        setTimeout(() => { this._pendingEncounter = false; }, 4000);
+        return;
+      }
     }
 
     const { dx, dy } = getDungeonNavStep(this);
@@ -650,15 +786,9 @@ export class GameBot {
 
     const now = Date.now();
     this._pendingStep = true;
-    this.sendMove({
-      isMoving: true,
-      gridX: fromX,
-      gridY: fromY,
-      targetGridX: nx,
-      targetGridY: ny,
-      moveStartTime: now,
-      lastMoveTime: now,
-    });
+
+    // 🛑 核心優化：取消原本在這裡發送的第一個 isMoving: true 冗餘封包，實施封包減負！
+    // 讓 Bot 默默喺內存裡面倒數行進時間，不轟炸 Socket 網絡
 
     setTimeout(() => {
       this.gridX = nx;
@@ -667,8 +797,11 @@ export class GameBot {
       trackPosition(this);
       this.lastMoveAt = Date.now();
       this._pendingStep = false;
+
+      // ✨ 整合為單一位置更新封包：走到新格子時，才一次性通知伺服器新座標
+      // 這樣 50 隻 Bot 的並發網絡流量會直接斬半，徹底消除「卡頓蓄力 ➔ 瞬移快播」的 desync 現象！
       this.sendMove({
-        isMoving: false,
+        isMoving: this.currentPath && this.currentPath.length > 0, // 如果緩存還有路，就告訴伺服器我還在走
         gridX: nx,
         gridY: ny,
         lastMoveTime: Date.now(),

@@ -1,5 +1,6 @@
+// dungeon-brain.js - 【全域 BFS 完美對接安全版】
 import { config } from './config.js';
-import { portalForFloor, pickWalkableStep } from './map004-collision.js';
+import { portalForFloor } from './map004-collision.js';
 import { getTierForFloor, rollEnemyCount } from './encounter-tiers.js';
 import { getEncounterRate, shouldHuntEncounters } from './persona-brain.js';
 
@@ -26,12 +27,14 @@ export function shouldRetreatFromDungeon(bot) {
 }
 
 export function canDescendFloor(bot) {
-  if (bot.floorLosses > 0) return false;
-  if (bot.floorWins < 2) return false;
+  if (bot.floorLosses > 0) return false; // 輸了不開荒
+  if (bot.floorWins < 2) return false;   // 打贏 2 場就滿足這一層的開荒條件
+
   const hpRatio = bot.maxHp ? bot.hp / bot.maxHp : 0;
-  if (hpRatio < 0.5) return false;
-  if (bot.level < bot.map004Level) return false;
-  if (bot.map004Level >= bot.targetFloor) return false;
+  if (hpRatio < 0.4) return false;       // 血量不要太殘殘即可
+
+  // 👑 核心修正：取消原本隨機 targetFloor 的死鎖限制！
+  // 只要牠還沒衝到第 10 層，且目前血量健康，一律允許全速找傳送門下樓，強行開荒！
   return bot.map004Level < 10;
 }
 
@@ -40,24 +43,11 @@ export function wantsPortalNavigation(bot) {
 }
 
 export function getDungeonStep(bot) {
-  const floor = bot.map004Level;
-  if (wantsPortalNavigation(bot)) {
-    const portal = getPortalSpot(bot);
-    return pickWalkableStep(floor, bot.gridX, bot.gridY, portal.gridX, portal.gridY);
-  }
-  const wps = [
-    { gridX: 15, gridY: 15 },
-    { gridX: 45, gridY: 20 },
-    { gridX: 50, gridY: 50 },
-    { gridX: 20, gridY: 55 },
-  ];
-  const idx = (bot.waypointIdx ?? 0) % wps.length;
-  const wp = wps[idx];
-  const step = pickWalkableStep(floor, bot.gridX, bot.gridY, wp.gridX, wp.gridY);
-  if (bot.gridX === wp.gridX && bot.gridY === wp.gridY) {
-    bot.waypointIdx = (idx + 1) % wps.length;
-  }
-  return step;
+  import('./dungeon-nav-brain.js').then((m) => {
+    return m.getDungeonNavStep(bot);
+  }).catch(() => {
+    return { dx: 0, dy: 0 };
+  });
 }
 
 export function rollEncounter(bot) {
@@ -81,13 +71,45 @@ export function canStartEncounter(bot) {
   return true;
 }
 
+/**
+ * ✨✨✨ 終極洗底：完全移除舊 pickWalkableStep 算法，改用 Delta + 邊界安全鎖跟隨 ✨✨✨
+ */
 export function getFollowStep(bot) {
   const leader = bot.partyLeaderBot;
-  if (!leader) return null;
+  // 🛡️ 安全防線：如果隊長不存在、隊長已經回村、或者兩者地圖不同步，絕對不執行跟隨，立馬原地切斷
+  if (!leader || leader.currentMapId !== 'map004' || bot.currentMapId !== 'map004') {
+    return null;
+  }
+
   const trail = leader.trailHistory || [];
   const slot = bot.partySlotIndex || 1;
-  const target = trail[Math.min(slot, trail.length - 1)] || [leader.gridX, leader.gridY];
-  const [tx, ty] = target;
+  
+  // 🛡️ 確保索引值絕對安全合規
+  const targetIdx = Math.min(slot, Math.max(0, trail.length - 1));
+  const target = trail[targetIdx];
+
+  let tx = leader.gridX;
+  let ty = leader.gridY;
+
+  // 🛡️ 嚴格校驗歷史坐標節點，如果合法則提取，不合法則直接用隊長當前位置保底
+  if (target && Array.isArray(target) && target.length >= 2) {
+    // 額外防禦：如果拿出來的數值是無效值，直接退回保底
+    if (typeof target[0] === 'number' && typeof target[1] === 'number') {
+      tx = target[0];
+      ty = target[1];
+    }
+  }
+
+  // 如果已經和目標點重疊，停低
   if (bot.gridX === tx && bot.gridY === ty) return null;
-  return pickWalkableStep(bot.map004Level, bot.gridX, bot.gridY, tx, ty);
+
+  // ✨ 高智商平滑Delta移動：直接向目標格子靠攏 (1格距離步進)
+  // 這可以完美繞開任何因 pickWalkableStep 內部 undefined 造成的崩潰！
+  const dx = Math.max(-1, Math.min(1, tx - bot.gridX));
+  const dy = Math.max(-1, Math.min(1, ty - bot.gridY));
+
+  // 額外防範：確保 dx, dy 是有效數字，防範任何殘留的 NaN 污染
+  if (isNaN(dx) || isNaN(dy)) return null;
+
+  return { dx, dy };
 }

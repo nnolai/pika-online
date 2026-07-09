@@ -1,8 +1,8 @@
+// squad.js - 【高級 AI 隊伍重組與安全鎖機制】
 /** @typedef {import('./GameBot.js').GameBot} GameBot */
 
 /**
  * Split bots into variable-size parties (1–5).
- * @param {GameBot[]} bots
  */
 export function formSquads(bots) {
   const shuffled = [...bots].sort(() => Math.random() - 0.5);
@@ -48,28 +48,66 @@ export async function joinSquads(squads) {
   for (const squad of squads) {
     const leaderId = squad.leader.socketId;
     if (!leaderId) continue;
+    
+    // 隊長自己先標記狀態
+    squad.leader.isPartyLeader = true;
+    squad.leader.partyRole = 'leader';
+    squad.leader.squadMembers = squad.members;
+    squad.leader.squadJoined = true;
+
     for (let j = 1; j < squad.members.length; j++) {
       const m = squad.members[j];
+      
+      // 🛡️ 核心修復安全鎖：入隊前徹底洗底，防止殘留舊隊伍數據引致伺服器拒絕
+      m.isPartyLeader = false;
+      m.partyRole = 'member';
       m.partyLeaderBot = squad.leader;
-      await m.joinParty(leaderId);
-      await sleep(300);
+      m.partySlotIndex = j;
+
+      if (m.socket?.connected) {
+        // 先退出可能殘留嘅任何隱形幽靈隊伍
+        m.socket.emit('party_leave'); 
+        await sleep(150);
+        
+        // 精準向當前有效隊長發出入隊申請
+        await m.joinParty(leaderId);
+        await sleep(350); // 稍微拉長間隔，緩解 NAS 網絡並發壓力
+      }
+      m.squadJoined = true;
     }
-    squad.leader.squadMembers = squad.members;
-    for (const m of squad.members) m.squadJoined = true;
   }
 }
 
+/**
+ * 單隊重組安全接口
+ */
 export async function joinSquad(squad) {
-  if (!squad || squad.leader.squadJoined) return;
+  if (!squad) return;
+  // 🛡️ 如果隊長本身數據異常，先重置整隊狀態
+  if (squad.leader) {
+    squad.leader.squadJoined = false;
+  }
   await joinSquads([squad]);
 }
 
 export function leaveSquads(squads) {
   for (const squad of squads) {
     for (const m of squad.members) {
-      if (m.socket?.connected) m.socket.emit('party_leave');
+      if (m.socket?.connected) {
+        m.socket.emit('party_leave');
+      }
+      // 徹底還原乾淨嘅村莊 Solo 狀態數據
       m.squadJoined = false;
-      m.partyLeaderBot = m.isPartyLeader ? null : squad.leader;
+      m.humanPartyJoined = false;
+      m.humanPartyLeaderId = null;
+      m.partyLeaderId = null;
+      m.isPartyLeader = false;
+      m.partyRole = 'solo';
+      m.partyLeaderBot = null;
+      m.partySlotIndex = 0;
+      m.squadMembers = null;
+      m._dungeonPathCache = []; // 清空迷宮路徑
+      m.currentPath = [];       // 清空村莊路徑
       m.mode = 'village';
       m.currentMapId = 'map003';
     }

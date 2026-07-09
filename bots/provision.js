@@ -8,7 +8,7 @@ export async function provisionBot(index, usedNames = new Set()) {
   const username = botUsername(index);
   const password = config.botPassword;
   const preset = pickBuildPreset(index);
-  const charName = generateCharName(usedNames);
+  const charName = generateCharName(usedNames, index);
   const skin_id = index % 8;
   const { bp, ele } = defaultBpEle(preset);
 
