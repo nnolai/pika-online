@@ -251,8 +251,7 @@ export class BattleRenderer {
             const shouldFlip = (u.side === 'red'); // ❤️【v43.1 鏡像修正】只有紅隊單位需要鏡像
             const petSkin = resolvePetSkin(u.monsterKey || (u.pet_id ? `monster_${String(u.pet_id).padStart(3, '0')}` : null), MonsterDB);
             const tintOpts = u.monsterKey ? { monsterKey: u.monsterKey, monsterDb: MonsterDB } : {};
-            const renderScale = Math.max(0.5, Math.min(2.5, Number(u.renderScale) || 1));
-            this.petRenderer.draw(this.ctx, petSkin, u.moving ? 'RUN' : 'IDLE', 0.5 * renderScale, shouldFlip, 1, tintOpts);
+            this.petRenderer.draw(this.ctx, petSkin, u.moving ? 'RUN' : 'IDLE', 0.5, shouldFlip, 1, tintOpts);
             ctx.restore();
         }
 

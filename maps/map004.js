@@ -320,13 +320,13 @@ function generateAuthoritativeLayer5() {
 
 function resolveThemeIndex(level) {
     if (level === 5) return 5;
-    if (level >= 6 && level <= 20) return level;
+    if (level >= 6 && level <= 11) return level;
     return level;
 }
 
 function resolveLayerGenerator(level) {
     if (level === 5) return generateAuthoritativeLayer5;
-    if (level >= 6 && level <= 20) {
+    if (level >= 6 && level <= 11) {
         const deepGen = resolveDeepLayerGenerator(level);
         if (deepGen) return deepGen;
     }
@@ -401,7 +401,7 @@ function ensureOrthogonalReachability(grid, width, height, startX, startY, targe
 }
 
 function assignNextLevelPortal(grid, level, width, height, originX = 3, originY = 3) {
-    if (level === 5 || level === 10 || level === 15 || level === 20) return { gridX: -1, gridY: -1, active: false };
+    if (level === 5 || level === 10 || level === 11) return { gridX: -1, gridY: -1, active: false };
     const reachable = floodReachableCells(grid, width, height, originX, originY);
     const reachableSet = new Set(reachable.map(([x, y]) => `${x},${y}`));
 
@@ -432,17 +432,13 @@ const FLOOR5_GUARD_ENEMIES = [
 ];
 
 function buildFloor10GuardEnemies(encounterTiers) {
-    return buildFloorGuardEnemies(encounterTiers, '10', 'boss_002');
-}
-
-function buildFloorGuardEnemies(encounterTiers, floorKey, guardMonsterKey) {
-    const tier = encounterTiers[floorKey];
+    const tier = encounterTiers['10'];
     const minionSlots = [36, 37, 39, 40];
     const enemies = minionSlots.map((slotNumber) => ({
         battleData: { monsterKey: pickEncounterMonsterWithVariant(tier, MonsterDB) },
         slotNumber,
     }));
-    enemies.splice(2, 0, { battleData: { monsterKey: guardMonsterKey }, slotNumber: 38 });
+    enemies.splice(2, 0, { battleData: { monsterKey: 'boss_002' }, slotNumber: 38 });
     return enemies;
 }
 
@@ -517,76 +513,11 @@ const GATHER_FUR_NPC = {
     ],
 };
 
-const GATHER_WOOD_LV2_NPC = {
-    monsterKey: 'itemboss_302',
-    petId: 12,
-    spriteScale: 3,
-    label: '青藤松脂木妖',
-    action: 'gather_wood2_npc',
-    nameColor: '#22c55e',
-    lines: [
-        '我係二級木靈……',
-        '松脂滲流，木芯堅韌。',
-        '要斬我，先練好伐木術。',
-        '伐木 LV2 以下，',
-        '就唔好勉強了。',
-    ],
-};
-
-const GATHER_THREAD_LV2_NPC = {
-    monsterKey: 'itemboss_332',
-    petId: 10,
-    spriteScale: 3,
-    label: '潮音棉紗織者',
-    action: 'gather_thread2_npc',
-    nameColor: '#38bdf8',
-    lines: [
-        '水風交織成棉紗。',
-        '線脈比一級更細密。',
-        '要採我身上嘅線，',
-        '採線技能至少 LV2。',
-    ],
-};
-
-const GATHER_ORE_LV2_NPC = {
-    monsterKey: 'itemboss_312',
-    petId: 13,
-    spriteScale: 3,
-    label: '熔鐵礦脈花王',
-    action: 'gather_ore2_npc',
-    nameColor: '#f97316',
-    lines: [
-        '我係鐵脈之花。',
-        '礦芯堅過銅礦幾倍。',
-        '挖礦技能未到 LV2，',
-        '工具都會碎裂。',
-    ],
-};
-
-const GATHER_FUR_LV2_NPC = {
-    monsterKey: 'itemboss_322',
-    petId: 31,
-    spriteScale: 3,
-    label: '蒼影灰狼皮王',
-    action: 'gather_fur2_npc',
-    nameColor: '#facc15',
-    lines: [
-        '灰狼皮紋如鋼線。',
-        '一級獵皮只會傷刃。',
-        '獵皮技能到 LV2，',
-        '先有資格取材。',
-    ],
-};
-
 const GATHER_NPC_ACTIONS = new Set([
     'gather_wood_npc',
     'gather_ore_npc',
     'gather_thread_npc',
     'gather_fur_npc',
-    'gather_wood2_npc',
-    'gather_ore2_npc',
-    'gather_thread2_npc',
-    'gather_fur2_npc',
 ]);
 
 const GATHER_SKILL_BY_ACTION = {
@@ -594,37 +525,13 @@ const GATHER_SKILL_BY_ACTION = {
     gather_ore_npc: 'life_mining',
     gather_thread_npc: 'life_threading',
     gather_fur_npc: 'life_fur_hunting',
-    gather_wood2_npc: 'life_logging',
-    gather_ore2_npc: 'life_mining',
-    gather_thread2_npc: 'life_threading',
-    gather_fur2_npc: 'life_fur_hunting',
 };
 
 const GATHER_SKILL_MAP = {
-    life_logging: {
-        rewardsByAction: {
-            gather_wood_npc: { itemId: 301, requiredLevel: 1 },
-            gather_wood2_npc: { itemId: 302, requiredLevel: 2 },
-        },
-    },
-    life_mining: {
-        rewardsByAction: {
-            gather_ore_npc: { itemId: 311, requiredLevel: 1 },
-            gather_ore2_npc: { itemId: 312, requiredLevel: 2 },
-        },
-    },
-    life_threading: {
-        rewardsByAction: {
-            gather_thread_npc: { itemId: 331, requiredLevel: 1 },
-            gather_thread2_npc: { itemId: 332, requiredLevel: 2 },
-        },
-    },
-    life_fur_hunting: {
-        rewardsByAction: {
-            gather_fur_npc: { itemId: 321, requiredLevel: 1 },
-            gather_fur2_npc: { itemId: 322, requiredLevel: 2 },
-        },
-    },
+    life_logging: { itemId: 301 },
+    life_mining: { itemId: 311 },
+    life_threading: { itemId: 331 },
+    life_fur_hunting: { itemId: 321 },
 };
 
 const FLOOR_NPC_LINE_DELAY = 2800;
@@ -677,15 +584,6 @@ export const map004Config = {
         9: DEEP_ELEMENT_THEMES[9],
         10: DEEP_ELEMENT_THEMES[10],
         11: DEEP_ELEMENT_THEMES[11],
-        12: DEEP_ELEMENT_THEMES[12],
-        13: DEEP_ELEMENT_THEMES[13],
-        14: DEEP_ELEMENT_THEMES[14],
-        15: DEEP_ELEMENT_THEMES[15],
-        16: DEEP_ELEMENT_THEMES[16],
-        17: DEEP_ELEMENT_THEMES[17],
-        18: DEEP_ELEMENT_THEMES[18],
-        19: DEEP_ELEMENT_THEMES[19],
-        20: DEEP_ELEMENT_THEMES[20],
     },
     collisionMapData: [],
     wallSeedData: [],
@@ -711,34 +609,10 @@ export const map004Config = {
         action: 'floor10_guard_battle',
     },
     floor10BossCleared: false,
-    floor15Guard: {
-        gridX: 50,
-        gridY: 48,
-        monsterKey: 'boss_003',
-        petId: 19,
-        spriteScale: 3,
-        label: '第十五層地下城守衛',
-        action: 'floor15_guard_battle',
-    },
-    floor15BossCleared: false,
-    floor20Guard: {
-        gridX: 50,
-        gridY: 48,
-        monsterKey: 'boss_004',
-        petId: 16,
-        spriteScale: 3,
-        label: '第二十層地下城守衛',
-        action: 'floor20_guard_battle',
-    },
-    floor20BossCleared: false,
     dailyGatherWood: null,
     dailyGatherOre: null,
     dailyGatherThread: null,
     dailyGatherFur: null,
-    deepGatherWoodLv2: null,
-    deepGatherThreadLv2: null,
-    deepGatherOreLv2: null,
-    deepGatherFurLv2: null,
     origin_point: { gridX: 3, gridY: 3 },
     encounterTiers: {
         '1': { rate: 0.06, monsters: ['monster_051'], quantity: [1, 3], level: 1 },
@@ -812,80 +686,6 @@ export const map004Config = {
             quantity: [1, 4],
             level: 10,
         },
-        '11': {
-            rate: 0.06,
-            monsters: ['monster_001', 'monster_003', 'monster_021', 'monster_019'],
-            featuredMonster: 'monster_001',
-            featuredRate: 0.8,
-            quantity: [2, 5],
-            level: 11,
-        },
-        '12': {
-            rate: 0.06,
-            monsters: ['monster_003', 'monster_001', 'monster_021', 'monster_019'],
-            featuredMonster: 'monster_003',
-            featuredRate: 0.8,
-            quantity: [2, 5],
-            level: 12,
-        },
-        '13': {
-            rate: 0.06,
-            monsters: ['monster_021', 'monster_001', 'monster_003', 'monster_019'],
-            featuredMonster: 'monster_021',
-            featuredRate: 0.8,
-            quantity: [2, 5],
-            level: 13,
-        },
-        '14': {
-            rate: 0.06,
-            monsters: ['monster_019', 'monster_001', 'monster_003', 'monster_021'],
-            featuredMonster: 'monster_019',
-            featuredRate: 0.8,
-            quantity: [2, 5],
-            level: 14,
-        },
-        '15': {
-            rate: 0.06,
-            monsters: ['monster_019', 'monster_001', 'monster_003', 'monster_021'],
-            quantity: [3, 5],
-            level: 15,
-        },
-        '16': {
-            rate: 0.06,
-            monsters: ['monster_027', 'monster_028', 'monster_021', 'monster_019'],
-            featuredMonster: 'monster_027',
-            featuredRate: 0.8,
-            quantity: [2, 6],
-            level: 16,
-        },
-        '17': {
-            rate: 0.06,
-            monsters: ['monster_028', 'monster_027', 'monster_021', 'monster_019'],
-            featuredMonster: 'monster_028',
-            featuredRate: 0.8,
-            quantity: [2, 6],
-            level: 17,
-        },
-        '18': {
-            rate: 0.06,
-            monsters: ['monster_028', 'monster_027', 'monster_021', 'monster_019'],
-            quantity: [2, 6],
-            level: 18,
-        },
-        '19': {
-            rate: 0.06,
-            monsters: ['monster_016', 'monster_028', 'monster_027', 'monster_021', 'monster_019'],
-            featuredMonster: 'monster_016',
-            featuredRate: 0.8,
-            quantity: [2, 6],
-            level: 19,
-        },
-        '20': {
-            rate: 0.06,
-            monsters: ['monster_016', 'monster_028', 'monster_027', 'monster_021', 'monster_019'],
-            quantity: [3, 6],
-            level: 20,
-        },
     },
     loadedChunks: new Set(),
     chunkGroups: new Map(),
@@ -926,8 +726,6 @@ export const map004Config = {
 
         if (level === 5) this.floor5BossCleared = false;
         if (level === 10) this.floor10BossCleared = false;
-        if (level === 15) this.floor15BossCleared = false;
-        if (level === 20) this.floor20BossCleared = false;
 
         this.nextLevelPortal = assignNextLevelPortal(
             this.collisionMapData,
@@ -971,30 +769,6 @@ export const map004Config = {
                 this.floor10Guard.gridY
             );
         }
-        if (level === 15) {
-            this.ensureNodeSafety(this.floor15Guard.gridX, this.floor15Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData,
-                this.width,
-                this.height,
-                this.origin_point.gridX,
-                this.origin_point.gridY,
-                this.floor15Guard.gridX,
-                this.floor15Guard.gridY
-            );
-        }
-        if (level === 20) {
-            this.ensureNodeSafety(this.floor20Guard.gridX, this.floor20Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData,
-                this.width,
-                this.height,
-                this.origin_point.gridX,
-                this.origin_point.gridY,
-                this.floor20Guard.gridX,
-                this.floor20Guard.gridY
-            );
-        }
         const ox = this.origin_point.gridX;
         const oy = this.origin_point.gridY;
         if (level === 1) {
@@ -1020,30 +794,6 @@ export const map004Config = {
             this.ensureNodeSafety(this.dailyGatherFur.gridX, this.dailyGatherFur.gridY);
         } else {
             this.dailyGatherFur = null;
-        }
-        if (level === 11) {
-            this.deepGatherWoodLv2 = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'wood_lv2_11');
-            this.ensureNodeSafety(this.deepGatherWoodLv2.gridX, this.deepGatherWoodLv2.gridY);
-        } else {
-            this.deepGatherWoodLv2 = null;
-        }
-        if (level === 12) {
-            this.deepGatherThreadLv2 = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'thread_lv2_12');
-            this.ensureNodeSafety(this.deepGatherThreadLv2.gridX, this.deepGatherThreadLv2.gridY);
-        } else {
-            this.deepGatherThreadLv2 = null;
-        }
-        if (level === 13) {
-            this.deepGatherOreLv2 = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'ore_lv2_13');
-            this.ensureNodeSafety(this.deepGatherOreLv2.gridX, this.deepGatherOreLv2.gridY);
-        } else {
-            this.deepGatherOreLv2 = null;
-        }
-        if (level === 14) {
-            this.deepGatherFurLv2 = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'fur_lv2_14');
-            this.ensureNodeSafety(this.deepGatherFurLv2.gridX, this.deepGatherFurLv2.gridY);
-        } else {
-            this.deepGatherFurLv2 = null;
         }
         if (this.nextLevelPortal.active) {
             this.ensureNodeSafety(this.nextLevelPortal.gridX, this.nextLevelPortal.gridY);
@@ -1474,7 +1224,6 @@ export const map004Config = {
             petTexture,
             lastPetMonsterId: null,
             lastPetAnim: null,
-            lastPetScale: null,
             lastName: p.name || p.char_name || "Player",
             lastNameKey: (p.name || p.char_name || "Player") + '|' + remoteAdvTitle,
             lastRenderedMsg: "",
@@ -1497,23 +1246,19 @@ export const map004Config = {
         const pz = petPos.y * this.unitSize;
         remote.petSprite.position.set(px, 0.01, pz);
         remote.petSprite.visible = true;
-        const rawScale = Number(p.active_pet?.scale);
-        const petScale = Math.max(0.5, Math.min(2.5, Number.isFinite(rawScale) ? rawScale : 1));
-        remote.petSprite.scale.set(1.4 * petScale, 1.4 * petScale, 1);
 
         let mIdStr = String(p.active_pet.monster_id);
         const petSkin = resolvePetSkin(mIdStr);
         const anim = petPos.moving ? 'RUN' : 'IDLE';
         if (!Number.isFinite(petSkin)) return;
-        if (remote.lastPetMonsterId === petSkin && remote.lastPetAnim === anim && remote.lastPetScale === petScale) return;
+        if (remote.lastPetMonsterId === petSkin && remote.lastPetAnim === anim) return;
         remote.lastPetMonsterId = petSkin;
         remote.lastPetAnim = anim;
-        remote.lastPetScale = petScale;
         const ctx = remote.petCanvas.getContext('2d');
         ctx.clearRect(0, 0, 128, 128);
         ctx.save();
         ctx.translate(64, 124);
-        map004PetRenderer.draw(ctx, petSkin, anim, 1.2 * petScale, p.face === -1);
+        map004PetRenderer.draw(ctx, petSkin, anim, 1.2, p.face === -1);
         ctx.restore();
         remote.petTexture.needsUpdate = true;
     },
@@ -1807,14 +1552,6 @@ export const map004Config = {
                     this.startFloor10GuardBattle();
                     return;
                 }
-                if (npcHit?.action === 'floor15_guard_battle') {
-                    this.startFloor15GuardBattle();
-                    return;
-                }
-                if (npcHit?.action === 'floor20_guard_battle') {
-                    this.startFloor20GuardBattle();
-                    return;
-                }
                 if (npcHit?.action && GATHER_NPC_ACTIONS.has(npcHit.action)) {
                     this.playFloorNpcDialogue(npcHit);
                     return;
@@ -1939,16 +1676,13 @@ export const map004Config = {
     getGatherTierInfo: function(skillKey, npcCfg) {
         const gatherCfg = GATHER_SKILL_MAP[skillKey];
         if (!gatherCfg) return null;
-        const rewardCfg = gatherCfg.rewardsByAction?.[npcCfg.action];
-        if (!rewardCfg) return null;
         return {
             rate: 0,
             level: 1,
             gatherBattle: true,
             fleeOnly: true,
             gatherSkillKey: skillKey,
-            gatherRewardItemId: rewardCfg.itemId,
-            gatherRequiredSkillLevel: rewardCfg.requiredLevel || 1,
+            gatherRewardItemId: gatherCfg.itemId,
             gatherMpCost: 5,
             gatherSkillExp: 5,
             enemies: [{
@@ -1956,12 +1690,6 @@ export const map004Config = {
                 slotNumber: 38,
             }],
         };
-    },
-
-    getPlayerSkillLevel: function(skillKey) {
-        const list = Array.isArray(window.playerSkills) ? window.playerSkills : [];
-        const row = list.find((s) => s?.skillKey === skillKey);
-        return Math.max(0, Number(row?.level || 0));
     },
 
     startGatherBattle: function(skillKey, npcCfg) {
@@ -1975,16 +1703,6 @@ export const map004Config = {
             return;
         }
         const tierInfo = this.getGatherTierInfo(skillKey, npcCfg);
-        if (!tierInfo) {
-            alert('採集配置錯誤');
-            return;
-        }
-        const currentSkillLv = this.getPlayerSkillLevel(skillKey);
-        const requiredLevel = tierInfo.gatherRequiredSkillLevel || 1;
-        if (currentSkillLv < requiredLevel) {
-            alert(`技能等級不足，需要 ${requiredLevel} 級`);
-            return;
-        }
         this.three.isMovingState = false;
         if (window.player) window.player.isMoving = false;
         if (typeof window.startEncounterBattle === 'function') {
@@ -2075,77 +1793,6 @@ export const map004Config = {
         this.floor10BossCleared = true;
         this.disposeFloorNpcs();
         alert('🎉 恭喜征服第十層地下城！返去安全村莊！');
-        if (typeof window.executeMapTransition === 'function') {
-            window.executeMapTransition('map003', 48, 26);
-        }
-    },
-
-    getFloor15GuardTierInfo: function() {
-        return {
-            level: 15,
-            rate: 0,
-            floor15GuardBattle: true,
-            guaranteedPassItemId: 10,
-            enemies: buildFloorGuardEnemies(this.encounterTiers, '15', 'boss_003').map(e => ({ ...e })),
-        };
-    },
-
-    startFloor15GuardBattle: function() {
-        if (window.isBattling) return;
-        if (this.currentLevel !== 15 || this.floor15BossCleared) return;
-        const tierInfo = this.getFloor15GuardTierInfo();
-        const party = window.myCurrentParty;
-        if (party && party.leader && party.leader !== myId) return;
-        this.three.isMovingState = false;
-        if (window.player) window.player.isMoving = false;
-        if (party && party.leader === myId && typeof sendPartyEncounter === 'function') {
-            sendPartyEncounter(tierInfo);
-            return;
-        }
-        if (typeof window.startEncounterBattle === 'function') {
-            window.startEncounterBattle(tierInfo);
-        }
-    },
-
-    onFloor15GuardVictory: function() {
-        if (this.floor15BossCleared) return;
-        this.floor15BossCleared = true;
-        this.disposeFloorNpcs();
-        this.ascendToFloor(16);
-    },
-
-    getFloor20GuardTierInfo: function() {
-        return {
-            level: 20,
-            rate: 0,
-            floor20GuardBattle: true,
-            guaranteedPassItemId: 11,
-            enemies: buildFloorGuardEnemies(this.encounterTiers, '20', 'boss_004').map(e => ({ ...e })),
-        };
-    },
-
-    startFloor20GuardBattle: function() {
-        if (window.isBattling) return;
-        if (this.currentLevel !== 20 || this.floor20BossCleared) return;
-        const tierInfo = this.getFloor20GuardTierInfo();
-        const party = window.myCurrentParty;
-        if (party && party.leader && party.leader !== myId) return;
-        this.three.isMovingState = false;
-        if (window.player) window.player.isMoving = false;
-        if (party && party.leader === myId && typeof sendPartyEncounter === 'function') {
-            sendPartyEncounter(tierInfo);
-            return;
-        }
-        if (typeof window.startEncounterBattle === 'function') {
-            window.startEncounterBattle(tierInfo);
-        }
-    },
-
-    onFloor20GuardVictory: function() {
-        if (this.floor20BossCleared) return;
-        this.floor20BossCleared = true;
-        this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第二十層地下城！返去安全村莊！');
         if (typeof window.executeMapTransition === 'function') {
             window.executeMapTransition('map003', 48, 26);
         }
@@ -2276,12 +1923,6 @@ export const map004Config = {
         if (this.currentLevel === 10 && !this.floor10BossCleared) {
             list.push({ ...this.floor10Guard, gridX: this.floor10Guard.gridX, gridY: this.floor10Guard.gridY, nameColor: '#ff3333' });
         }
-        if (this.currentLevel === 15 && !this.floor15BossCleared) {
-            list.push({ ...this.floor15Guard, gridX: this.floor15Guard.gridX, gridY: this.floor15Guard.gridY, nameColor: '#c26bff' });
-        }
-        if (this.currentLevel === 20 && !this.floor20BossCleared) {
-            list.push({ ...this.floor20Guard, gridX: this.floor20Guard.gridX, gridY: this.floor20Guard.gridY, nameColor: '#ff3bd1' });
-        }
         if (this.currentLevel === 1 && this.dailyGatherWood) {
             list.push({ ...GATHER_WOOD_NPC, gridX: this.dailyGatherWood.gridX, gridY: this.dailyGatherWood.gridY });
         }
@@ -2293,18 +1934,6 @@ export const map004Config = {
         }
         if (this.currentLevel === 4 && this.dailyGatherFur) {
             list.push({ ...GATHER_FUR_NPC, gridX: this.dailyGatherFur.gridX, gridY: this.dailyGatherFur.gridY });
-        }
-        if (this.currentLevel === 11 && this.deepGatherWoodLv2) {
-            list.push({ ...GATHER_WOOD_LV2_NPC, gridX: this.deepGatherWoodLv2.gridX, gridY: this.deepGatherWoodLv2.gridY });
-        }
-        if (this.currentLevel === 12 && this.deepGatherThreadLv2) {
-            list.push({ ...GATHER_THREAD_LV2_NPC, gridX: this.deepGatherThreadLv2.gridX, gridY: this.deepGatherThreadLv2.gridY });
-        }
-        if (this.currentLevel === 13 && this.deepGatherOreLv2) {
-            list.push({ ...GATHER_ORE_LV2_NPC, gridX: this.deepGatherOreLv2.gridX, gridY: this.deepGatherOreLv2.gridY });
-        }
-        if (this.currentLevel === 14 && this.deepGatherFurLv2) {
-            list.push({ ...GATHER_FUR_LV2_NPC, gridX: this.deepGatherFurLv2.gridX, gridY: this.deepGatherFurLv2.gridY });
         }
         for (const cfg of list) {
             this.spawnSingleFloorNpc(cfg);
@@ -3094,9 +2723,9 @@ export const map004Config = {
     },
 
     checkPortalTrigger: function(x, y) {
-        if (this.currentLevel === 5 || this.currentLevel === 10 || this.currentLevel === 15 || this.currentLevel === 20 || !this.nextLevelPortal.active) return;
+        if (this.currentLevel === 5 || this.currentLevel === 10 || this.currentLevel === 11 || !this.nextLevelPortal.active) return;
         if (x !== this.nextLevelPortal.gridX || y !== this.nextLevelPortal.gridY) return;
-        if (this.currentLevel < 20) {
+        if (this.currentLevel < 10) {
             this.ascendToFloor(this.currentLevel + 1);
         }
     },

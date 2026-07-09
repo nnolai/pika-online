@@ -24,15 +24,6 @@ export const DEEP_ELEMENT_THEMES = {
     9: { name: '虛空', wall: '#4a6cff', wallDark: '#080c1c', floor: '#050810' },
     10: { name: '混沌', wall: '#ff44aa', wallDark: '#220818', floor: '#140610' },
     11: { name: '隱藏層', wall: '#ffd700', wallDark: '#2a2200', floor: '#1a1400' },
-    12: { name: '碧潮', wall: '#11d7c4', wallDark: '#05211f', floor: '#071715' },
-    13: { name: '琥珀', wall: '#ff9e2c', wallDark: '#2a1406', floor: '#190d04' },
-    14: { name: '蒼雷', wall: '#5ba0ff', wallDark: '#0a1630', floor: '#081122' },
-    15: { name: '紫影', wall: '#c26bff', wallDark: '#1b0c2c', floor: '#12081f' },
-    16: { name: '翠毒', wall: '#5cff72', wallDark: '#0b210f', floor: '#081708' },
-    17: { name: '玄冰', wall: '#87d8ff', wallDark: '#071926', floor: '#08121a' },
-    18: { name: '曜紅', wall: '#ff5566', wallDark: '#2b090f', floor: '#17070a' },
-    19: { name: '金砂', wall: '#ffd24a', wallDark: '#2b2108', floor: '#1b1507' },
-    20: { name: '終焉', wall: '#ff3bd1', wallDark: '#290822', floor: '#160712' },
 };
 
 export const DEEP_FLOOR_PORTAL_CANDIDATES = {
@@ -41,15 +32,6 @@ export const DEEP_FLOOR_PORTAL_CANDIDATES = {
     8: [[90, 90], [12, 12], [88, 20]],
     9: [[8, 92], [92, 8], [50, 92]],
     10: [[86, 10], [10, 86], [92, 50]],
-    11: [[88, 14], [14, 88], [90, 90]],
-    12: [[90, 86], [86, 90], [12, 88]],
-    13: [[14, 14], [88, 14], [14, 88]],
-    14: [[90, 50], [50, 90], [12, 50]],
-    15: [[86, 86], [14, 86], [86, 14]],
-    16: [[12, 90], [90, 12], [88, 88]],
-    17: [[90, 90], [12, 12], [50, 92]],
-    18: [[90, 14], [14, 90], [50, 86]],
-    19: [[88, 50], [50, 88], [12, 86]],
 };
 
 export function generateAuthoritativeLayer6() {
@@ -142,147 +124,6 @@ export function generateAuthoritativeLayer11() {
     return grid;
 }
 
-export function generateAuthoritativeLayer12() {
-    const W = 100, H = 100;
-    const grid = makeBorderedGrid(W, H);
-    for (let r = 2; r < H - 2; r++) {
-        for (let c = 2; c < W - 2; c++) {
-            if (r % 9 === 0 && c % 4 !== 0) grid[r][c] = 1;
-            if (c % 9 === 0 && r % 4 !== 0) grid[r][c] = 1;
-            if ((r + c) % 17 === 0 && r > 10 && r < 90 && c > 10 && c < 90) grid[r][c] = 1;
-        }
-    }
-    carveArena(grid, 3, 3, 10, 10);
-    carveArena(grid, 84, 84, 92, 92);
-    return grid;
-}
-
-export function generateAuthoritativeLayer13() {
-    const W = 100, H = 100;
-    const grid = makeBorderedGrid(W, H);
-    for (let r = 2; r < H - 2; r++) {
-        for (let c = 2; c < W - 2; c++) {
-            if (Math.abs(r - 50) === 18 && c > 8 && c < 92) grid[r][c] = 1;
-            if (Math.abs(c - 50) === 18 && r > 8 && r < 92) grid[r][c] = 1;
-            if ((r * 5 + c * 3) % 23 === 0 && r > 12 && r < 88 && c > 12 && c < 88) grid[r][c] = 1;
-        }
-    }
-    carveArena(grid, 47, 47, 53, 53);
-    carveArena(grid, 3, 3, 10, 10);
-    return grid;
-}
-
-export function generateAuthoritativeLayer14() {
-    const W = 100, H = 100;
-    const grid = makeBorderedGrid(W, H);
-    for (let r = 5; r <= 94; r += 6) {
-        for (let c = 2; c < 98; c++) {
-            if ((c + r) % 5 !== 0) grid[r][c] = 1;
-        }
-    }
-    for (let c = 5; c <= 94; c += 6) {
-        for (let r = 2; r < 98; r++) {
-            if ((r + c) % 5 !== 1) grid[r][c] = 1;
-        }
-    }
-    carveArena(grid, 3, 3, 10, 10);
-    carveArena(grid, 88, 46, 95, 54);
-    return grid;
-}
-
-export function generateAuthoritativeLayer15() {
-    const W = 100, H = 100;
-    const grid = makeBorderedGrid(W, H);
-    for (let r = 2; r < H - 2; r++) {
-        for (let c = 2; c < W - 2; c++) {
-            if ((r + c) % 11 === 0 && c > 8 && c < 92) grid[r][c] = 1;
-            if (Math.abs(r - c) === 20 && r > 12 && r < 88) grid[r][c] = 1;
-            if (Math.abs((r + c) - 100) === 20 && r > 12 && r < 88) grid[r][c] = 1;
-        }
-    }
-    carveArena(grid, 44, 44, 56, 56);
-    carveArena(grid, 3, 3, 10, 10);
-    return grid;
-}
-
-export function generateAuthoritativeLayer16() {
-    const W = 100, H = 100;
-    const grid = makeBorderedGrid(W, H);
-    for (let r = 2; r < H - 2; r++) {
-        for (let c = 2; c < W - 2; c++) {
-            if (r % 7 === 0 && c % 3 !== 0) grid[r][c] = 1;
-            if (c % 8 === 0 && r % 3 !== 1) grid[r][c] = 1;
-            if ((r * c) % 29 === 0 && r > 14 && r < 86 && c > 14 && c < 86) grid[r][c] = 1;
-        }
-    }
-    carveArena(grid, 3, 3, 10, 10);
-    carveArena(grid, 84, 84, 92, 92);
-    return grid;
-}
-
-export function generateAuthoritativeLayer17() {
-    const W = 100, H = 100;
-    const grid = makeBorderedGrid(W, H);
-    for (let r = 2; r < H - 2; r++) {
-        for (let c = 2; c < W - 2; c++) {
-            if (Math.abs(r - 50) + Math.abs(c - 50) === 24) grid[r][c] = 1;
-            if ((r + 2 * c) % 19 === 0 && r > 10 && r < 90 && c > 10 && c < 90) grid[r][c] = 1;
-            if ((2 * r + c) % 19 === 0 && r > 10 && r < 90 && c > 10 && c < 90) grid[r][c] = 1;
-        }
-    }
-    carveArena(grid, 46, 46, 54, 54);
-    carveArena(grid, 3, 3, 10, 10);
-    return grid;
-}
-
-export function generateAuthoritativeLayer18() {
-    const W = 100, H = 100;
-    const grid = makeBorderedGrid(W, H);
-    for (let r = 4; r <= 95; r += 8) {
-        for (let c = 2; c < 98; c++) grid[r][c] = 1;
-    }
-    for (let c = 4; c <= 95; c += 8) {
-        for (let r = 2; r < 98; r++) {
-            if (r % 4 !== 0) grid[r][c] = 1;
-        }
-    }
-    for (let i = 12; i <= 88; i += 8) {
-        carveArena(grid, i - 1, i - 1, i + 1, i + 1);
-    }
-    carveArena(grid, 3, 3, 10, 10);
-    return grid;
-}
-
-export function generateAuthoritativeLayer19() {
-    const W = 100, H = 100;
-    const grid = makeBorderedGrid(W, H);
-    for (let r = 2; r < H - 2; r++) {
-        for (let c = 2; c < W - 2; c++) {
-            if (r % 10 === 0 && c > 8 && c < 92) grid[r][c] = 1;
-            if (c % 10 === 0 && r > 8 && r < 92) grid[r][c] = 1;
-            if ((r + c) % 21 === 0 && r > 10 && r < 90 && c > 10 && c < 90) grid[r][c] = 1;
-        }
-    }
-    carveArena(grid, 3, 3, 10, 10);
-    carveArena(grid, 86, 46, 95, 54);
-    return grid;
-}
-
-export function generateAuthoritativeLayer20() {
-    const W = 100, H = 100;
-    const grid = makeBorderedGrid(W, H);
-    for (let r = 2; r < H - 2; r++) {
-        for (let c = 2; c < W - 2; c++) {
-            if (Math.abs(r - c) === 14 && r > 12 && r < 88) grid[r][c] = 1;
-            if (Math.abs((r + c) - 100) === 14 && r > 12 && r < 88) grid[r][c] = 1;
-            if ((r * 7 + c * 5) % 27 === 0 && r > 8 && r < 92 && c > 8 && c < 92) grid[r][c] = 1;
-        }
-    }
-    carveArena(grid, 44, 44, 56, 56);
-    carveArena(grid, 3, 3, 10, 10);
-    return grid;
-}
-
 const DEEP_GENERATORS = {
     6: generateAuthoritativeLayer6,
     7: generateAuthoritativeLayer7,
@@ -290,15 +131,6 @@ const DEEP_GENERATORS = {
     9: generateAuthoritativeLayer9,
     10: generateAuthoritativeLayer10,
     11: generateAuthoritativeLayer11,
-    12: generateAuthoritativeLayer12,
-    13: generateAuthoritativeLayer13,
-    14: generateAuthoritativeLayer14,
-    15: generateAuthoritativeLayer15,
-    16: generateAuthoritativeLayer16,
-    17: generateAuthoritativeLayer17,
-    18: generateAuthoritativeLayer18,
-    19: generateAuthoritativeLayer19,
-    20: generateAuthoritativeLayer20,
 };
 
 export function resolveDeepLayerGenerator(level) {
@@ -306,6 +138,6 @@ export function resolveDeepLayerGenerator(level) {
 }
 
 export function resolveDeepThemeIndex(level) {
-    if (level >= 6 && level <= 20) return level;
+    if (level >= 6 && level <= 11) return level;
     return null;
 }

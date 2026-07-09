@@ -2043,8 +2043,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             const petAnimSpeed = (u.moving || u.isFleeing) ? 1 : (u.combatSlowMove ? 2 : 1);
             const petSkin = resolvePetSkin(u.monsterKey || (u.pet_id ? `monster_${String(u.pet_id).padStart(3, '0')}` : null), MonsterDB);
             const tintOpts = u.monsterKey ? { monsterKey: u.monsterKey, monsterDb: MonsterDB } : {};
-            const renderScale = Math.max(0.5, Math.min(2.5, Number(u.renderScale) || 1));
-            this.petRenderer.draw(targetCtx, petSkin, petAnim, PET_DRAW_SCALE * renderScale, petFlip, petAnimSpeed, tintOpts);
+            this.petRenderer.draw(targetCtx, petSkin, petAnim, PET_DRAW_SCALE, petFlip, petAnimSpeed, tintOpts);
             targetCtx.restore();
         }
 
