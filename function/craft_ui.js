@@ -202,6 +202,98 @@
         window.ArmorCraftConfig = embeddedArmorCraftConfig;
     }
 
+    function buildEmbeddedPotionCraftConfig() {
+        const CRAFT_BASE = { hp_potion: 500, mp_potion: 510 };
+        const CRAFT_SKILL_MAP = {
+            life_craft_hp_potion: 'hp_potion',
+            life_craft_mp_potion: 'mp_potion',
+        };
+        const HP_IMPRINT_ID = 251;
+        const MP_IMPRINT_ID = 202;
+        const MP_COST = 10;
+        function getHpPotionMaterialId(tier) {
+            const t = Math.max(1, Math.min(10, parseInt(tier, 10) || 1));
+            if (t === 1) return 3;
+            if (t === 2) return 32;
+            return 500 + t - 1;
+        }
+        function getMpPotionMaterialId(tier) {
+            const t = Math.max(1, Math.min(10, parseInt(tier, 10) || 1));
+            if (t === 1) return 3;
+            if (t === 2) return 33;
+            return 510 + t - 1;
+        }
+        function getImprintId(craftClass) {
+            return craftClass === 'mp_potion' ? MP_IMPRINT_ID : HP_IMPRINT_ID;
+        }
+        function getCraftRecipe(craftClass, tier, getItemName) {
+            const cls = craftClass === 'mp_potion' ? 'mp_potion' : 'hp_potion';
+            const t = Math.max(1, Math.min(10, parseInt(tier, 10) || 1));
+            const matId = cls === 'mp_potion' ? getMpPotionMaterialId(t) : getHpPotionMaterialId(t);
+            const materials = [
+                { itemId: matId, qty: 1 },
+                { itemId: getImprintId(cls), qty: 1 },
+            ];
+            if (typeof getItemName === 'function') {
+                materials.forEach((m) => {
+                    m.label = getItemName(m.itemId) || ('物品' + m.itemId);
+                });
+            }
+            return { tier: t, materials, mpCost: MP_COST };
+        }
+        function getCraftOutputItemId(craftClass, tier) {
+            const base = CRAFT_BASE[craftClass];
+            if (!base) return null;
+            const t = Math.max(1, Math.min(10, parseInt(tier, 10) || 1));
+            return base + t;
+        }
+        function getCraftClassForSkill(skillKey) {
+            return CRAFT_SKILL_MAP[skillKey] || null;
+        }
+        function computePotionCraftSkillExp(skillLv, tier) {
+            const diff = (skillLv || 1) - (tier || 1);
+            if (diff <= 0) return 10;
+            if (diff === 1) return 5;
+            return 0;
+        }
+        function formatRecipeSummary(recipe) {
+            if (!recipe?.materials?.length) return '';
+            const parts = recipe.materials.map((m) => (m.label || ('#' + m.itemId)) + '×' + m.qty);
+            parts.push('MP ' + recipe.mpCost);
+            return parts.join('、');
+        }
+        function formatRecipeDetailLines(craftClass, getItemName) {
+            const lines = [];
+            for (let t = 1; t <= 3; t++) {
+                const r = getCraftRecipe(craftClass, t, getItemName);
+                lines.push('LV' + t + '：' + formatRecipeSummary(r));
+            }
+            if (craftClass === 'hp_potion') {
+                lines.push('LV4–10：上一級體力藥×1 + 妖草曼陀羅印記×1，MP 10');
+            } else {
+                lines.push('LV4–10：上一級魔力藥×1 + 妖嬈曼陀羅印記×1，MP 10');
+            }
+            lines.push('技能 EXP：同級 +10、低一級 +5、低兩級 +0');
+            return lines.join('\n');
+        }
+        return {
+            CRAFT_BASE,
+            CRAFT_SKILL_MAP,
+            MP_COST,
+            getCraftRecipe,
+            getCraftOutputItemId,
+            getCraftClassForSkill,
+            computePotionCraftSkillExp,
+            formatRecipeSummary,
+            formatRecipeDetailLines,
+        };
+    }
+
+    const embeddedPotionCraftConfig = buildEmbeddedPotionCraftConfig();
+    if (typeof window !== 'undefined' && !window.PotionCraftConfig) {
+        window.PotionCraftConfig = embeddedPotionCraftConfig;
+    }
+
     const STYLE_ID = 'craft-ui-styles';
 
     function ensureStyles() {
@@ -261,11 +353,16 @@
         if (wCfg.getCraftClassForSkill(skillKey)) return 'weapon';
         const aCfg = window.ArmorCraftConfig || embeddedArmorCraftConfig;
         if (aCfg.getCraftClassForSkill(skillKey)) return 'armor';
+        const pCfg = window.PotionCraftConfig || embeddedPotionCraftConfig;
+        if (pCfg.getCraftClassForSkill(skillKey)) return 'potion';
         return null;
     }
 
     function isCraftMaterial(dbData, itemId) {
         const id = Number(itemId);
+        if (id === 3 || id === 32 || id === 33 || id === 251 || id === 202) return true;
+        if (id >= 501 && id <= 519) return true;
+        if (id >= 511 && id <= 519) return true;
         if (id >= 301 && id <= 310) return true;
         if (id >= 311 && id <= 320) return true;
         if (id >= 321 && id <= 330) return true;
@@ -290,6 +387,9 @@
             if (this.craftKind === 'armor') {
                 return window.ArmorCraftConfig || embeddedArmorCraftConfig;
             }
+            if (this.craftKind === 'potion') {
+                return window.PotionCraftConfig || embeddedPotionCraftConfig;
+            }
             return window.WeaponCraftConfig || embeddedWeaponCraftConfig;
         },
 
@@ -310,7 +410,7 @@
         buildRecipe: function () {
             const cfg = this.getCfg();
             const craftClass = this.getCraftClass();
-            if (this.craftKind === 'armor') {
+            if (this.craftKind === 'armor' || this.craftKind === 'potion') {
                 return cfg.getCraftRecipe(craftClass, this.tier, getItemName);
             }
             return cfg.getCraftRecipe(this.tier, getItemName);
@@ -425,7 +525,8 @@
             this.refreshSkillLevel();
             const maxTier = this.getMaxCraftTier();
             if (this.tier > maxTier) {
-                const targetLabel = this.craftKind === 'armor' ? '裝備' : '武器';
+                const targetLabel = this.craftKind === 'armor' ? '裝備'
+                    : (this.craftKind === 'potion' ? '藥水' : '武器');
                 return '製作技能需達 LV' + this.tier + ' 才能製作 LV' + this.tier + ' ' + targetLabel;
             }
             const recipe = this.getRecipe();
@@ -453,15 +554,22 @@
             const previewStats = window.WeaponInstanceStats
                 ? window.WeaponInstanceStats.formatStatsRangePreview(outDb)
                 : '';
-            const expGain = cfg.computeCraftSkillExp(this.skillLv, this.tier);
+            const expGain = this.craftKind === 'potion'
+                ? cfg.computePotionCraftSkillExp(this.skillLv, this.tier)
+                : cfg.computeCraftSkillExp(this.skillLv, this.tier);
             const needLine = cfg.formatRecipeSummary(recipe);
             const curMp = this.getPlayerMp();
             const maxMp = Math.max(0, Number(window.player?.maxMp ?? curMp));
             const mpOk = curMp >= recipe.mpCost;
             const mpLineClass = mpOk ? '' : ' craft-mp-warn';
-            const tierLabel = this.craftKind === 'armor' ? '選擇裝備等級' : '選擇武器等級';
-            const defaultTarget = this.craftKind === 'armor' ? ('裝備 LV' + this.tier) : ('武器 LV' + this.tier);
-            const emptyInvMsg = '背包沒有木／礦／皮／線材料';
+            const tierLabel = this.craftKind === 'armor' ? '選擇裝備等級'
+                : (this.craftKind === 'potion' ? '選擇藥水等級' : '選擇武器等級');
+            const defaultTarget = this.craftKind === 'armor' ? ('裝備 LV' + this.tier)
+                : (this.craftKind === 'potion' ? ('藥水 Lv' + this.tier) : ('武器 LV' + this.tier));
+            const emptyInvMsg = this.craftKind === 'potion'
+                ? '背包沒有藥水／印記材料'
+                : '背包沒有木／礦／皮／線材料';
+            const titleIcon = this.craftKind === 'potion' ? '🧪' : '🔨';
 
             let tierBtns = '';
             for (let t = 1; t <= maxTier; t++) {
@@ -487,7 +595,7 @@
 
             this.overlay.innerHTML =
                 '<div class="craft-panel" onclick="event.stopPropagation()">' +
-                    '<div class="craft-title">🔨 ' + this.skillName + ' <span style="font-size:12px;">Lv.' + this.skillLv + '</span></div>' +
+                    '<div class="craft-title">' + titleIcon + ' ' + this.skillName + ' <span style="font-size:12px;">Lv.' + this.skillLv + '</span></div>' +
                     '<div style="text-align:center;font-size:10px;color:#5d4037;">' + tierLabel + '</div>' +
                     '<div class="craft-tier-row">' + tierBtns + '</div>' +
                     '<div class="craft-mat-row">' + matSlots + '</div>' +
@@ -727,10 +835,14 @@
                 }));
             const submitBtn = this.overlay && this.overlay.querySelector('#craft-submit-btn');
             if (submitBtn) submitBtn.disabled = true;
-            const endpoint = this.craftKind === 'armor' ? '/craft-armor' : '/craft-weapon';
-            const tierField = this.craftKind === 'armor' ? 'armorTier' : 'weaponTier';
-            const failMsg = this.craftKind === 'armor' ? '製作失敗' : '鍛造失敗';
-            const okMsg = this.craftKind === 'armor' ? '製作成功' : '鍛造成功';
+            const endpoint = this.craftKind === 'armor' ? '/craft-armor'
+                : (this.craftKind === 'potion' ? '/craft-potion' : '/craft-weapon');
+            const tierField = this.craftKind === 'armor' ? 'armorTier'
+                : (this.craftKind === 'potion' ? 'potionTier' : 'weaponTier');
+            const failMsg = this.craftKind === 'armor' ? '製作失敗'
+                : (this.craftKind === 'potion' ? '調配失敗' : '鍛造失敗');
+            const okMsg = this.craftKind === 'armor' ? '製作成功'
+                : (this.craftKind === 'potion' ? '調配成功' : '鍛造成功');
             try {
                 const body = { charId, skillKey: this.skillKey, materials };
                 body[tierField] = this.tier;

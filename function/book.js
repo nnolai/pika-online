@@ -682,7 +682,7 @@ function initBookSystem() {
         HTML_TO_SQL_MAP: { head: 21, weapon: 22, body: 23, feet: 24, acc1: 25, acc2: 26, acc3: 27, acc4: 28 },
         SQL_TO_HTML_MAP: { 21: 'head', 22: 'weapon', 23: 'body', 24: 'feet', 25: 'acc1', 26: 'acc2', 27: 'acc3', 28: 'acc4' },
         EQUIPPABLE_TYPES: ['weapon', 'armor', 'head', 'feet', 'acc', 'body'],
-        USABLE_TYPES: ['consumable', 'consume', 'pet_command'],
+        USABLE_TYPES: ['consumable', 'consume', 'pet_command', 'pet_skill_upgrade'],
         dragData: {
             sourceType: null,
             startIndex: null,
@@ -1092,6 +1092,8 @@ function initBookSystem() {
         },
 
         calcPetAbsoluteBP: function(pet) {
+            const pack = this.getPetRefinementPack(pet);
+            if (pack) return pack.refinedBP;
             const totalBP = 40 + ((pet.level || 1) - 1) * 5;
             const growth = pet.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };
             const sum = Object.values(growth).reduce((a, b) => a + b, 0) || 1;
@@ -1100,8 +1102,24 @@ function initBookSystem() {
             return abs;
         },
 
+        getPetRefinementPack: function(pet) {
+            const fn = window.PetRefinementFromCommands?.buildPetCombatFromPet;
+            if (!fn || !pet) return null;
+            return fn(pet, (key) => {
+                if (window.SKILL_DATABASE?.[key]) return window.SKILL_DATABASE[key];
+                return window.PetRefinementFromCommands?.getRefinementSkillMeta?.(key) || null;
+            });
+        },
+
+        petRefinementHint: function(value, suffix) {
+            const n = Number(value) || 0;
+            if (!n) return '';
+            return ' <span style="font-size:9px;color:#b15b00">(+' + n + suffix + ')</span>';
+        },
+
         calculatePetCombatStats: function(pet) {
-            const bp = this.calcPetAbsoluteBP(pet);
+            const pack = this.getPetRefinementPack(pet);
+            const bp = pack ? pack.refinedBP : this.calcPetAbsoluteBP(pet);
             const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
             const f = Math.floor;
             const atk = f(20 + v + s * 3 + t * 0.5 + a * 0.5 + m * 1.5);
@@ -1109,8 +1127,10 @@ function initBookSystem() {
             const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75);
             const minDmg = Math.max(1, f(atk * 0.1));
             const refAgi = 40;
-            const hitVsRef = Math.min(95, this.calcPhysicalHitRate(agi, refAgi));
-            const beHitVsRef = Math.max(5, Math.min(95, this.calcPhysicalHitRate(refAgi, agi)));
+            const hitBonus = pack?.pctBonus?.hit || 0;
+            const evadeBonus = pack?.pctBonus?.evade || 0;
+            const hitVsRef = Math.min(95, this.calcPhysicalHitRate(agi, refAgi) + hitBonus);
+            const beHitVsRef = Math.max(5, Math.min(95, this.calcPhysicalHitRate(refAgi, agi) - evadeBonus));
             return {
                 maxHp: f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m),
                 maxMp: f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20),
@@ -1121,6 +1141,10 @@ function initBookSystem() {
                 hitVsRef,
                 beHitVsRef,
                 dodgeVsRef: 100 - beHitVsRef,
+                bpBonus: pack?.bpBonus || null,
+                pctBonus: pack?.pctBonus || null,
+                statDelta: pack?.statDelta || null,
+                baseBP: pack?.baseBP || null,
             };
         },
 
@@ -1192,6 +1216,16 @@ function initBookSystem() {
                 const fallbackNames = {
                     ml_v2_combo: '連擊',
                     ml_v2_power_slash: '強力斬',
+                    ml_v2_counter_stance: '主動反擊',
+                    life_vit_refinement: '體力精修',
+                    life_hit_refinement: '命中精修',
+                    life_evade_refinement: '閃避精修',
+                    life_crit_refinement: '暴擊精修',
+                    life_ctr_refinement: '反擊精修',
+                    life_str_refinement: '力量精修',
+                    life_tgh_refinement: '強度精修',
+                    life_agi_refinement: '速度精修',
+                    life_mag_refinement: '魔法精修',
                     ml_v2_magic_earth: '落石魔法',
                     ml_v2_magic_fire: '火焰魔法',
                     ml_v2_magic_water: '水螺旋魔法',
@@ -1206,7 +1240,25 @@ function initBookSystem() {
                 const label = dbName ? `${dbName} Lv${lv}` : `${skillKey} Lv${lv}`;
                 const isMagic = skillKey.startsWith('ml_v2_magic_') || skillKey.startsWith('ml_v2_group_magic_');
                 const isTechnique = skillKey === 'ml_v2_combo' || skillKey === 'ml_v2_power_slash'
+                    || skillKey === 'ml_v2_counter_stance'
                     || skillKey === 'ml_combo' || skillKey === 'ml_power_slash';
+                const meta = window.SKILL_DATABASE?.[skillKey]
+                    || window.PetRefinementFromCommands?.getRefinementSkillMeta?.(skillKey);
+                const isRefinement = meta?.subCategory === 'refinement'
+                    || meta?.skillKind === 'hit_refinement'
+                    || meta?.skillKind === 'evade_refinement'
+                    || meta?.skillKind === 'crit_refinement'
+                    || meta?.skillKind === 'ctr_refinement'
+                    || meta?.skillKind === 'bp_refinement';
+                if (isRefinement) {
+                    return {
+                        cls: 'def',
+                        name: label,
+                        sub: '精修指令（防禦）',
+                        type: 'def',
+                        forced: false,
+                    };
+                }
                 const skillLv = Math.max(1, parseInt(lv, 10) || 1);
                 const mpSub = isTechnique ? ` · MP ${skillLv * 5}` : '';
                 return {
@@ -2083,6 +2135,11 @@ function initBookSystem() {
                 return;
             }
 
+            if (ctx.dbData?.type === 'pet_skill_upgrade') {
+                await this.usePetSkillUpgradeItemFromDetail();
+                return;
+            }
+
             if (window.isBattling || window.isInTrade) return alert('目前無法使用');
 
             const username = this.getUsername();
@@ -2251,6 +2308,126 @@ function initBookSystem() {
                 await this.renderInventoryPage();
             } catch (e) {
                 console.error('use-pet-command-item failed', e);
+                alert('連線失敗');
+            }
+        },
+
+        usePetSkillUpgradeItemFromDetail: async function() {
+            const ctx = this.detailContext;
+            if (!ctx || ctx.source !== 'inv' || ctx.dbData?.type !== 'pet_skill_upgrade') return;
+            const tier = Number(ctx.dbData.petSkillUpgradeTier);
+            if (!tier) return;
+            const charId = this.getCharId();
+            if (!charId) return;
+            this.closeItemDetail();
+            const pets = await this.fetchPets(charId);
+            if (!pets.length) {
+                alert('你還沒有寵物');
+                return;
+            }
+            this._petSkillUpgradeCtx = {
+                tier,
+                itemName: ctx.dbData.name,
+                instanceId: ctx.item.instanceId,
+            };
+            this.renderPetSkillUpgradePickPet(pets);
+        },
+
+        renderPetSkillUpgradePickPet: function(pets) {
+            this.petAnimationManager.stop();
+            const menu = document.getElementById('parchment-menu');
+            const ctx = this._petSkillUpgradeCtx;
+            if (!ctx) return this.renderInventoryPage();
+            const rows = pets.map(p =>
+                `<div class="pet-card" onclick="BookSystem.renderPetSkillUpgradePickSlot(${p.pet_id})">
+                    <div class="pet-image"><canvas class="pet-canvas" data-monster-id="${p.monster_id}" width="40" height="40"></canvas></div>
+                    <div><div style="font-weight:bold;">${p.pet_name || p.name || '寵物'}</div><div style="font-size:10px;">Lv.${p.level || 1}</div></div>
+                </div>`
+            ).join('');
+            menu.innerHTML =
+                '<div class="menu-title">🐾 選擇寵物</div>' +
+                `<div style="font-size:11px;text-align:center;margin-bottom:8px;color:#4a3728;">使用「${ctx.itemName}」</div>` +
+                rows +
+                '<div class="menu-item" style="margin-top:10px;" onclick="BookSystem.renderInventoryPage()">⬅️ 取消</div>';
+            document.querySelectorAll('.pet-canvas').forEach(canvas => {
+                this.petAnimationManager.add(canvas, canvas.dataset.monsterId, 0.55, 'run');
+            });
+            this.petAnimationManager.start();
+        },
+
+        renderPetSkillUpgradePickSlot: async function(petId) {
+            const ctx = this._petSkillUpgradeCtx;
+            const charId = this.getCharId();
+            if (!ctx || !charId) return;
+            const pets = await this.fetchPets(charId);
+            const pet = pets.find(p => Number(p.pet_id) === Number(petId));
+            if (!pet) {
+                alert('找不到寵物');
+                return;
+            }
+            const tier = ctx.tier;
+            const cmds = Array.isArray(pet.ai_commands) ? pet.ai_commands.slice(0, 20) : [];
+            while (cmds.length < 20) cmds.push('standby');
+            const canUpgrade = (cmd) => {
+                const m = String(cmd || '').match(/^skill_(.+)_lv(\d+)$/);
+                return m && (parseInt(m[2], 10) || 0) === tier && tier < 10;
+            };
+            const hasAny = cmds.some(canUpgrade);
+            if (!hasAny) {
+                alert(`「${pet.pet_name || pet.name}」沒有可升級的 Lv${tier} 技能格`);
+                return;
+            }
+            this.petAnimationManager.stop();
+            const menu = document.getElementById('parchment-menu');
+            const cards = cmds.map((cmd, idx) => {
+                const meta = this.getCommandCardMeta(cmd);
+                const pick = canUpgrade(cmd);
+                const nextMeta = pick ? this.getCommandCardMeta(cmd.replace(/_lv\d+$/, `_lv${tier + 1}`)) : null;
+                const cls = 'command-card ' + meta.cls + (pick ? ' selectable' : ' disabled');
+                const onclick = pick ? ` onclick="BookSystem.confirmPetSkillUpgradeSlot(${petId}, ${idx})"` : '';
+                return `<div class="${cls}"${onclick}>` +
+                    `<div class="command-slot">#${idx + 1}</div>` +
+                    `<div class="command-name">${meta.name}</div>` +
+                    `<div class="command-sub">${pick && nextMeta ? `→ ${nextMeta.name}` : meta.sub}</div>` +
+                    (pick ? '<div class="command-force-tag">可升級</div>' : '') +
+                '</div>';
+            }).join('');
+            this._petSkillUpgradePickList = pets;
+            menu.innerHTML =
+                '<div class="menu-title">🧠 選擇指令格</div>' +
+                `<div style="font-size:12px;font-weight:bold;color:#2b1a0a;text-align:center;">${pet.pet_name || pet.name} · 點選 Lv${tier} 技能格</div>` +
+                '<div class="command-grid">' + cards + '</div>' +
+                '<div class="menu-item" style="margin-top:10px;" onclick="BookSystem.renderPetSkillUpgradePickPet(BookSystem._petSkillUpgradePickList)">⬅️ 返回選寵物</div>';
+        },
+
+        confirmPetSkillUpgradeSlot: async function(petId, slotIndex) {
+            const ctx = this._petSkillUpgradeCtx;
+            const username = this.getUsername();
+            const charId = this.getCharId();
+            if (!ctx || !username || !charId) return;
+            try {
+                const res = await fetch(this.API_BASE + '/use-pet-skill-upgrade-item', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username,
+                        charId,
+                        instanceId: ctx.instanceId,
+                        petId,
+                        slotIndex,
+                    }),
+                });
+                const data = await res.json();
+                if (!data.success) {
+                    alert(data.message || '使用失敗');
+                    return;
+                }
+                alert(`成功！第 ${slotIndex + 1} 格技能已升級`);
+                this._petSkillUpgradeCtx = null;
+                this._petSkillUpgradePickList = null;
+                await this.renderInventoryPage();
+            } catch (e) {
+                console.error('use-pet-skill-upgrade-item failed', e);
                 alert('連線失敗');
             }
         },
@@ -2794,6 +2971,10 @@ function initBookSystem() {
              const originalName = (window.MonsterDB && window.MonsterDB[pet.monster_id]) ? window.MonsterDB[pet.monster_id].name : pet.pet_name;
 
              const absoluteBP = this.calcPetAbsoluteBP(pet);
+             const pack = this.getPetRefinementPack(pet);
+             const baseBP = pack?.baseBP || absoluteBP;
+             const bpBonus = pack?.bpBonus || {};
+             const statDelta = pack?.statDelta || {};
              const currentBP = {
                  vit: Math.floor(absoluteBP.vit || 0),
                  str: Math.floor(absoluteBP.str || 0),
@@ -2801,11 +2982,18 @@ function initBookSystem() {
                  agi: Math.floor(absoluteBP.agi || 0),
                  mag: Math.floor(absoluteBP.mag || 0)
              };
+             const baseBPFloored = {
+                 vit: Math.floor(baseBP.vit || 0),
+                 str: Math.floor(baseBP.str || 0),
+                 tgh: Math.floor(baseBP.tgh || 0),
+                 agi: Math.floor(baseBP.agi || 0),
+                 mag: Math.floor(baseBP.mag || 0)
+             };
              const petEleHTML = this.buildElementGridHTML(this.getPetElementAttributes(pet));
 
              const combat = this.calculatePetCombatStats(pet);
-             const critRate = this.computeBookCritRate(pet);
-             const counterRate = this.computeBookCounterRate(pet);
+             const critRate = this.computeBookCritRate({ critBonus: combat.pctBonus?.crit || 0 });
+             const counterRate = this.computeBookCounterRate({ ctrBonus: combat.pctBonus?.ctr || 0 });
              const sizeInfo = this.getPetSizeLabel(pet);
 
              const displayHp = Math.min(Number(pet.hp) || 0, combat.maxHp);
@@ -2818,8 +3006,12 @@ function initBookSystem() {
              let bpContentHTML = "";
              const attrMap = { vit: "體力", str: "力量", tgh: "強度", agi: "速度", mag: "魔法" };
              for (let key in attrMap) {
-                bpContentHTML += `<div class="stat-row"><span>${attrMap[key]}</span><span class="stat-val">${currentBP[key] || 0}</span></div>`;
+                const bonus = Math.max(0, Math.round((currentBP[key] || 0) - (baseBPFloored[key] || 0)));
+                bpContentHTML += `<div class="stat-row"><span>${attrMap[key]}</span><span class="stat-val">${Math.floor(currentBP[key] || 0)}${bonus ? this.petRefinementHint(bonus, ' 精修') : ''}</span></div>`;
              }
+             const atkHint = statDelta.atk ? this.petRefinementHint(statDelta.atk, ' 精修') : '';
+             const defHint = statDelta.def ? this.petRefinementHint(statDelta.def, ' 精修') : '';
+             const agiHint = statDelta.agi ? this.petRefinementHint(statDelta.agi, ' 精修') : '';
 
              let nameSectionHTML = '';
              let actionButtonsHTML = '';
@@ -2882,9 +3074,9 @@ function initBookSystem() {
                 <div class="stat-section">核心戰鬥數據</div>
                 <div class="stat-row"><span>身高大小</span><span class="stat-val">${sizeInfo.label} (Lv.${sizeInfo.level})</span></div>
                 <div class="stat-row"><span>尺寸倍率</span><span class="stat-val">x${sizeInfo.scale.toFixed(2)}</span></div>
-                <div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">${combat.atk}</span></div>
-                <div class="stat-row"><span>防禦 DEF</span><span class="stat-val">${combat.def}</span></div>
-                <div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">${combat.agi}</span></div>
+                <div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">${combat.atk}${atkHint}</span></div>
+                <div class="stat-row"><span>防禦 DEF</span><span class="stat-val">${combat.def}${defHint}</span></div>
+                <div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">${combat.agi}${agiHint}</span></div>
                 <div class="stat-row"><span style="font-size:9px;color:#6b5344">其餘命中/閃避/暴擊/反擊請看詳細頁</span><span></span></div>
                 <div class="stat-section">基礎配點比例 (BP)</div>
                 ${bpContentHTML}
@@ -2944,8 +3136,19 @@ function initBookSystem() {
             this.petAnimationManager.stop();
             const menu = document.getElementById('parchment-menu');
             const combat = this.calculatePetCombatStats(pet);
-            const critRate = this.computeBookCritRate(pet);
-            const counterRate = this.computeBookCounterRate(pet);
+            const pctBonus = combat.pctBonus || {};
+            const statDelta = combat.statDelta || {};
+            const critRate = this.computeBookCritRate({ critBonus: pctBonus.crit || 0 });
+            const counterRate = this.computeBookCounterRate({ ctrBonus: pctBonus.ctr || 0 });
+            const atkHint = statDelta.atk ? this.petRefinementHint(statDelta.atk, ' 精修') : '';
+            const defHint = statDelta.def ? this.petRefinementHint(statDelta.def, ' 精修') : '';
+            const agiHint = statDelta.agi ? this.petRefinementHint(statDelta.agi, ' 精修') : '';
+            const hpHint = statDelta.hp ? this.petRefinementHint(statDelta.hp, ' 精修') : '';
+            const mpHint = statDelta.mp ? this.petRefinementHint(statDelta.mp, ' 精修') : '';
+            const hitHint = pctBonus.hit ? this.petRefinementHint(pctBonus.hit, '% 精修') : '';
+            const evadeHint = pctBonus.evade ? this.petRefinementHint(pctBonus.evade, '% 精修') : '';
+            const critHint = pctBonus.crit ? this.petRefinementHint(pctBonus.crit, '% 精修') : '';
+            const ctrHint = pctBonus.ctr ? this.petRefinementHint(pctBonus.ctr, '% 精修') : '';
             const displayHp = Math.min(Number(pet.hp) || 0, combat.maxHp);
             const displayMp = Math.min(Number(pet.mp) || 0, combat.maxMp);
             const hpPer = Math.min(100, (displayHp / combat.maxHp) * 100);
@@ -2963,8 +3166,8 @@ function initBookSystem() {
                     </div>
                     <div class="info-box">
                         <div style="font-size:13px; font-weight:bold; color:#2b1a0a;">${pet.pet_name} <span style="color:#d35400; font-size:10px;">Lv.${pet.level}</span></div>
-                        <div class="bar-container"><div class="bar-text">${displayHp} / ${combat.maxHp}</div><div class="bar-fill hp-bg" style="width:${hpPer}%"></div></div>
-                        <div class="bar-container"><div class="bar-text">${displayMp} / ${combat.maxMp}</div><div class="bar-fill mp-bg" style="width:${mpPer}%"></div></div>
+                        <div class="bar-container"><div class="bar-text">${displayHp} / ${combat.maxHp}${hpHint}</div><div class="bar-fill hp-bg" style="width:${hpPer}%"></div></div>
+                        <div class="bar-container"><div class="bar-text">${displayMp} / ${combat.maxMp}${mpHint}</div><div class="bar-fill mp-bg" style="width:${mpPer}%"></div></div>
                     </div>
                 </div>
                 <div style="font-size:10px; font-weight:bold; display:flex; justify-content:space-between; color:#5c4731;"><span>EXP</span><span>${expProg.current} / ${expProg.span}</span></div>
@@ -2973,16 +3176,16 @@ function initBookSystem() {
                     <div class="stat-section">核心戰鬥屬性</div>
                     <div class="stat-row"><span>身高大小</span><span class="stat-val">${sizeInfo.label} (Lv.${sizeInfo.level})</span></div>
                     <div class="stat-row"><span>尺寸倍率</span><span class="stat-val">x${sizeInfo.scale.toFixed(2)}</span></div>
-                    <div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">${combat.atk}</span></div>
-                    <div class="stat-row"><span>防禦 DEF</span><span class="stat-val">${combat.def}</span></div>
-                    <div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">${combat.agi}</span></div>
+                    <div class="stat-row"><span>攻擊 ATK</span><span class="stat-val">${combat.atk}${atkHint}</span></div>
+                    <div class="stat-row"><span>防禦 DEF</span><span class="stat-val">${combat.def}${defHint}</span></div>
+                    <div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">${combat.agi}${agiHint}</span></div>
                     <div class="stat-row"><span>保底傷害</span><span class="stat-val">${combat.minDmg}</span></div>
-                    <div class="stat-row"><span>攻擊命中</span><span class="stat-val">${combat.hitVsRef}%</span></div>
+                    <div class="stat-row"><span>攻擊命中</span><span class="stat-val">${combat.hitVsRef}%${hitHint}</span></div>
                     <div class="stat-row"><span>被物理命中</span><span class="stat-val">${combat.beHitVsRef}%</span></div>
-                    <div class="stat-row"><span>物理閃避</span><span class="stat-val">${combat.dodgeVsRef}%</span></div>
-                    <div class="stat-row"><span>暴擊率</span><span class="stat-val">${critRate}%</span></div>
-                    <div class="stat-row"><span>反擊率</span><span class="stat-val">${counterRate}%</span></div>
-                    <div class="detail-hint">寵物沿用戰鬥系統基礎值：暴擊/反擊 5%。</div>
+                    <div class="stat-row"><span>物理閃避</span><span class="stat-val">${combat.dodgeVsRef}%${evadeHint}</span></div>
+                    <div class="stat-row"><span>暴擊率</span><span class="stat-val">${critRate}%${critHint}</span></div>
+                    <div class="stat-row"><span>反擊率</span><span class="stat-val">${counterRate}%${ctrHint}</span></div>
+                    <div class="detail-hint">寵物沿用戰鬥系統基礎值：暴擊/反擊 5%；指令格精修可疊加（含同種）。</div>
                 </div>
                 ${petEleHTML}
                 <div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #4d7ec4, #2e538a); color:white;" onclick='BookSystem.renderPetStatusPage(${petDataString})'>⬅️ 返回寵物狀態</div>
@@ -3326,6 +3529,14 @@ function initBookSystem() {
                 });
                 desc = recipeLines + '\n\n' + desc;
             }
+            if (sk.meta && sk.meta.skillKind === 'potion_craft' && window.PotionCraftConfig) {
+                const craftClass = sk.meta.craftClass || window.PotionCraftConfig.getCraftClassForSkill(skillKey);
+                const recipeLines = window.PotionCraftConfig.formatRecipeDetailLines(craftClass, function (id) {
+                    const d = window.ITEM_DATABASE && window.ITEM_DATABASE[String(id)];
+                    return d && d.name;
+                });
+                desc = recipeLines + '\n\n' + desc;
+            }
             const existing = document.getElementById('skill-detail-overlay');
             if (existing) existing.remove();
             const overlay = document.createElement('div');
@@ -3545,10 +3756,12 @@ function initBookSystem() {
             });
             if (craftSk?.meta?.skillKind === 'weapon_craft' ||
                 craftSk?.meta?.skillKind === 'armor_craft' ||
+                craftSk?.meta?.skillKind === 'potion_craft' ||
                 skillKey === 'life_craft_sword' || skillKey === 'life_craft_axe' ||
                 skillKey === 'life_craft_spear' || skillKey === 'life_craft_bow' ||
                 skillKey === 'life_craft_body' || skillKey === 'life_craft_feet' ||
-                skillKey === 'life_craft_head' || skillKey === 'life_craft_mage_head') {
+                skillKey === 'life_craft_head' || skillKey === 'life_craft_mage_head' ||
+                skillKey === 'life_craft_hp_potion' || skillKey === 'life_craft_mp_potion') {
                 if (window.isBattling || window.isInTrade) return alert('目前無法使用');
                 if (typeof this.openCraftUI === 'function') {
                     this.openCraftUI(skillKey);

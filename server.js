@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_10_7_2026_19';
+const CLIENT_BUILD = 'ver_11_7_2026_10';
 
 const express = require('express');
 const https = require('https'); 
@@ -19,6 +19,7 @@ const {
     petCommandPatchFromLabel,
     isValidPetCommandPatch,
 } = require('./item/pet_command_patch.cjs');
+const { getPetShopExchangeRecipe } = require('./item/pet_shop_exchange.cjs');
 const { MonsterDB } = require('./pet/MonsterDB.js');
 const {
     WEAPON_ITEM_META,
@@ -30,6 +31,7 @@ const {
 } = require('./item/weapon_instance_stats.js');
 const craftCfg = require('./skill/weapon_craft_config.js');
 const armorCraftCfg = require('./skill/armor_craft_config.js');
+const potionCraftCfg = require('./skill/potion_craft_config.js');
 
 let BE = null;
 let SkillDB = null;
@@ -520,6 +522,7 @@ function skillShopDetailLabel(meta) {
     if (meta.skillKind === 'gather_fur') return 'MP 5 · map004 獵皮採集';
     if (meta.skillKind === 'weapon_craft') return '木礦鍛造 · 開啟後選等級';
     if (meta.skillKind === 'armor_craft') return '線皮製作 · 開啟後選等級';
+    if (meta.skillKind === 'potion_craft') return '藥水調配 · 開啟後選等級';
     if (meta.skillKind === 'dark_ritual') return 'MP 10 · 原地遇敵（map004）';
     if (meta.skillKind === 'mp_mastery') {
         return `被動 · MP上限 +${meta.mpPerLevel || 0}/LV · 每場戰鬥練功`;
@@ -819,7 +822,6 @@ const ITEM_STACK_META = {
     7: { maxStack: 1, name: '新手弓 LV1', iconID: 149, price: 100, stackable: false },
     201: { maxStack: 100, name: '國度哥布林印証', iconID: 325, price: 10, stackable: true },
     202: { maxStack: 100, name: '妖嬈曼陀羅印証', iconID: 298, price: 10, stackable: true },
-    501: { maxStack: 50, name: '紅色藥水', iconID: 18, price: 10, stackable: true },
 };
 for (let floor = 5; floor <= 95; floor += 5) {
     const id = 7 + floor / 5;
@@ -831,8 +833,18 @@ for (let floor = 5; floor <= 95; floor += 5) {
         stackable: false,
     };
 }
-for (let petCmdId = 101; petCmdId <= 110; petCmdId++) {
+for (let petCmdId = 101; petCmdId <= 120; petCmdId++) {
     ITEM_STACK_META[petCmdId] = { maxStack: 20, stackable: true, price: 100 };
+}
+for (let refineStoneId = 181; refineStoneId <= 190; refineStoneId++) {
+    ITEM_STACK_META[refineStoneId] = { maxStack: 999, stackable: true, price: 0 };
+}
+for (let upgradeScrollId = 191; upgradeScrollId <= 200; upgradeScrollId++) {
+    ITEM_STACK_META[upgradeScrollId] = { maxStack: 20, stackable: true, price: 0 };
+}
+for (let potionId = 501; potionId <= 520; potionId++) {
+    const tier = potionId <= 510 ? potionId - 500 : potionId - 510;
+    ITEM_STACK_META[potionId] = { maxStack: 4, stackable: true, price: tier * 50 };
 }
 for (let armorId = 451; armorId <= 490; armorId++) {
     const tier = armorId - 450;
@@ -899,6 +911,8 @@ function getItemDisplayIconId(itemId) {
 
 const ITEM_SHOP_BUY_PRICES = {
     3: 5,
+    32: 50,
+    33: 50,
     4: 100,
     5: 100,
     6: 100,
@@ -913,6 +927,16 @@ const ITEM_SHOP_BUY_PRICES = {
     108: 100,
     109: 100,
     110: 100,
+    111: 100,
+    112: 100,
+    113: 100,
+    114: 100,
+    115: 100,
+    116: 100,
+    117: 100,
+    118: 100,
+    119: 100,
+    120: 100,
     301: 20,
     302: 40,
     311: 20,
@@ -926,8 +950,15 @@ const ITEM_SHOP_BUY_PRICES = {
 const ITEM_USE_EFFECTS = {
     0: { hp: 100 },
     3: { hp: 10 },
-    501: { hp: 50 },
+    32: { hp: 100 },
+    33: { mp: 30 },
 };
+for (let pid = 501; pid <= 510; pid++) {
+    ITEM_USE_EFFECTS[pid] = { hp: (pid - 500) * 150 };
+}
+for (let pid = 511; pid <= 520; pid++) {
+    ITEM_USE_EFFECTS[pid] = { mp: (pid - 510) * 50 };
+}
 
 const DAILY_RESET_HOUR = 6;
 const QUEST_TZ_OFFSET_MIN = 8 * 60;
@@ -1589,6 +1620,8 @@ const SKILL_SEED_DESCRIPTIONS = {
     life_craft_axe: '武器店鍛造斧類武器（木礦配方，+技能EXP）',
     life_craft_spear: '武器店鍛造槍類武器（木礦配方，+技能EXP）',
     life_craft_bow: '武器店鍛造弓類武器（木礦配方，+技能EXP）',
+    life_craft_hp_potion: '道具店調配體力藥（印記配方，+技能EXP）',
+    life_craft_mp_potion: '道具店調配魔力藥（印記配方，+技能EXP）',
     ml_v2_combo: 'V2 連擊：每段 70% 傷害，隨機多段',
     ml_v2_power_slash: 'V2 強力斬：高傷低命中',
     ml_v2_counter_stance: 'V2 反擊：反擊率+40%起，持續回合=技能Lv',
@@ -2778,6 +2811,59 @@ app.post('/shop-sell', async (req, res) => {
     }
 });
 
+app.post('/shop-exchange', async (req, res) => {
+    const { charId, username, recipeId, quantity } = req.body;
+    const cid = parseInt(charId, 10);
+    const qty = Math.max(1, parseInt(quantity, 10) || 1);
+    const recipe = getPetShopExchangeRecipe(recipeId);
+    if (!cid || !username || !recipe || recipe.shopType !== 'pet') {
+        return res.status(400).json({ success: false, message: '參數不全或配方不存在' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id FROM users WHERE id = ? AND username = ?', [cid, username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+
+            for (const cost of recipe.costs) {
+                const need = cost.qty * qty;
+                const have = await countBagItemQty(all, username, cost.itemId);
+                if (have < need) {
+                    const label = getItemDisplayName(cost.itemId);
+                    return { success: false, message: `${label}數量不足（需要 ${need} 個）` };
+                }
+            }
+
+            for (const cost of recipe.costs) {
+                await lockBagItemRows(all, username, cost.itemId);
+            }
+
+            for (const cost of recipe.costs) {
+                const label = getItemDisplayName(cost.itemId);
+                const deduct = await deductBagItemsQty(all, run, username, cost.itemId, cost.qty * qty, label);
+                if (!deduct.success) return deduct;
+            }
+
+            const rewardQty = recipe.reward.qty * qty;
+            await grantShopItem(username, recipe.reward.itemId, rewardQty, { all, run });
+            return {
+                success: true,
+                recipeId: recipe.id,
+                quantity: qty,
+                rewardItemId: recipe.reward.itemId,
+                rewardQty,
+            };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /shop-exchange]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
 // --- 技能系統 API ---
 app.get('/get-skills/:charId', async (req, res) => {
     const charId = parseInt(req.params.charId, 10);
@@ -3441,6 +3527,89 @@ app.post('/craft-armor', async (req, res) => {
     }
 });
 
+app.post('/craft-potion', async (req, res) => {
+    const { charId, skillKey, potionTier, materials } = req.body;
+    const cid = parseInt(charId, 10);
+    const tier = parseInt(potionTier, 10);
+    if (!cid || !skillKey || !tier || tier < 1 || tier > 10) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    if (!Array.isArray(materials) || materials.length === 0) {
+        return res.status(400).json({ success: false, message: '請投入材料' });
+    }
+    const craftClass = potionCraftCfg.getCraftClassForSkill(skillKey);
+    if (!craftClass) {
+        return res.status(400).json({ success: false, message: '無效的藥水製造技能' });
+    }
+    const outputItemId = potionCraftCfg.getCraftOutputItemId(craftClass, tier);
+    const recipe = potionCraftCfg.getCraftRecipe(craftClass, tier);
+    if (!recipeTotalsMatch(recipe, materials)) {
+        return res.status(400).json({ success: false, message: '材料配方不符' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const be = await loadBattleEngine();
+        const skillDb = await loadSkillDB();
+        const meta = skillDb.getSkillMeta(skillKey);
+        if (!meta || meta.skillKind !== 'potion_craft' || meta.craftClass !== craftClass) {
+            return res.status(400).json({ success: false, message: '技能與製作類型不符' });
+        }
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT username, hp, mp, max_hp, max_mp FROM users WHERE id = ?', [cid]);
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            const username = userRows[0].username;
+            const skillRows = await all(
+                `SELECT ps.level, ps.exp, ps.skill_id, sd.max_level
+                 FROM Player_Skills ps
+                 JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                 WHERE ps.char_id = ? AND sd.skill_key = ?`,
+                [cid, skillKey]
+            );
+            if (!skillRows.length) return { success: false, message: '尚未學習此技能' };
+            const row = skillRows[0];
+            const skillLv = row.level || 1;
+            if (tier > skillLv) {
+                return { success: false, message: `製作技能需達 LV${tier} 才能製作 Lv${tier} 藥水` };
+            }
+            const mpCost = recipe.mpCost;
+            let hp = Math.max(0, Number(userRows[0].hp ?? userRows[0].max_hp));
+            let mp = Math.max(0, Number(userRows[0].mp ?? userRows[0].max_mp));
+            if (mp < mpCost) return { success: false, message: `MP 不足！需要 ${mpCost}，目前 ${mp}` };
+            const consumed = await consumeCraftMaterials(all, run, username, materials);
+            if (!consumed.success) return consumed;
+            mp -= mpCost;
+            await grantShopItem(username, outputItemId, 1, { all, run });
+            const expGain = potionCraftCfg.computePotionCraftSkillExp(skillLv, tier);
+            const applied = be.applySkillExpGain(
+                row.level, row.exp, expGain, row.max_level || skillDb.SKILL_MAX_LEVEL
+            );
+            await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
+                [applied.level, applied.exp, cid, row.skill_id]);
+            await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
+            const itemName = getItemDisplayName(outputItemId);
+            return {
+                success: true,
+                hp, mp,
+                itemId: outputItemId,
+                itemName,
+                skillKey,
+                level: applied.level,
+                exp: applied.exp,
+                skillExpGained: expGain,
+                mpCost,
+                leveledUp: applied.leveledUp,
+                message: `調配成功！獲得 ${itemName}`,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /craft-potion]', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
 app.post('/set-battle-position', async (req, res) => { const { charId, position } = req.body; if (!charId || !position || ![1, 2, 3, 4].includes(position)) { return res.status(400).json({ success: false, message: '無效的參數' }); } try { const result = await dbRun('UPDATE users SET battle_pos = ? WHERE id = ?', [position, charId]); if (result.changes === 0) { return res.status(404).json({ success: false, message: '找不到該角色' }); } res.json({ success: true, message: '戰鬥位置已更新' }); } catch (err) { console.error("[API /set-battle-position] Error:", err); res.status(500).json({ success: false, message: '資料庫錯誤' }); } });
 
 // 🎒 Inventory API Endpoints
@@ -3690,6 +3859,83 @@ app.post('/use-pet-command-item', async (req, res) => {
         res.json(result);
     } catch (err) {
         console.error('[API /use-pet-command-item]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/use-pet-skill-upgrade-item', async (req, res) => {
+    const { username, charId, instanceId, petId, slotIndex } = req.body;
+    const instId = parseInt(instanceId, 10);
+    const cid = parseInt(charId, 10);
+    const pid = parseInt(petId, 10);
+    const slot = parseInt(slotIndex, 10);
+    if (!username || !instId || !cid || !pid || slot < 0 || slot > 19) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const invRows = await all(
+                'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                [instId, username]
+            );
+            if (invRows.length === 0) return { success: false, message: '找不到物品' };
+            const row = invRows[0];
+            const bagSlot = Number(row.slot_id);
+            if (bagSlot < 0 || bagSlot > 19) return { success: false, message: '只能使用背包內的物品' };
+
+            const itemId = Number(row.item_id);
+            const db = loadItemDatabase();
+            const itemDef = db[String(itemId)] || db[itemId];
+            const tier = Number(itemDef?.petSkillUpgradeTier);
+            if (!itemDef || itemDef.type !== 'pet_skill_upgrade' || !tier || tier < 1) {
+                return { success: false, message: '此物品無法用於寵物技能升級' };
+            }
+
+            const petRows = await all('SELECT ai_commands FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [pid, cid]);
+            if (petRows.length === 0) return { success: false, message: '找不到寵物' };
+
+            let cmds = parseJsonField(petRows[0].ai_commands, []);
+            if (!Array.isArray(cmds)) cmds = [];
+            while (cmds.length < 20) cmds.push('standby');
+
+            const current = String(cmds[slot] || '').trim();
+            const m = current.match(/^skill_(.+)_lv(\d+)$/);
+            if (!m) {
+                return { success: false, message: '此格並非技能指令，無法升級' };
+            }
+            const skillKey = m[1];
+            const currentLv = parseInt(m[2], 10) || 1;
+            if (currentLv !== tier) {
+                return { success: false, message: `需要 Lv${tier} 技能格才能使用此升級卷（目前 Lv${currentLv}）` };
+            }
+            if (currentLv >= 10) {
+                return { success: false, message: '此技能已達最高等級' };
+            }
+
+            const nextCmd = `skill_${skillKey}_lv${currentLv + 1}`;
+            cmds[slot] = nextCmd;
+
+            await run('UPDATE Player_Pets SET ai_commands = ? WHERE pet_id = ? AND owner_id = ?',
+                [JSON.stringify(cmds), pid, cid]);
+
+            const have = Number(row.quantity) || 1;
+            if (have <= 1) {
+                await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
+            } else {
+                await run('UPDATE Player_Inventory SET quantity = quantity - 1 WHERE instance_id = ? AND username = ?',
+                    [instId, username]);
+            }
+
+            return { success: true, petId: pid, slotIndex: slot, ai_commands: cmds, newCommand: nextCmd };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /use-pet-skill-upgrade-item]', err);
         res.status(500).json({ success: false, message: err.message || 'DB error' });
     }
 });
@@ -4593,7 +4839,7 @@ async function buildPvpPartyUnits(roster, side) {
 
 function buildTeamPvpInitialUnits(blueMetas, redMetas, be) {
     const {
-        BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId, SLOT_RED_START,
+        BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, resolvePetMonsterId, SLOT_RED_START,
         sumMasteryAtkFromSkills, sumMpMasteryFromSkills, sumHpMasteryFromSkills, normalizeElementAttributes,
         applyRefinementBonusesToUnit,
     } = be;
@@ -4636,17 +4882,13 @@ function buildTeamPvpInitialUnits(blueMetas, redMetas, be) {
         applyRefinementBonusesToUnit(units[units.length - 1], meta.skills);
         if (meta.pet && meta.pet.monster_id != null && petHpDeployable(meta.pet.hp)) {
             const pet = meta.pet;
-            const petStats = engine.calcStats(calcPetBP(pet));
+            const petFields = buildServerPetBattleFields(pet, be);
             units.push({
                 unitId: petUnitId,
                 name: pet.name || pet.pet_name || '寵物',
                 side,
                 slotNumber: partyPetSlot(heroSlot),
-                hp: pet.hp || petStats.hp,
-                maxHp: petStats.hp,
-                atk: petStats.atk,
-                def: petStats.def,
-                agi: petStats.agi,
+                ...petFields,
                 alive: true,
                 isHero: false,
                 isPet: true,
@@ -4958,8 +5200,33 @@ function resolveSessionHeroEle(session, unit) {
     return member?.ele || null;
 }
 
+function getPetSkillMetaResolver() {
+    const { getSkillMeta } = require('./skill/skill_database.cjs');
+    return getSkillMeta;
+}
+
+function buildServerPetBattleFields(pet, be) {
+    const { buildPetBattleUnitStats } = be;
+    const pack = buildPetBattleUnitStats(pet, getPetSkillMetaResolver());
+    const ps = pack.unitLike;
+    const petMp = Math.max(0, Number(pet.mp ?? ps.mp) || 0);
+    return {
+        hp: pet.hp || ps.hp,
+        maxHp: ps.hp,
+        mp: petMp,
+        maxMp: ps.mp,
+        atk: ps.atk,
+        def: ps.def,
+        agi: ps.agi,
+        hitBonus: ps.hitBonus,
+        evadeBonus: ps.evadeBonus,
+        critBonus: ps.critBonus,
+        ctrBonus: ps.ctrBonus,
+    };
+}
+
 function buildInitialUnits(partyUnits, enemies, be) {
-    const { BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, calcPetBP, resolvePetMonsterId, sumMasteryAtkFromSkills, sumMpMasteryFromSkills, sumHpMasteryFromSkills, normalizeElementAttributes, applyRefinementBonusesToUnit } = be;
+    const { BattleEngine, PARTY_HERO_SLOTS, partyPetSlot, resolvePetMonsterId, sumMasteryAtkFromSkills, sumMpMasteryFromSkills, sumHpMasteryFromSkills, normalizeElementAttributes, applyRefinementBonusesToUnit } = be;
     const engine = new BattleEngine();
     const units = [];
     const leaderEntry = partyUnits.find(u => u.unitId === 'player-main') || partyUnits[0];
@@ -5011,20 +5278,13 @@ function buildInitialUnits(partyUnits, enemies, be) {
                 if (!pet || pet.monster_id == null) return;
                 const slotNumber = slotMap[formationSlot];
                 if (!slotNumber) return;
-                const petStats = engine.calcStats(calcPetBP(pet));
-                const petMp = Math.max(0, Number(pet.mp ?? petStats.mp) || 0);
+                const petFields = buildServerPetBattleFields(pet, be);
                 units.push({
                     unitId: `pet-${member.socketId || member.unitId}-${formationSlot}-${petIdx}`,
                     name: pet.name || pet.pet_name || '寵物',
                     side: 'blue',
                     slotNumber,
-                    hp: pet.hp || petStats.hp,
-                    maxHp: petStats.hp,
-                    mp: petMp,
-                    maxMp: petStats.mp,
-                    atk: petStats.atk,
-                    def: petStats.def,
-                    agi: petStats.agi,
+                    ...petFields,
                     alive: true,
                     isHero: false,
                     isPet: true,
@@ -5048,21 +5308,14 @@ function buildInitialUnits(partyUnits, enemies, be) {
                 }
             }
             if (pet) {
-                const petStats = engine.calcStats(calcPetBP(pet));
+                const petFields = buildServerPetBattleFields(pet, be);
                 const petUnitId = member.unitId === 'player-main' ? 'pet-main' : `pet-${member.socketId}`;
-                const petMp = Math.max(0, Number(pet.mp ?? petStats.mp) || 0);
                 units.push({
                     unitId: petUnitId,
                     name: pet.name || pet.pet_name || '寵物',
                     side: 'blue',
                     slotNumber: partyPetSlot(heroSlot),
-                    hp: pet.hp || petStats.hp,
-                    maxHp: petStats.hp,
-                    mp: petMp,
-                    maxMp: petStats.mp,
-                    atk: petStats.atk,
-                    def: petStats.def,
-                    agi: petStats.agi,
+                    ...petFields,
                     alive: true,
                     isHero: false,
                     isPet: true,
@@ -5306,7 +5559,7 @@ async function simulateRound(battleId) {
     });
     }
 
-    actions.sort((a, b) => (b.agi - a.agi) || a.attackerName.localeCompare(b.attackerName));
+    actions.sort((a, b) => be.compareBattleActionOrder(a, b, (key) => skillDb.getSkillMeta(key)));
 
     // 防禦指令先標記（同 client）；防禦中物理必中
     actions.forEach(act => {

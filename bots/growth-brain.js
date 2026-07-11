@@ -125,7 +125,7 @@ async function tryEnhancePet(bot) {
   const inv = await api.getInventory(bot.username);
   let cmdItem = (inv.items || []).find((i) => {
     const id = Number(i.item_id);
-    return id >= 101 && id <= 110;
+    return id >= 101 && id <= 120;
   });
 
   if (!cmdItem) {

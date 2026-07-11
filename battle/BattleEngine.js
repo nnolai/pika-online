@@ -297,6 +297,20 @@ export const BASE_COUNTER_RATE = 5;
 export const CRIT_ATK_MULT = 1.5;
 export const MAX_COUNTER_CHAIN = 12;
 
+export function getActionPriority(action, skillMeta) {
+    if (action?.type === 'skill' && skillMeta?.skillKind === 'v2_counter_stance') return 1;
+    return 0;
+}
+
+export function compareBattleActionOrder(a, b, getSkillMeta) {
+    const pa = getActionPriority(a, getSkillMeta?.(a.skillKey));
+    const pb = getActionPriority(b, getSkillMeta?.(b.skillKey));
+    if (pb !== pa) return pb - pa;
+    const agiDiff = (b.agi ?? 0) - (a.agi ?? 0);
+    if (agiDiff !== 0) return agiDiff;
+    return String(a.attackerName || a.attackerId || '').localeCompare(String(b.attackerName || b.attackerId || ''));
+}
+
 export function getCritRate(unit) {
     return BASE_CRIT_RATE + (unit?.critBonus || 0);
 }
@@ -699,16 +713,30 @@ export function parsePetSkillCommand(cmd) {
 export function isPetTechniqueSkillKey(skillKey) {
     return skillKey === 'ml_v2_combo'
         || skillKey === 'ml_v2_power_slash'
+        || skillKey === 'ml_v2_counter_stance'
         || skillKey === 'ml_combo'
         || skillKey === 'ml_power_slash';
 }
 
-/** 寵物指令格鬥技／連擊／強力斬：Lv1 MP 5，每升 Lv +5 */
+/** 寵物指令格鬥技／連擊／強力斬／反擊：Lv1 MP 5，每升 Lv +5 */
 export function computePetSkillMpCost(skillKey, level, meta = null) {
+    if (skillKey === 'ml_v2_counter_stance' || meta?.skillKind === 'v2_counter_stance') {
+        return computeV2CounterStanceMpCost(level);
+    }
     if (isPetTechniqueSkillKey(skillKey)) {
         return computeV2TechniqueMpCost(level);
     }
     return computeSkillMpCost(meta?.baseMp ?? 5, level, meta);
+}
+
+export function isPetRefinementSkillMeta(meta) {
+    if (!meta) return false;
+    if (meta.subCategory === 'refinement') return true;
+    return meta.skillKind === 'hit_refinement'
+        || meta.skillKind === 'evade_refinement'
+        || meta.skillKind === 'crit_refinement'
+        || meta.skillKind === 'ctr_refinement'
+        || meta.skillKind === 'bp_refinement';
 }
 
 export function isPetMagicSkillKey(skillKey) {
@@ -731,7 +759,11 @@ export function buildPetAiCommand(petUnit, enemies, units, rng = Math.random, sk
     const parsed = parsePetSkillCommand(command);
     if (parsed) {
         const meta = skillMetaResolver ? skillMetaResolver(parsed.skillKey) : null;
+        if (isPetRefinementSkillMeta(meta)) {
+            return { type: 'defense' };
+        }
         const mpCost = computePetSkillMpCost(parsed.skillKey, parsed.level, meta);
+        const isSelfBuff = meta?.skillKind === 'v2_counter_stance';
         const curMp = petUnit.curMp ?? petUnit.mp ?? 0;
         if (curMp < mpCost) {
             if (isPetTechniqueSkillKey(parsed.skillKey)) {
@@ -741,8 +773,8 @@ export function buildPetAiCommand(petUnit, enemies, units, rng = Math.random, sk
             }
             return { type: 'skip' };
         }
-        const target = pickAttackTarget(petUnit, enemies, units, rng);
-        const tid = target?.id ?? target?.unitId;
+        const target = isSelfBuff ? null : pickAttackTarget(petUnit, enemies, units, rng);
+        const tid = target?.id ?? target?.unitId ?? null;
         return {
             type: 'skill',
             skillKey: parsed.skillKey,
@@ -894,7 +926,7 @@ export function formatCounterStanceDescription(level = 1) {
     const powerPct = Math.round(computeV2CounterStanceAtkMult(lv) * 100);
     const dur = computeV2CounterStanceDuration(lv);
     const mp = computeV2CounterStanceMpCost(lv);
-    return `鬥技。原位儲氣，進入主動反擊姿態。反擊率 +${counterPct}%（每升 Lv +5%），反擊威力 ${powerPct}%（每升 Lv +5%），持續 ${dur} 回合。MP ${mp}（每升 Lv +5）。每次使用 +10 技能 EXP。`;
+    return `鬥技。先制。原位儲氣，進入主動反擊姿態。反擊率 +${counterPct}%（每升 Lv +5%），反擊威力 ${powerPct}%（每升 Lv +5%），持續 ${dur} 回合。MP ${mp}（每升 Lv +5）。每次使用 +10 技能 EXP。`;
 }
 
 export function applyCounterStanceBuff(unit, level) {
@@ -1601,6 +1633,67 @@ export function applyRefinementBonusesToUnit(unit, skills) {
     unit.critBonus = (Number(unit.critBonus) || 0) + sumCritRefinementFromSkills(skills);
     unit.ctrBonus = (Number(unit.ctrBonus) || 0) + sumCtrRefinementFromSkills(skills);
     return unit;
+}
+
+export function parsePetRefinementSkillsFromCommands(aiCommands, skillMetaResolver = null) {
+    const out = [];
+    for (const cmd of aiCommands || []) {
+        const parsed = parsePetSkillCommand(cmd);
+        if (!parsed) continue;
+        const meta = skillMetaResolver ? skillMetaResolver(parsed.skillKey) : null;
+        if (!isPetRefinementSkillMeta(meta)) continue;
+        out.push({ skillKey: parsed.skillKey, level: parsed.level, meta });
+    }
+    return out;
+}
+
+export function buildPetCombatFromPet(pet, skillMetaResolver = null) {
+    const baseBP = calcPetBP(pet);
+    const refinementSkills = parsePetRefinementSkillsFromCommands(pet?.ai_commands, skillMetaResolver);
+    const bpBonus = { vit: 0, str: 0, tgh: 0, agi: 0, mag: 0 };
+    for (const sk of refinementSkills) {
+        const meta = sk.meta || {};
+        if (meta.skillKind === 'bp_refinement' && meta.bpStat) {
+            const perLevel = meta.bpPerLevel ?? BP_REFINEMENT_PER_LEVEL;
+            bpBonus[meta.bpStat] = (bpBonus[meta.bpStat] || 0) + perLevel * Math.max(1, sk.level || 1);
+        }
+    }
+    const refinedBP = applyBpRefinementToBP(baseBP, refinementSkills);
+    const baseStats = calcStatsFromBP(baseBP);
+    const stats = calcStatsFromBP(refinedBP);
+    const pctBonus = {
+        hit: sumHitRefinementFromSkills(refinementSkills),
+        evade: sumEvadeRefinementFromSkills(refinementSkills),
+        crit: sumCritRefinementFromSkills(refinementSkills),
+        ctr: sumCtrRefinementFromSkills(refinementSkills),
+    };
+    const statDelta = {
+        atk: stats.atk - baseStats.atk,
+        def: stats.def - baseStats.def,
+        agi: stats.agi - baseStats.agi,
+        hp: stats.hp - baseStats.hp,
+        mp: stats.mp - baseStats.mp,
+    };
+    return { baseBP, refinedBP, baseStats, stats, bpBonus, pctBonus, statDelta, refinementSkills };
+}
+
+export function buildPetBattleUnitStats(pet, skillMetaResolver = null) {
+    const pack = buildPetCombatFromPet(pet, skillMetaResolver);
+    const unitLike = {
+        atk: pack.stats.atk,
+        def: pack.stats.def,
+        agi: pack.stats.agi,
+        hp: pack.stats.hp,
+        mp: pack.stats.mp,
+        maxHp: pack.stats.hp,
+        maxMp: pack.stats.mp,
+        hitBonus: 0,
+        evadeBonus: 0,
+        critBonus: 0,
+        ctrBonus: 0,
+    };
+    applyRefinementBonusesToUnit(unitLike, pack.refinementSkills);
+    return { ...pack, unitLike };
 }
 
 export function calcHeroStatsFromBP(bp, masteryBonuses = 0) {

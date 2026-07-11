@@ -53,12 +53,8 @@ function ensureQtyInput() {
     });
 
     qtyInputEl.addEventListener('blur', () => {
-        const onApply = qtyInputEl._onApply;
-        const maxQty = qtyInputEl._maxQty ?? 1;
-        if (typeof onApply === 'function') {
-            onApply(clampQty(qtyInputEl.value, 1, maxQty));
-        }
-        hideShopQtyInput();
+        if (!isShopQtyInputOpen()) return;
+        commitShopQtyInput();
     });
 
     document.body.appendChild(qtyInputEl);
@@ -96,6 +92,22 @@ export function openShopQtyInput({ canvas, hitRect, currentQty, maxQty, onApply 
     }, 0);
 }
 
+export function isShopQtyInputOpen() {
+    return !!(qtyInputEl && qtyInputEl.style.display !== 'none');
+}
+
+/** 將輸入框內數字寫回 pending 狀態並關閉（blur 前點 canvas 確認時需要） */
+export function commitShopQtyInput() {
+    if (!isShopQtyInputOpen()) return false;
+    const onApply = qtyInputEl._onApply;
+    const maxQty = qtyInputEl._maxQty ?? 1;
+    if (typeof onApply === 'function') {
+        onApply(clampQty(qtyInputEl.value, 1, maxQty));
+    }
+    hideShopQtyInput();
+    return true;
+}
+
 export function hideShopQtyInput() {
     if (!qtyInputEl) return;
     qtyInputEl.style.display = 'none';
@@ -109,13 +121,19 @@ export function hideShopQtyInput() {
  */
 export function handleQtyPointerDown(px, py, inRectFn, opts) {
     const { canvas, minus, plus, qtyHit, getQty, setQty, getMaxQty } = opts;
+    const onQtyHit = qtyHit && canvas && inRectFn(px, py, qtyHit);
+
+    if (!onQtyHit && isShopQtyInputOpen()) {
+        commitShopQtyInput();
+    }
+
     if (minus && inRectFn(px, py, minus)) {
         return runQtyAdjust(() => setQty(Math.max(1, getQty() - 1)));
     }
     if (plus && inRectFn(px, py, plus)) {
         return runQtyAdjust(() => setQty(Math.min(getMaxQty(), getQty() + 1)));
     }
-    if (qtyHit && canvas && inRectFn(px, py, qtyHit)) {
+    if (onQtyHit) {
         openShopQtyInput({
             canvas,
             hitRect: qtyHit,

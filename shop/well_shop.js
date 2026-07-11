@@ -1,7 +1,7 @@
 // shop/well_shop.js — 賣井水的丫蒙（買-only 井水店）
 
 import { player } from '../modules/player.js';
-import { handleQtyPointerDown, hideShopQtyInput } from './shop_qty.js';
+import { handleQtyPointerDown, hideShopQtyInput, commitShopQtyInput } from './shop_qty.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
 import {
     drawShopDetailPanel,
@@ -527,6 +527,7 @@ function openBuyConfirm() {
 }
 
 async function executeBuy() {
+    commitShopQtyInput();
     if (!pendingBuy) return;
     const entry = buyCatalog[pendingBuy.catalogIndex];
     const total = entry.price * pendingBuy.qty;

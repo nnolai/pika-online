@@ -71,6 +71,18 @@ export const SKILL_CATALOG = {
         baseMp: 5, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
         description: '生活技能。鑑定未鑑定物品的等級與屬性（道具店學習）。',
     },
+    life_craft_hp_potion: {
+        skillKey: 'life_craft_hp_potion', name: '體力藥製造', category: 'life', subCategory: 'craft',
+        baseMp: 0, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'potion_craft', craftClass: 'hp_potion',
+        description: '道具店學習。消耗 MP 10 與印記／藥水材料，製作回復體力藥 Lv1–10（501–510）。同級 +10 EXP、低一級 +5、低兩級 +0。',
+    },
+    life_craft_mp_potion: {
+        skillKey: 'life_craft_mp_potion', name: '魔力藥製造', category: 'life', subCategory: 'craft',
+        baseMp: 0, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'potion_craft', craftClass: 'mp_potion',
+        description: '道具店學習。消耗 MP 10 與印記／藥水材料，製作回復魔力藥 Lv1–10（511–520）。同級 +10 EXP、低一級 +5、低兩級 +0。',
+    },
     life_meditate: {
         skillKey: 'life_meditate', name: '冥想', category: 'life', subCategory: 'support',
         baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
@@ -189,7 +201,7 @@ export const SKILL_CATALOG = {
         skillKey: 'ml_v2_counter_stance', name: '反擊', category: 'battle', subCategory: 'physical',
         baseMp: 5, mpPerLevel: 5, powerMult: 0, isMagic: false, isHeal: false, effectId: 'ml_v2_counter_stance',
         skillKind: 'v2_counter_stance', targetsSelf: true,
-        description: '鬥技。原位儲氣，進入主動反擊姿態。反擊率 +40% 起（每升 Lv +5%），反擊威力 110% 起。持續回合 = 技能 Lv。MP 5 起，每升 Lv +5。每次使用 +10 技能 EXP。',
+        description: '鬥技。先制。原位儲氣，進入主動反擊姿態。反擊率 +40% 起（每升 Lv +5%），反擊威力 110% 起。持續回合 = 技能 Lv。MP 5 起，每升 Lv +5。每次使用 +10 技能 EXP。',
     },
     ml_v2_magic_earth: {
         skillKey: 'ml_v2_magic_earth', name: '落石魔法', category: 'battle', subCategory: 'magic',
@@ -400,7 +412,7 @@ export const ADVENTURE_SHOP_SKILL_KEYS = [
 ];
 
 /** 道具店：鑑定 */
-export const ITEM_SHOP_SKILL_KEYS = ['life_appraise'];
+export const ITEM_SHOP_SKILL_KEYS = ['life_appraise', 'life_craft_hp_potion', 'life_craft_mp_potion'];
 
 /** 寵物店：單體治療、寵物系生活技能 */
 export const PET_SHOP_SKILL_KEYS = ['ml_recover', 'life_pet_affinity', 'life_beast_king', 'life_pet_summon'];

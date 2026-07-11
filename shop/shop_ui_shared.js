@@ -117,6 +117,7 @@ export function buildShopItemMetaLines(info) {
     if (!info) return [];
     const lines = [];
     if (info.type === 'pet_command') lines.push('類型：寵物指令書');
+    if (info.type === 'pet_skill_upgrade') lines.push('類型：寵物技能升級卷');
     if (info.stackable && info.maxStack) lines.push(`可堆疊 · 最多 ${info.maxStack}`);
     return lines;
 }
@@ -132,10 +133,20 @@ function petCommandPatchToLabel(patch, info) {
         const skillNames = {
             ml_v2_combo: '連擊 Lv1',
             ml_v2_power_slash: '強力斬 Lv1',
+            ml_v2_counter_stance: '主動反擊 Lv1',
             ml_v2_magic_earth: '落石魔法 Lv1',
             ml_v2_magic_fire: '火焰魔法 Lv1',
             ml_v2_magic_water: '水螺旋魔法 Lv1',
             ml_v2_magic_wind: '閃電魔法 Lv1',
+            life_vit_refinement: '體力精修 Lv1',
+            life_hit_refinement: '命中精修 Lv1',
+            life_evade_refinement: '閃避精修 Lv1',
+            life_crit_refinement: '暴擊精修 Lv1',
+            life_ctr_refinement: '反擊精修 Lv1',
+            life_str_refinement: '力量精修 Lv1',
+            life_tgh_refinement: '強度精修 Lv1',
+            life_agi_refinement: '速度精修 Lv1',
+            life_mag_refinement: '魔法精修 Lv1',
         };
         if (skillNames[patch.skillKey]) return skillNames[patch.skillKey];
     }
@@ -259,10 +270,27 @@ export function getShopFooterHint(opts = {}) {
     const { pendingDetail, detailScrollMax, currentView, hasList } = opts;
     const en = window.PIKA_LANG === 'en';
     if (pendingDetail && detailScrollMax > 0) return en ? 'Scroll for more' : '↕ 上下滑動閱讀更多';
-    if (hasList && (currentView === 'buy' || currentView === 'skill' || currentView === 'learn' || currentView === 'forget')) {
+    if (hasList && (currentView === 'buy' || currentView === 'skill' || currentView === 'exchange' || currentView === 'learn' || currentView === 'forget')) {
         return en ? 'Tap item for details' : '點擊項目查看詳情';
     }
     return en ? 'Move down to exit' : '↓ 向下移動離開';
+}
+
+function shortItemLabel(name, maxLen = 10) {
+    const s = String(name || '').trim();
+    if (s.length <= maxLen) return s;
+    return s.slice(0, maxLen - 1) + '…';
+}
+
+/** 兌換配方成本說明（例：1×印記 → 1×精鍊石） */
+export function formatExchangeCostLabel(recipe, getItemInfo) {
+    if (!recipe?.costs?.length || !recipe.reward) return '';
+    const costPart = recipe.costs.map((c) => {
+        const name = getItemInfo?.(c.itemId)?.name || `物品${c.itemId}`;
+        return `${c.qty}×${shortItemLabel(name)}`;
+    }).join(' + ');
+    const rewardName = getItemInfo?.(recipe.reward.itemId)?.name || `物品${recipe.reward.itemId}`;
+    return `${costPart} → ${recipe.reward.qty}×${shortItemLabel(rewardName)}`;
 }
 
 export function drawShopOverlay(ctx, W, H, alpha = 0.42) {

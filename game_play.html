@@ -7,7 +7,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="pika-client-build" content="ver_10_7_2026_19">
+    <meta name="pika-client-build" content="ver_11_7_2026_10">
     <meta name="pika-api-base" content="https://molai.mycloudnas.com:3001">
     <title>Pika Online - 模組化 Mode 7 版本</title>
     <link rel="icon" href="favicon.ico">
@@ -158,7 +158,7 @@
             z-index: 310;
             max-height: min(60vh, 320px);
             overflow: hidden;
-            touch-action: pan-y;
+            touch-action: manipulation;
         }
         #player-list-popup.visible {
             display: flex;
@@ -176,7 +176,7 @@
             overflow-x: hidden;
             -webkit-overflow-scrolling: touch;
             overscroll-behavior: contain;
-            touch-action: pan-y;
+            touch-action: manipulation;
             scrollbar-width: thin;
             scrollbar-color: rgba(255, 255, 255, 0.45) transparent;
         }
@@ -512,6 +512,7 @@
             var steps = [
                 ['script', 'item/item_database.js'],
                 ['script', 'item/pet_command_patch.js'],
+                ['script', 'item/pet_refinement_from_commands.js'],
                 ['script', 'item/weapon_instance_stats.js'],
                 ['script', 'item/item_icon.js'],
                 ['script', 'function/book.js'],

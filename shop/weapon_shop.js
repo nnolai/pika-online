@@ -6,7 +6,7 @@ import { animateMode7Zoom, getMode7ZoomFactor } from '../modules/rendering.js';
 import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
 import { drawShopScene, fillShopFallback } from './shop_bg.js';
-import { handleQtyPointerDown, hideShopQtyInput } from './shop_qty.js';
+import { handleQtyPointerDown, hideShopQtyInput, commitShopQtyInput } from './shop_qty.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
 import {
     drawShopMainMenuRow,
@@ -1295,6 +1295,7 @@ function updateHover(px, py) {
 }
 
 async function executeBuy() {
+    commitShopQtyInput();
     if (!pendingBuy) return;
     const entry = buyCatalog[pendingBuy.catalogIndex];
     const total = entry.price * pendingBuy.qty;
@@ -1341,6 +1342,7 @@ async function executeBuy() {
 }
 
 async function executeSell() {
+    commitShopQtyInput();
     if (!pendingSell) return;
     if (!username) username = getUsername();
     if (!username) {
@@ -1518,6 +1520,7 @@ function onPointerDown(clientX, clientY) {
 
     if (currentView !== VIEW.MAIN && inRect(px, py, BACK_BTN)) {
         if (!isWeaponSkillTutorial()) {
+            hideShopQtyInput();
             currentView = VIEW.MAIN;
             pendingSell = null;
             pendingBuy = null;

@@ -116,6 +116,18 @@ window.PIKA_EN = {
       "descFrom": "獵戶常用的輕弓，ATK 不高但靈活順手。無精通要求即可裝備，能提升敏捷，利於搶先出手與拉開距離。",
       "description": "Light bow used by hunters; low ATK but agile. No mastery required. Boosts agility for faster turns and kiting."
     },
+    "32": {
+      "from": "摩拉村回血藥",
+      "name": "Morra Village HP Potion",
+      "descFrom": "摩拉村商人只能做出基本回血藥，回復生命值 100 點。",
+      "description": "Basic HP potion from Morra Village. Restores 100 HP."
+    },
+    "33": {
+      "from": "摩拉村回魔藥",
+      "name": "Morra Village MP Potion",
+      "descFrom": "摩拉村商人只能做出基本回魔藥，回復魔力值 30 點。",
+      "description": "Basic MP potion from Morra Village. Restores 30 MP."
+    },
     "8": {
       "from": "地下城5層通行証",
       "name": "Dungeon 5F Pass",
@@ -295,6 +307,186 @@ window.PIKA_EN = {
       "name": "Lightning Magic Tome (Standby)",
       "descFrom": "將寵物一格「待戰」指令改為「閃電魔法 Lv1」。",
       "description": "Changes one pet command slot. Standby -> Lightning Magic Lv1."
+    },
+    "111": {
+      "from": "主動反擊指令書（攻擊）",
+      "name": "Active Counter Tome (Attack)",
+      "descFrom": "將寵物一格「攻擊」指令改為「主動反擊 Lv1」。",
+      "description": "Changes one pet command slot. Attack -> Active Counter Lv1."
+    },
+    "112": {
+      "from": "體力精修指令書（防禦）",
+      "name": "Vitality Refine Tome (Defense)",
+      "descFrom": "將寵物一格「防禦」指令改為「體力精修 Lv1」（被動 +5 體力；抽中時防禦）。",
+      "description": "Changes one pet command slot. Defense -> Vitality Refine Lv1 (+5 VIT passive; defends when picked)."
+    },
+    "113": {
+      "from": "命中精修指令書（防禦）",
+      "name": "Hit Refine Tome (Defense)",
+      "descFrom": "將寵物一格「防禦」指令改為「命中精修 Lv1」（被動 +10% 命中；抽中時防禦）。",
+      "description": "Changes one pet command slot. Defense -> Hit Refine Lv1 (+10% hit passive; defends when picked)."
+    },
+    "114": {
+      "from": "閃避精修指令書（防禦）",
+      "name": "Evasion Refine Tome (Defense)",
+      "descFrom": "將寵物一格「防禦」指令改為「閃避精修 Lv1」（被動 +10% 閃避；抽中時防禦）。",
+      "description": "Changes one pet command slot. Defense -> Evasion Refine Lv1 (+10% evasion passive; defends when picked)."
+    },
+    "115": {
+      "from": "暴擊精修指令書（防禦）",
+      "name": "Crit Refine Tome (Defense)",
+      "descFrom": "將寵物一格「防禦」指令改為「暴擊精修 Lv1」（被動 +10% 暴擊；抽中時防禦）。",
+      "description": "Changes one pet command slot. Defense -> Crit Refine Lv1 (+10% crit passive; defends when picked)."
+    },
+    "116": {
+      "from": "反擊精修指令書（防禦）",
+      "name": "Counter Refine Tome (Defense)",
+      "descFrom": "將寵物一格「防禦」指令改為「反擊精修 Lv1」（被動 +10% 反擊；抽中時防禦）。",
+      "description": "Changes one pet command slot. Defense -> Counter Refine Lv1 (+10% counter passive; defends when picked)."
+    },
+    "117": {
+      "from": "力量精修指令書（防禦）",
+      "name": "Strength Refine Tome (Defense)",
+      "descFrom": "將寵物一格「防禦」指令改為「力量精修 Lv1」（被動 +5 力量；抽中時防禦）。",
+      "description": "Changes one pet command slot. Defense -> Strength Refine Lv1 (+5 STR passive; defends when picked)."
+    },
+    "118": {
+      "from": "強度精修指令書（防禦）",
+      "name": "Toughness Refine Tome (Defense)",
+      "descFrom": "將寵物一格「防禦」指令改為「強度精修 Lv1」（被動 +5 強度；抽中時防禦）。",
+      "description": "Changes one pet command slot. Defense -> Toughness Refine Lv1 (+5 TGH passive; defends when picked)."
+    },
+    "119": {
+      "from": "速度精修指令書（防禦）",
+      "name": "Agility Refine Tome (Defense)",
+      "descFrom": "將寵物一格「防禦」指令改為「速度精修 Lv1」（被動 +5 速度；抽中時防禦）。",
+      "description": "Changes one pet command slot. Defense -> Agility Refine Lv1 (+5 AGI passive; defends when picked)."
+    },
+    "120": {
+      "from": "魔法精修指令書（防禦）",
+      "name": "Magic Refine Tome (Defense)",
+      "descFrom": "將寵物一格「防禦」指令改為「魔法精修 Lv1」（被動 +5 魔法；抽中時防禦）。",
+      "description": "Changes one pet command slot. Defense -> Magic Refine Lv1 (+5 MAG passive; defends when picked)."
+    },
+    "181": {
+      "from": "寵物精鍊石 Lv1",
+      "name": "Pet Refine Stone Lv1",
+      "descFrom": "儲夠 10 個可兌換同級「寵物技能升級卷 Lv1」。",
+      "description": "Collect 10 to exchange for Pet Skill Upgrade Scroll Lv1."
+    },
+    "182": {
+      "from": "寵物精鍊石 Lv2",
+      "name": "Pet Refine Stone Lv2",
+      "descFrom": "儲夠 10 個可兌換同級「寵物技能升級卷 Lv2」。",
+      "description": "Collect 10 to exchange for Pet Skill Upgrade Scroll Lv2."
+    },
+    "183": {
+      "from": "寵物精鍊石 Lv3",
+      "name": "Pet Refine Stone Lv3",
+      "descFrom": "儲夠 10 個可兌換同級「寵物技能升級卷 Lv3」。",
+      "description": "Collect 10 to exchange for Pet Skill Upgrade Scroll Lv3."
+    },
+    "184": {
+      "from": "寵物精鍊石 Lv4",
+      "name": "Pet Refine Stone Lv4",
+      "descFrom": "儲夠 10 個可兌換同級「寵物技能升級卷 Lv4」。",
+      "description": "Collect 10 to exchange for Pet Skill Upgrade Scroll Lv4."
+    },
+    "185": {
+      "from": "寵物精鍊石 Lv5",
+      "name": "Pet Refine Stone Lv5",
+      "descFrom": "儲夠 10 個可兌換同級「寵物技能升級卷 Lv5」。",
+      "description": "Collect 10 to exchange for Pet Skill Upgrade Scroll Lv5."
+    },
+    "186": {
+      "from": "寵物精鍊石 Lv6",
+      "name": "Pet Refine Stone Lv6",
+      "descFrom": "儲夠 10 個可兌換同級「寵物技能升級卷 Lv6」。",
+      "description": "Collect 10 to exchange for Pet Skill Upgrade Scroll Lv6."
+    },
+    "187": {
+      "from": "寵物精鍊石 Lv7",
+      "name": "Pet Refine Stone Lv7",
+      "descFrom": "儲夠 10 個可兌換同級「寵物技能升級卷 Lv7」。",
+      "description": "Collect 10 to exchange for Pet Skill Upgrade Scroll Lv7."
+    },
+    "188": {
+      "from": "寵物精鍊石 Lv8",
+      "name": "Pet Refine Stone Lv8",
+      "descFrom": "儲夠 10 個可兌換同級「寵物技能升級卷 Lv8」。",
+      "description": "Collect 10 to exchange for Pet Skill Upgrade Scroll Lv8."
+    },
+    "189": {
+      "from": "寵物精鍊石 Lv9",
+      "name": "Pet Refine Stone Lv9",
+      "descFrom": "儲夠 10 個可兌換同級「寵物技能升級卷 Lv9」。",
+      "description": "Collect 10 to exchange for Pet Skill Upgrade Scroll Lv9."
+    },
+    "190": {
+      "from": "寵物精鍊石 Lv10",
+      "name": "Pet Refine Stone Lv10",
+      "descFrom": "儲夠 10 個可兌換同級「寵物技能升級卷 Lv10」。",
+      "description": "Collect 10 to exchange for Pet Skill Upgrade Scroll Lv10."
+    },
+    "191": {
+      "from": "寵物技能升級卷 Lv1",
+      "name": "Pet Skill Upgrade Scroll Lv1",
+      "descFrom": "對寵物一格「技能 Lv1」指令使用，提升至 Lv2。",
+      "description": "Use on a pet Lv1 skill slot to upgrade it to Lv2."
+    },
+    "192": {
+      "from": "寵物技能升級卷 Lv2",
+      "name": "Pet Skill Upgrade Scroll Lv2",
+      "descFrom": "對寵物一格「技能 Lv2」指令使用，提升至 Lv3。",
+      "description": "Use on a pet Lv2 skill slot to upgrade it to Lv3."
+    },
+    "193": {
+      "from": "寵物技能升級卷 Lv3",
+      "name": "Pet Skill Upgrade Scroll Lv3",
+      "descFrom": "對寵物一格「技能 Lv3」指令使用，提升至 Lv4。",
+      "description": "Use on a pet Lv3 skill slot to upgrade it to Lv4."
+    },
+    "194": {
+      "from": "寵物技能升級卷 Lv4",
+      "name": "Pet Skill Upgrade Scroll Lv4",
+      "descFrom": "對寵物一格「技能 Lv4」指令使用，提升至 Lv5。",
+      "description": "Use on a pet Lv4 skill slot to upgrade it to Lv5."
+    },
+    "195": {
+      "from": "寵物技能升級卷 Lv5",
+      "name": "Pet Skill Upgrade Scroll Lv5",
+      "descFrom": "對寵物一格「技能 Lv5」指令使用，提升至 Lv6。",
+      "description": "Use on a pet Lv5 skill slot to upgrade it to Lv6."
+    },
+    "196": {
+      "from": "寵物技能升級卷 Lv6",
+      "name": "Pet Skill Upgrade Scroll Lv6",
+      "descFrom": "對寵物一格「技能 Lv6」指令使用，提升至 Lv7。",
+      "description": "Use on a pet Lv6 skill slot to upgrade it to Lv7."
+    },
+    "197": {
+      "from": "寵物技能升級卷 Lv7",
+      "name": "Pet Skill Upgrade Scroll Lv7",
+      "descFrom": "對寵物一格「技能 Lv7」指令使用，提升至 Lv8。",
+      "description": "Use on a pet Lv7 skill slot to upgrade it to Lv8."
+    },
+    "198": {
+      "from": "寵物技能升級卷 Lv8",
+      "name": "Pet Skill Upgrade Scroll Lv8",
+      "descFrom": "對寵物一格「技能 Lv8」指令使用，提升至 Lv9。",
+      "description": "Use on a pet Lv8 skill slot to upgrade it to Lv9."
+    },
+    "199": {
+      "from": "寵物技能升級卷 Lv9",
+      "name": "Pet Skill Upgrade Scroll Lv9",
+      "descFrom": "對寵物一格「技能 Lv9」指令使用，提升至 Lv10。",
+      "description": "Use on a pet Lv9 skill slot to upgrade it to Lv10."
+    },
+    "200": {
+      "from": "寵物技能升級卷 Lv10",
+      "name": "Pet Skill Upgrade Scroll Lv10",
+      "descFrom": "對寵物一格「技能 Lv10」指令使用，已達最高等級時無法再升。",
+      "description": "For Lv10 skill slots; cannot upgrade further at max level."
     },
     "201": {
       "from": "國度哥布林印記",
@@ -999,10 +1191,124 @@ window.PIKA_EN = {
       "description": "Divine Bow - Dawn LV10. Requires Bow Mastery Lv10. Boosts agility."
     },
     "501": {
-      "from": "紅色藥水",
-      "name": "Red Potion",
-      "descFrom": "回復少量 HP 的基礎藥水。",
-      "description": "Basic potion. Restores a little HP."
+      "from": "回復體力藥 Lv1",
+      "name": "HP Recovery Potion Lv1",
+      "descFrom": "使用後回復 150 點 HP。可堆疊，最多 4 個。",
+      "description": "Restores 150 HP. Stackable, max 4."
+    },
+    "502": {
+      "from": "回復體力藥 Lv2",
+      "name": "HP Recovery Potion Lv2",
+      "descFrom": "使用後回復 300 點 HP。可堆疊，最多 4 個。",
+      "description": "Restores 300 HP. Stackable, max 4."
+    },
+    "503": {
+      "from": "回復體力藥 Lv3",
+      "name": "HP Recovery Potion Lv3",
+      "descFrom": "使用後回復 450 點 HP。可堆疊，最多 4 個。",
+      "description": "Restores 450 HP. Stackable, max 4."
+    },
+    "504": {
+      "from": "回復體力藥 Lv4",
+      "name": "HP Recovery Potion Lv4",
+      "descFrom": "使用後回復 600 點 HP。可堆疊，最多 4 個。",
+      "description": "Restores 600 HP. Stackable, max 4."
+    },
+    "505": {
+      "from": "回復體力藥 Lv5",
+      "name": "HP Recovery Potion Lv5",
+      "descFrom": "使用後回復 750 點 HP。可堆疊，最多 4 個。",
+      "description": "Restores 750 HP. Stackable, max 4."
+    },
+    "506": {
+      "from": "回復體力藥 Lv6",
+      "name": "HP Recovery Potion Lv6",
+      "descFrom": "使用後回復 900 點 HP。可堆疊，最多 4 個。",
+      "description": "Restores 900 HP. Stackable, max 4."
+    },
+    "507": {
+      "from": "回復體力藥 Lv7",
+      "name": "HP Recovery Potion Lv7",
+      "descFrom": "使用後回復 1050 點 HP。可堆疊，最多 4 個。",
+      "description": "Restores 1050 HP. Stackable, max 4."
+    },
+    "508": {
+      "from": "回復體力藥 Lv8",
+      "name": "HP Recovery Potion Lv8",
+      "descFrom": "使用後回復 1200 點 HP。可堆疊，最多 4 個。",
+      "description": "Restores 1200 HP. Stackable, max 4."
+    },
+    "509": {
+      "from": "回復體力藥 Lv9",
+      "name": "HP Recovery Potion Lv9",
+      "descFrom": "使用後回復 1350 點 HP。可堆疊，最多 4 個。",
+      "description": "Restores 1350 HP. Stackable, max 4."
+    },
+    "510": {
+      "from": "回復體力藥 Lv10",
+      "name": "HP Recovery Potion Lv10",
+      "descFrom": "使用後回復 1500 點 HP。可堆疊，最多 4 個。",
+      "description": "Restores 1500 HP. Stackable, max 4."
+    },
+    "511": {
+      "from": "回復魔力藥 Lv1",
+      "name": "MP Recovery Potion Lv1",
+      "descFrom": "使用後回復 50 點 MP。可堆疊，最多 4 個。",
+      "description": "Restores 50 MP. Stackable, max 4."
+    },
+    "512": {
+      "from": "回復魔力藥 Lv2",
+      "name": "MP Recovery Potion Lv2",
+      "descFrom": "使用後回復 100 點 MP。可堆疊，最多 4 個。",
+      "description": "Restores 100 MP. Stackable, max 4."
+    },
+    "513": {
+      "from": "回復魔力藥 Lv3",
+      "name": "MP Recovery Potion Lv3",
+      "descFrom": "使用後回復 150 點 MP。可堆疊，最多 4 個。",
+      "description": "Restores 150 MP. Stackable, max 4."
+    },
+    "514": {
+      "from": "回復魔力藥 Lv4",
+      "name": "MP Recovery Potion Lv4",
+      "descFrom": "使用後回復 200 點 MP。可堆疊，最多 4 個。",
+      "description": "Restores 200 MP. Stackable, max 4."
+    },
+    "515": {
+      "from": "回復魔力藥 Lv5",
+      "name": "MP Recovery Potion Lv5",
+      "descFrom": "使用後回復 250 點 MP。可堆疊，最多 4 個。",
+      "description": "Restores 250 MP. Stackable, max 4."
+    },
+    "516": {
+      "from": "回復魔力藥 Lv6",
+      "name": "MP Recovery Potion Lv6",
+      "descFrom": "使用後回復 300 點 MP。可堆疊，最多 4 個。",
+      "description": "Restores 300 MP. Stackable, max 4."
+    },
+    "517": {
+      "from": "回復魔力藥 Lv7",
+      "name": "MP Recovery Potion Lv7",
+      "descFrom": "使用後回復 350 點 MP。可堆疊，最多 4 個。",
+      "description": "Restores 350 MP. Stackable, max 4."
+    },
+    "518": {
+      "from": "回復魔力藥 Lv8",
+      "name": "MP Recovery Potion Lv8",
+      "descFrom": "使用後回復 400 點 MP。可堆疊，最多 4 個。",
+      "description": "Restores 400 MP. Stackable, max 4."
+    },
+    "519": {
+      "from": "回復魔力藥 Lv9",
+      "name": "MP Recovery Potion Lv9",
+      "descFrom": "使用後回復 450 點 MP。可堆疊，最多 4 個。",
+      "description": "Restores 450 MP. Stackable, max 4."
+    },
+    "520": {
+      "from": "回復魔力藥 Lv10",
+      "name": "MP Recovery Potion Lv10",
+      "descFrom": "使用後回復 500 點 MP。可堆疊，最多 4 個。",
+      "description": "Restores 500 MP. Stackable, max 4."
     }
   },
   "skills": {
@@ -1059,6 +1365,18 @@ window.PIKA_EN = {
       "name": "Appraise",
       "descFrom": "生活技能。鑑定未鑑定物品的等級與屬性（道具店學習）。",
       "description": "Life skill. Appraise unidentified items (learn at item shop)."
+    },
+    "life_craft_hp_potion": {
+      "from": "體力藥製造",
+      "name": "HP Potion Crafting",
+      "descFrom": "道具店學習。消耗 MP 10 與印記／藥水材料，製作回復體力藥 Lv1–10（501–510）。同級 +10 EXP、低一級 +5、低兩級 +0。",
+      "description": "Learn at item shop. Costs 10 MP and materials to craft HP potions Lv1–10. Skill EXP: same tier +10, one tier below +5, two+ below +0."
+    },
+    "life_craft_mp_potion": {
+      "from": "魔力藥製造",
+      "name": "MP Potion Crafting",
+      "descFrom": "道具店學習。消耗 MP 10 與印記／藥水材料，製作回復魔力藥 Lv1–10（511–520）。同級 +10 EXP、低一級 +5、低兩級 +0。",
+      "description": "Learn at item shop. Costs 10 MP and materials to craft MP potions Lv1–10. Skill EXP: same tier +10, one tier below +5, two+ below +0."
     },
     "life_meditate": {
       "from": "冥想",

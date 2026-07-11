@@ -55,8 +55,11 @@ import {
     isTargetBlocked as beIsTargetBlocked,
     findBlocker as beFindBlocker,
     applyRefinementBonusesToUnit,
+    buildPetBattleUnitStats,
+    isPetRefinementSkillMeta,
     BEAST_KING_SLOT_TO_BATTLE_SLOT,
     calcPetBP,
+    compareBattleActionOrder as compareBattleActionOrderFromBe,
 } from './BattleEngine.js';
 import { getSkillMeta } from '../skill/skill_database.js';
 
@@ -77,6 +80,18 @@ function pickMonsterCombatAction(monsterKey, monsterDb, rng = Math.random) {
     }
     return { ...weights[weights.length - 1] };
 }
+
+const compareBattleActionOrder = typeof compareBattleActionOrderFromBe === 'function'
+    ? compareBattleActionOrderFromBe
+    : function compareBattleActionOrderFallback(a, b, getSkillMeta) {
+        const isPreempt = (act) => act?.type === 'skill' && getSkillMeta?.(act.skillKey)?.skillKind === 'v2_counter_stance';
+        const pa = isPreempt(a) ? 1 : 0;
+        const pb = isPreempt(b) ? 1 : 0;
+        if (pb !== pa) return pb - pa;
+        const agiDiff = (b.agi ?? 0) - (a.agi ?? 0);
+        if (agiDiff !== 0) return agiDiff;
+        return String(a.attackerName || a.attackerId || '').localeCompare(String(b.attackerName || b.attackerId || ''));
+    };
 
 const SLOT_HERO_DEFAULT = 3;
 const SLOT_PET_DEFAULT = 8;
@@ -1041,8 +1056,8 @@ export class GameController {
                 const pet = entry?.pet;
                 if (!pet || pet.monster_id == null || Number(pet.hp) <= 0) continue;
                 const petLevel = pet.level || 1;
-                const absoluteBP = calcPetBP(pet);
-                const petStats = this.engine.calcStats(absoluteBP);
+                const petPack = buildPetBattleUnitStats(pet, getSkillMeta);
+                const petStats = petPack.unitLike;
                 const monsterIdNumber = resolvePetMonsterId(pet.monster_id);
                 const formationSlot = Number(entry.slot || 3);
                 const petSlot = this.tierInfo?.tutorialBattle ? 7
@@ -1050,9 +1065,12 @@ export class GameController {
                 const unit = {
                     id: `player-pet-${pet.pet_id || ''}-slot${formationSlot}`,
                     side: 'blue', isHero: false, slotNumber: petSlot,
-                    name: pet.name || pet.pet_name || '寵物', level: petLevel, ...petStats,
+                    name: pet.name || pet.pet_name || '寵物', level: petLevel,
+                    atk: petStats.atk, def: petStats.def, agi: petStats.agi,
                     curHp: pet.hp ?? petStats.hp, maxHp: petStats.hp,
                     curMp: pet.mp ?? petStats.mp, maxMp: petStats.mp,
+                    hitBonus: petStats.hitBonus, evadeBonus: petStats.evadeBonus,
+                    critBonus: petStats.critBonus, ctrBonus: petStats.ctrBonus,
                     alive: true, isDefending: false, isFleeing: false,
                     pet_id: monsterIdNumber,
                     pet_db_id: pet.pet_id,
@@ -1067,20 +1085,19 @@ export class GameController {
         } else if (!this.partyBattle && rawData.pet && rawData.pet.monster_id != null && Number(rawData.pet.hp) > 0) {
             const pet = rawData.pet;
             const petLevel = pet.level || 1;
-            const totalBP = 40 + (petLevel - 1) * 5;
-            const growthRates = pet.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };
-            const sumOfRates = Object.values(growthRates).reduce((a, b) => a + b, 0) || 1;
-            const absoluteBP = {};
-            for (const stat in growthRates) { absoluteBP[stat] = (totalBP * growthRates[stat]) / sumOfRates; }
-            const petStats = this.engine.calcStats(absoluteBP);
+            const petPack = buildPetBattleUnitStats(pet, getSkillMeta);
+            const petStats = petPack.unitLike;
             const monsterIdNumber = resolvePetMonsterId(pet.monster_id);
 
             const petSlot = this.tierInfo?.tutorialBattle ? 7 : SLOT_PET_DEFAULT;
             const unit = {
                 id: `player-pet-${pet.pet_id || ''}`, side: 'blue', isHero: false, slotNumber: petSlot,
-                name: pet.name || pet.pet_name || '寵物', level: petLevel, ...petStats,
+                name: pet.name || pet.pet_name || '寵物', level: petLevel,
+                atk: petStats.atk, def: petStats.def, agi: petStats.agi,
                 curHp: pet.hp ?? petStats.hp, maxHp: petStats.hp,
                 curMp: pet.mp ?? petStats.mp, maxMp: petStats.mp,
+                hitBonus: petStats.hitBonus, evadeBonus: petStats.evadeBonus,
+                critBonus: petStats.critBonus, ctrBonus: petStats.ctrBonus,
                 alive: true, isDefending: false, isFleeing: false,
                 pet_id: monsterIdNumber,
                 monsterKey: pet.monster_id,
@@ -2410,7 +2427,10 @@ export class GameController {
 
         this.pendingUnitState = Array.isArray(data.unitState) ? data.unitState : null;
         this.remoteTimeline = [...timeline];
-        if (data.round != null) this.serverRound = data.round;
+        if (data.round != null) {
+            // Timeline carries executed round; server already advanced to next round for animation ack.
+            this.serverRound = data.battleEnded ? data.round : data.round + 1;
+        }
         this.waitingForTimeline = false;
         this.pendingBattleEnd = !!data.battleEnded;
         this.pendingFled = !!data.fled;
@@ -2788,7 +2808,8 @@ export class GameController {
 
         this.preapplyDefenseFlags(this.remoteTimeline);
 
-        for (const cmd of this.remoteTimeline) {
+        for (let cmdIndex = 0; cmdIndex < this.remoteTimeline.length; cmdIndex++) {
+            const cmd = this.remoteTimeline[cmdIndex];
             const attacker = this.findUnit(cmd.attackerId);
             if (!attacker) continue;
             if (cmd.type === 'attack') {
@@ -2885,14 +2906,23 @@ export class GameController {
                             cmd.level ?? 1
                         );
                     }
+                    const nextCmd = this.remoteTimeline[cmdIndex + 1];
+                    const hasMoreComboHits = nextCmd?.comboHit
+                        && nextCmd.attackerId === cmd.attackerId
+                        && nextCmd.skillKey === cmd.skillKey;
+                    const isKillingBlow = cmd.targetAlive === false
+                        || (cmd.targetHpAfter != null && cmd.targetHpAfter <= 0);
+                    // 仍有下一段连击时：击杀也要立刻结算掉落，但不返回原位
+                    const deferFinalize = hasMoreComboHits && !isKillingBlow;
+                    const noReturnHome = hasMoreComboHits;
                     await this.performSkillMoveHit(attacker, target, {
                         effectId: cmd.effectId || cmd.skillKey,
                         level: cmd.level ?? 1,
                         hitCount: 1,
                         skipCamera: cmd.hitIndex > 0,
                         fastMove: cmd.hitIndex > 0,
-                        noReturnHome: cmd.hitIndex < cmd.comboTotal - 1,
-                        deferFinalize: cmd.hitIndex < cmd.comboTotal - 1,
+                        noReturnHome,
+                        deferFinalize,
                         damage: cmd.damage,
                         missed: cmd.missed,
                         isCrit: cmd.isCrit,
@@ -3029,6 +3059,9 @@ export class GameController {
                     const parsed = parsePetSkillCommand(command);
                     if (parsed) {
                         const catalogMeta = getSkillMeta(parsed.skillKey);
+                        if (isPetRefinementSkillMeta(catalogMeta)) {
+                            this.commandQueue.push({ attackerId: unit.id, type: 'defense' });
+                        } else {
                         const mpCost = computePetSkillMpCost(parsed.skillKey, parsed.level, catalogMeta);
                         if ((unit.curMp ?? 0) < mpCost) {
                             if (isPetTechniqueSkillKey(parsed.skillKey)) {
@@ -3040,7 +3073,8 @@ export class GameController {
                             unit.curMp = Math.max(0, (unit.curMp ?? 0) - mpCost);
                             let targetId = null;
                             const attackableEnemies = this.units.filter(u => u.side === 'red' && u.alive);
-                            if (catalogMeta?.skillKind !== 'v2_combo' && attackableEnemies.length > 0) {
+                            const isSelfBuff = catalogMeta?.skillKind === 'v2_counter_stance';
+                            if (!isSelfBuff && catalogMeta?.skillKind !== 'v2_combo' && attackableEnemies.length > 0) {
                                 const validTargets = attackableEnemies.filter(t => !this.isTargetBlocked(t, unit));
                                 const finalTargets = validTargets.length > 0 ? validTargets : attackableEnemies;
                                 targetId = finalTargets[Math.floor(Math.random() * finalTargets.length)].id;
@@ -3058,6 +3092,7 @@ export class GameController {
                                 mpPrepaid: true,
                                 effectId: catalogMeta?.effectId,
                             });
+                        }
                         }
                     } else switch (command) {
                         case 'attack':
@@ -3120,7 +3155,7 @@ export class GameController {
 
         const orderedTimeline = this.commandQueue
             .map(cmd => ({ cmd, agi: this.findUnit(cmd.attackerId)?.agi || 0 }))
-            .sort((a, b) => b.agi - a.agi);
+            .sort((a, b) => compareBattleActionOrder(a.cmd, b.cmd, getSkillMeta));
 
         for (const action of orderedTimeline) {
             const attacker = this.findUnit(action.cmd.attackerId);

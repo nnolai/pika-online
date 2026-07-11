@@ -1,4 +1,5 @@
 import { createTradeShop } from './trade_shop_core.js';
+import { PET_SHOP_EXCHANGE_RECIPES } from '../item/pet_shop_exchange.js';
 
 const shop = createTradeShop({
     canvasId: 'petShopCanvas',
@@ -9,6 +10,16 @@ const shop = createTradeShop({
     titleIcon: '🐾',
     buyCatalogTitle: '📜 寵物用品',
     titleColor: '#e8f8e0',
+    mainOptions: [
+        { icon: '🛒', label: '買', action: 'buy' },
+        { icon: '💎', label: '精鍊石兌換', action: 'exchange', exchangeSection: 'imprint' },
+        { icon: '📜', label: '兌換升級卷', action: 'exchange', exchangeSection: 'stone' },
+        { icon: '📖', label: '學習技能', action: 'skill' },
+    ],
+    exchangeSectionTitles: {
+        imprint: '📿 印記兌換精鍊石',
+        stone: '📜 精鍊石兌換升級卷',
+    },
     buyCatalog: [
         { itemId: 101, price: 100 },
         { itemId: 102, price: 100 },
@@ -20,7 +31,18 @@ const shop = createTradeShop({
         { itemId: 108, price: 100 },
         { itemId: 109, price: 100 },
         { itemId: 110, price: 100 },
+        { itemId: 111, price: 100 },
+        { itemId: 112, price: 100 },
+        { itemId: 113, price: 100 },
+        { itemId: 114, price: 100 },
+        { itemId: 115, price: 100 },
+        { itemId: 116, price: 100 },
+        { itemId: 117, price: 100 },
+        { itemId: 118, price: 100 },
+        { itemId: 119, price: 100 },
+        { itemId: 120, price: 100 },
     ],
+    exchangeRecipes: PET_SHOP_EXCHANGE_RECIPES,
     exitGridY: 13,
     particleStyle: 'bubble',
     forgeAmbient: false,

@@ -4,12 +4,13 @@ import { animateMode7Zoom, getMode7ZoomFactor } from '../modules/rendering.js';
 import { player, snapPlayerToGrid } from '../modules/player.js';
 import { sendPlayerState } from '../modules/network.js';
 import { drawShopScene, fillShopFallback } from './shop_bg.js';
-import { handleQtyPointerDown, hideShopQtyInput } from './shop_qty.js';
+import { handleQtyPointerDown, hideShopQtyInput, commitShopQtyInput } from './shop_qty.js';
 import { isAnyShopBlocking } from './trade_shop_mutex.js';
 import {
     drawShopGoldBadge,
     drawShopMainMenuRow,
     getShopFooterHint,
+    formatExchangeCostLabel,
 } from './shop_ui_shared.js';
 import { createShopDetailController } from './shop_detail_helpers.js';
 
@@ -20,7 +21,7 @@ const W = 320;
 const H = 320;
 const ENTRY_ZOOM = 0.32;
 
-const VIEW = { MAIN: 'main', BUY: 'buy', SELL: 'sell', SKILL: 'skill' };
+const VIEW = { MAIN: 'main', BUY: 'buy', SELL: 'sell', SKILL: 'skill', EXCHANGE: 'exchange' };
 
 const PARCH = {
     ink: '#2b1a0a',
@@ -71,6 +72,7 @@ const DEFAULT_MAIN_OPTIONS = [
 
 const BUY_ROW_H = 44;
 const BUY_ICON_BOX = 36;
+const EXCHANGE_SECTION_H = 26;
 
 export function createTradeShop(config) {
     const {
@@ -83,6 +85,9 @@ export function createTradeShop(config) {
         buyCatalogTitle = '📜 商品目錄',
         titleColor = '#f5e6c4',
         buyCatalog = [],
+        exchangeRecipes = [],
+        exchangeCatalogTitle = '💎 精鍊石兌換',
+        exchangeSectionTitles = {},
         exitGridY,
         particleStyle = 'sparkle',
         forgeAmbient = false,
@@ -127,6 +132,11 @@ let skillSlotMax = 10;
 let hoverSkillIndex = -1;
 let skillScrollOffset = 0;
 let buyScrollOffset = 0;
+let exchangeScrollOffset = 0;
+let exchangeSectionFilter = null;
+let hoverExchangeIndex = -1;
+let pendingExchange = null;
+let exchangeTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false };
 let pendingLearn = null;
 let detailCtrl = null;
 let sellTapSlot = -1;
@@ -479,7 +489,7 @@ function drawFooterHint() {
         pendingDetail: detailCtrl?.isOpen,
         detailScrollMax: detailCtrl?.getScrollMax() ?? 0,
         currentView,
-        hasList: currentView === VIEW.BUY || currentView === VIEW.SKILL,
+        hasList: currentView === VIEW.BUY || currentView === VIEW.SKILL || currentView === VIEW.EXCHANGE,
     });
     drawShadowText(hint, W / 2, H - 10, FONT.hint, titleColor, 'center');
 }
@@ -508,8 +518,13 @@ function makeDetailCtrl() {
     });
 }
 
+function getMainPanelLayout() {
+    const h = MAIN_OPTS_START + mainOptions.length * MAIN_ROW_H + 16;
+    return { x: MAIN_PANEL.x, y: MAIN_PANEL.y, w: MAIN_PANEL.w, h, r: MAIN_PANEL.r };
+}
+
 function drawMainView() {
-    const p = MAIN_PANEL;
+    const p = getMainPanelLayout();
     drawParchmentRect(p.x, p.y, p.w, p.h, p.r);
 
     ctx.fillStyle = PARCH.ink;
@@ -791,17 +806,340 @@ function buyRowRect(index) {
     return { x: p.x + BUY_LIST_PAD, y, w: p.w - BUY_LIST_PAD * 2 - 12, h: BUY_ROW_H - 4 };
 }
 
-function drawBuyScrollbar(listY, listH, contentH, maxScroll) {
+function buildExchangeDisplayList() {
+    const items = [];
+    if (!exchangeRecipes.length) return items;
+
+    if (exchangeSectionFilter) {
+        exchangeRecipes
+            .filter((r) => r.section === exchangeSectionFilter)
+            .forEach((recipe) => items.push({
+                type: 'recipe',
+                recipe,
+                recipeIndex: exchangeRecipes.indexOf(recipe),
+            }));
+        return items;
+    }
+
+    const imprint = exchangeRecipes.filter((r) => r.section === 'imprint');
+    const stone = exchangeRecipes.filter((r) => r.section === 'stone');
+    if (imprint.length) {
+        items.push({ type: 'header', label: '📿 印記兌換精鍊石' });
+        imprint.forEach((recipe) => items.push({ type: 'recipe', recipe, recipeIndex: exchangeRecipes.indexOf(recipe) }));
+    }
+    if (stone.length) {
+        items.push({ type: 'header', label: '📜 精鍊石兌換升級卷' });
+        stone.forEach((recipe) => items.push({ type: 'recipe', recipe, recipeIndex: exchangeRecipes.indexOf(recipe) }));
+    }
+    return items;
+}
+
+function exchangeListMetrics() {
+    const p = BUY_PANEL;
+    const listY = p.y + BUY_LIST_TOP;
+    const listH = p.h - BUY_LIST_TOP - BUY_LIST_BOTTOM_PAD;
+    const display = buildExchangeDisplayList();
+    let contentH = 0;
+    display.forEach((entry) => {
+        contentH += entry.type === 'header' ? EXCHANGE_SECTION_H : BUY_ROW_H;
+    });
+    const maxScroll = Math.max(0, contentH - listH);
+    if (exchangeScrollOffset > maxScroll) exchangeScrollOffset = maxScroll;
+    return { listY, listH, contentH, maxScroll, display };
+}
+
+function exchangeRowRect(displayIndex) {
+    const p = BUY_PANEL;
+    const { listY, display } = exchangeListMetrics();
+    let y = listY - exchangeScrollOffset;
+    for (let i = 0; i < displayIndex; i++) {
+        y += display[i].type === 'header' ? EXCHANGE_SECTION_H : BUY_ROW_H;
+    }
+    const entry = display[displayIndex];
+    const h = entry?.type === 'header' ? EXCHANGE_SECTION_H : BUY_ROW_H - 4;
+    return { x: p.x + BUY_LIST_PAD, y, w: p.w - BUY_LIST_PAD * 2 - 12, h };
+}
+
+function countShopItemQty(itemId) {
+    let total = 0;
+    for (const slot of shopInventory) {
+        if (slot && Number(slot.id) === Number(itemId)) total += slot.count || 1;
+    }
+    return total;
+}
+
+function getExchangeMaxQty(recipe) {
+    if (!recipe?.costs?.length) return 0;
+    let max = 99;
+    for (const cost of recipe.costs) {
+        const owned = countShopItemQty(cost.itemId);
+        const batches = Math.floor(owned / cost.qty);
+        max = Math.min(max, batches);
+    }
+    return Math.max(0, max);
+}
+
+function drawExchangeRow(entry, displayIndex, listY, listH) {
+    const row = exchangeRowRect(displayIndex);
+    if (row.y + row.h < listY || row.y > listY + listH) return;
+
+    if (entry.type === 'header') {
+        ctx.fillStyle = PARCH.inkSoft;
+        ctx.font = FONT.menu;
+        ctx.fillText(entry.label, row.x + 4, row.y + 18);
+        ctx.strokeStyle = 'rgba(92, 58, 33, 0.25)';
+        ctx.beginPath();
+        ctx.moveTo(row.x, row.y + row.h - 2);
+        ctx.lineTo(row.x + row.w, row.y + row.h - 2);
+        ctx.stroke();
+        return;
+    }
+
+    const recipe = entry.recipe;
+    const isHover = hoverExchangeIndex === displayIndex;
+    const rewardId = recipe.reward.itemId;
+    const info = window.getItemInfo?.(rewardId);
+    const costLabel = formatExchangeCostLabel(recipe, (id) => window.getItemInfo?.(id));
+
+    if (isHover) {
+        ctx.fillStyle = PARCH.hover;
+        ctx.fillRect(row.x, row.y, row.w, row.h);
+        ctx.strokeStyle = PARCH.select;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(row.x, row.y, row.w, row.h);
+    } else {
+        ctx.strokeStyle = 'rgba(92, 58, 33, 0.15)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(row.x, row.y, row.w, row.h);
+    }
+
+    const iconX = row.x + 6;
+    const iconY = row.y + (row.h - BUY_ICON_BOX) / 2;
+    drawInvSlot(iconX, iconY, BUY_ICON_BOX, false);
+    drawItemIconInBox(rewardId, iconX, iconY, BUY_ICON_BOX, BUY_ICON_BOX);
+
+    const textX = iconX + BUY_ICON_BOX + 8;
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.fillText(truncateShopText(info?.name || `物品${rewardId}`, 16), textX, row.y + 18);
+
+    ctx.fillStyle = PARCH.inkMuted;
+    ctx.font = FONT.hint;
+    ctx.fillText(truncateShopText(costLabel, 28), textX, row.y + 34);
+
+    const canExchange = getExchangeMaxQty(recipe) > 0;
+    ctx.fillStyle = canExchange ? PARCH.gold : PARCH.disabled;
+    ctx.font = FONT.body;
+    ctx.textAlign = 'right';
+    ctx.fillText(canExchange ? '›' : '材料不足', row.x + row.w - 8, row.y + row.h / 2 + 5);
+    ctx.textAlign = 'left';
+}
+
+function drawExchangeView() {
+    const p = BUY_PANEL;
+    drawParchmentRect(p.x, p.y, p.w, p.h, p.r);
+    const panelTitle = (exchangeSectionFilter && exchangeSectionTitles[exchangeSectionFilter])
+        || exchangeCatalogTitle;
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.fillText(panelTitle, p.x + 12, p.y + 22);
+    ctx.strokeStyle = 'rgba(92, 58, 33, 0.5)';
+    ctx.beginPath();
+    ctx.moveTo(p.x + 12, p.y + 28);
+    ctx.lineTo(p.x + p.w - 12, p.y + 28);
+    ctx.stroke();
+
+    const { listY, listH, contentH, maxScroll, display } = exchangeListMetrics();
+    if (!display.length) {
+        ctx.fillStyle = PARCH.inkSoft;
+        ctx.font = FONT.body;
+        ctx.textAlign = 'center';
+        ctx.fillText('暫無兌換配方', p.x + p.w / 2, p.y + p.h / 2);
+        ctx.textAlign = 'left';
+        return;
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(p.x + 4, listY, p.w - 8, listH);
+    ctx.clip();
+    display.forEach((entry, index) => drawExchangeRow(entry, index, listY, listH));
+    ctx.restore();
+
+    drawListScrollbar(listY, listH, contentH, maxScroll, exchangeScrollOffset);
+    if (maxScroll > 0) {
+        ctx.fillStyle = PARCH.inkMuted;
+        ctx.font = FONT.hint;
+        ctx.textAlign = 'center';
+        ctx.fillText('↕ 滑動查看更多', p.x + p.w / 2, p.y + p.h - 6);
+        ctx.textAlign = 'left';
+    }
+}
+
+function drawExchangeConfirmDialog() {
+    if (!pendingExchange) return;
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(0, 0, W, H);
+
+    const d = BUY_DIALOG;
+    drawParchmentRect(d.x, d.y, d.w, d.h, d.r, 0.88);
+
+    const recipe = exchangeRecipes[pendingExchange.recipeIndex];
+    const rewardId = recipe.reward.itemId;
+    const info = window.getItemInfo?.(rewardId);
+    const btns = getBuyDialogButtons();
+    const costLabel = formatExchangeCostLabel(recipe, (id) => window.getItemInfo?.(id));
+
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.textAlign = 'center';
+    ctx.fillText('確定兌換？', d.x + d.w / 2, d.y + 22);
+    ctx.textAlign = 'left';
+
+    drawInvSlot(btns.iconBox.x, btns.iconBox.y, btns.iconBox.w, false);
+    drawItemIconInBox(rewardId, btns.iconBox.x, btns.iconBox.y, btns.iconBox.w, btns.iconBox.h);
+
+    const tx = btns.iconBox.x + btns.iconBox.w + 12;
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.fillText(info?.name || `物品${rewardId}`, tx, d.y + 44);
+    ctx.fillStyle = PARCH.inkMuted;
+    ctx.font = FONT.body;
+    ctx.fillText(truncateShopText(costLabel, 24), tx, d.y + 62);
+
+    const drawQtyBtn = (r, label, key) => {
+        const hov = hoverBtn === key;
+        ctx.fillStyle = hov ? 'rgba(92,58,33,0.28)' : 'rgba(92,58,33,0.12)';
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+        ctx.strokeStyle = PARCH.inkSoft;
+        ctx.strokeRect(r.x, r.y, r.w, r.h);
+        ctx.fillStyle = PARCH.ink;
+        ctx.font = 'bold 16px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, r.x + r.w / 2, r.y + 18);
+        ctx.textAlign = 'left';
+    };
+
+    ctx.fillStyle = PARCH.inkSoft;
+    ctx.font = FONT.body;
+    ctx.fillText('次數', d.x + 20, d.y + 78);
+
+    drawQtyBtn(btns.minus, '-', 'xminus');
+    if (hoverBtn === 'xqty') {
+        ctx.fillStyle = PARCH.hover;
+        ctx.fillRect(btns.qtyHit.x, btns.qtyHit.y, btns.qtyHit.w, btns.qtyHit.h);
+        ctx.strokeStyle = PARCH.select;
+        ctx.strokeRect(btns.qtyHit.x + 0.5, btns.qtyHit.y + 0.5, btns.qtyHit.w - 1, btns.qtyHit.h - 1);
+    }
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.gold;
+    ctx.textAlign = 'center';
+    ctx.fillText(String(pendingExchange.qty), btns.qtyCenterX, btns.qtyCenterY);
+    drawQtyBtn(btns.plus, '+', 'xplus');
+
+    const totalReward = recipe.reward.qty * pendingExchange.qty;
+    ctx.fillStyle = PARCH.gold;
+    ctx.font = FONT.gold;
+    ctx.fillText(`獲得 ×${totalReward}`, d.x + d.w / 2, btns.totalY);
+    ctx.textAlign = 'left';
+
+    const ch = hoverBtn === 'xconfirm';
+    const ca = hoverBtn === 'xcancel';
+    ctx.fillStyle = ch ? '#8a6f48' : '#5c3a21';
+    ctx.fillRect(btns.confirm.x, btns.confirm.y, btns.confirm.w, btns.confirm.h);
+    ctx.fillStyle = '#f5e6c4';
+    ctx.font = FONT.btn;
+    ctx.textAlign = 'center';
+    ctx.fillText('兌換', btns.confirm.x + btns.confirm.w / 2, btns.confirm.y + 19);
+    ctx.fillStyle = ca ? 'rgba(92,58,33,0.25)' : 'rgba(92,58,33,0.1)';
+    ctx.fillRect(btns.cancel.x, btns.cancel.y, btns.cancel.w, btns.cancel.h);
+    ctx.strokeStyle = PARCH.inkSoft;
+    ctx.strokeRect(btns.cancel.x, btns.cancel.y, btns.cancel.w, btns.cancel.h);
+    ctx.fillStyle = PARCH.ink;
+    ctx.fillText('取消', btns.cancel.x + btns.cancel.w / 2, btns.cancel.y + 19);
+    ctx.textAlign = 'left';
+}
+
+async function executeExchange() {
+    commitShopQtyInput();
+    if (!pendingExchange) return;
+    const recipe = exchangeRecipes[pendingExchange.recipeIndex];
+    if (!recipe) return;
+    const charId = getPlayerCharId();
+    if (!username) username = getUsername();
+    if (!charId || !username) {
+        showToast('❌ 未登入角色');
+        return;
+    }
+    try {
+        const res = await fetch(`${API_BASE}/shop-exchange`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                charId,
+                username,
+                recipeId: recipe.id,
+                quantity: pendingExchange.qty,
+            }),
+        });
+        const data = await res.json();
+        if (!data.success) {
+            playDeclineSound();
+            showToast(`❌ ${data.message || '兌換失敗'}`);
+            return;
+        }
+        pendingExchange = null;
+        playCoinSound();
+        createEffectParticles(W / 2, H * 0.45);
+        const info = window.getItemInfo?.(recipe.reward.itemId);
+        showToast(`✅ 兌換 ${info?.name || '物品'} ×${data.rewardQty || 1}`);
+        await loadShopInventory();
+    } catch (e) {
+        console.error(`[${logTag}] exchange failed`, e);
+        playDeclineSound();
+        showToast('❌ 連線失敗');
+    }
+}
+
+function openExchangeConfirm(recipeIndex) {
+    const recipe = exchangeRecipes[recipeIndex];
+    if (!recipe) return;
+    const maxQty = getExchangeMaxQty(recipe);
+    if (maxQty < 1) {
+        playDeclineSound();
+        showToast('❌ 材料不足');
+        return;
+    }
+    pendingExchange = { recipeIndex, qty: 1, maxQty };
+}
+
+function hitTestExchange(px, py) {
+    const { listY, listH, display } = exchangeListMetrics();
+    if (py < listY || py > listY + listH) return -1;
+    for (let i = 0; i < display.length; i++) {
+        if (display[i].type !== 'recipe') continue;
+        const row = exchangeRowRect(i);
+        if (inRect(px, py, row)) return i;
+    }
+    return -1;
+}
+
+function drawListScrollbar(listY, listH, contentH, maxScroll, scrollOffset) {
     if (maxScroll <= 0) return;
     const trackX = BUY_PANEL.x + BUY_PANEL.w - 10;
     const trackY = listY + 4;
     const trackH = listH - 8;
     const thumbH = Math.max(24, trackH * (listH / contentH));
-    const thumbY = trackY + (buyScrollOffset / maxScroll) * (trackH - thumbH);
+    const thumbY = trackY + (scrollOffset / maxScroll) * (trackH - thumbH);
     ctx.fillStyle = 'rgba(92, 58, 33, 0.15)';
     ctx.fillRect(trackX, trackY, 6, trackH);
     ctx.fillStyle = 'rgba(92, 58, 33, 0.55)';
     ctx.fillRect(trackX, thumbY, 6, thumbH);
+}
+
+function drawBuyScrollbar(listY, listH, contentH, maxScroll) {
+    drawListScrollbar(listY, listH, contentH, maxScroll, buyScrollOffset);
 }
 
 function drawBuyRow(entry, index, listY, listH) {
@@ -1190,9 +1528,11 @@ function renderFrame() {
     else if (currentView === VIEW.BUY) drawBuyView();
     else if (currentView === VIEW.SELL) drawSellView();
     else if (currentView === VIEW.SKILL) drawSkillView();
+    else if (currentView === VIEW.EXCHANGE) drawExchangeView();
     drawBackButton();
     drawFooterHint();
     if (pendingBuy) drawBuyConfirmDialog();
+    if (pendingExchange) drawExchangeConfirmDialog();
     if (pendingLearn) drawLearnConfirmDialog();
     if (detailCtrl?.isOpen) drawPendingDetail();
     drawToast();
@@ -1294,7 +1634,7 @@ function openSellConfirm(slotIndex) {
 }
 
 function hitTestMain(px, py) {
-    const p = MAIN_PANEL;
+    const p = getMainPanelLayout();
     const startY = p.y + MAIN_OPTS_START;
     for (let i = 0; i < mainOptions.length; i++) {
         const itemY = startY + i * MAIN_ROW_H;
@@ -1319,6 +1659,7 @@ function updateHover(px, py) {
     hoverIndex = -1;
     hoverBuyIndex = -1;
     hoverSkillIndex = -1;
+    hoverExchangeIndex = -1;
     hoverInvSlot = -1;
     hoverBtn = null;
     sellZoneHot = false;
@@ -1330,6 +1671,16 @@ function updateHover(px, py) {
         else if (inRect(px, py, btns.qtyHit)) hoverBtn = 'bqty';
         else if (inRect(px, py, btns.confirm)) hoverBtn = 'bconfirm';
         else if (inRect(px, py, btns.cancel)) hoverBtn = 'bcancel';
+        return;
+    }
+
+    if (pendingExchange) {
+        const btns = getBuyDialogButtons();
+        if (inRect(px, py, btns.minus)) hoverBtn = 'xminus';
+        else if (inRect(px, py, btns.plus)) hoverBtn = 'xplus';
+        else if (inRect(px, py, btns.qtyHit)) hoverBtn = 'xqty';
+        else if (inRect(px, py, btns.confirm)) hoverBtn = 'xconfirm';
+        else if (inRect(px, py, btns.cancel)) hoverBtn = 'xcancel';
         return;
     }
 
@@ -1357,6 +1708,8 @@ function updateHover(px, py) {
         hoverIndex = hitTestMain(px, py);
     } else if (currentView === VIEW.BUY) {
         hoverBuyIndex = hitTestBuy(px, py);
+    } else if (currentView === VIEW.EXCHANGE) {
+        hoverExchangeIndex = hitTestExchange(px, py);
     } else if (currentView === VIEW.SKILL) {
         hoverSkillIndex = hitTestSkill(px, py);
     } else if (currentView === VIEW.SELL) {
@@ -1374,6 +1727,7 @@ function updateHover(px, py) {
 }
 
 async function executeBuy() {
+    commitShopQtyInput();
     if (!pendingBuy) return;
     const entry = buyCatalog[pendingBuy.catalogIndex];
     const total = entry.price * pendingBuy.qty;
@@ -1420,6 +1774,7 @@ async function executeBuy() {
 }
 
 async function executeSell() {
+    commitShopQtyInput();
     if (!pendingSell) return;
     if (!username) username = getUsername();
     if (!username) {
@@ -1474,6 +1829,13 @@ function handleMainClick(index) {
         hoverIndex = -1;
         pendingSell = null;
         loadShopGold();
+        loadShopInventory();
+    } else if (opt.action === 'exchange') {
+        currentView = VIEW.EXCHANGE;
+        exchangeSectionFilter = opt.exchangeSection || null;
+        hoverIndex = -1;
+        exchangeScrollOffset = 0;
+        pendingExchange = null;
         loadShopInventory();
     } else if (opt.action === 'skill') {
         currentView = VIEW.SKILL;
@@ -1535,6 +1897,29 @@ function onPointerDown(clientX, clientY) {
         return;
     }
 
+    if (pendingExchange) {
+        const btns = getBuyDialogButtons();
+        if (handleQtyPointerDown(px, py, inRect, {
+            canvas,
+            minus: btns.minus,
+            plus: btns.plus,
+            qtyHit: btns.qtyHit,
+            getQty: () => pendingExchange.qty,
+            setQty: (q) => { pendingExchange.qty = q; },
+            getMaxQty: () => pendingExchange.maxQty,
+        })) return;
+        if (inRect(px, py, btns.confirm)) {
+            executeExchange();
+            return;
+        }
+        if (inRect(px, py, btns.cancel) || !inRect(px, py, BUY_DIALOG)) {
+            hideShopQtyInput();
+            pendingExchange = null;
+            return;
+        }
+        return;
+    }
+
     if (detailCtrl?.isOpen) {
         if (detailCtrl.handleClick(px, py)) return;
     }
@@ -1566,9 +1951,12 @@ function onPointerDown(clientX, clientY) {
     }
 
     if (currentView !== VIEW.MAIN && inRect(px, py, BACK_BTN)) {
+        hideShopQtyInput();
         currentView = VIEW.MAIN;
         pendingSell = null;
         pendingBuy = null;
+        pendingExchange = null;
+        exchangeSectionFilter = null;
         pendingLearn = null;
         hoverBtn = null;
         return;
@@ -1583,6 +1971,16 @@ function onPointerDown(clientX, clientY) {
     if (currentView === VIEW.BUY) {
         const idx = hitTestBuy(px, py);
         if (idx >= 0) openBuyDetail(idx);
+        return;
+    }
+
+    if (currentView === VIEW.EXCHANGE) {
+        const idx = hitTestExchange(px, py);
+        if (idx >= 0) {
+            const { display } = exchangeListMetrics();
+            const entry = display[idx];
+            if (entry?.type === 'recipe') openExchangeConfirm(entry.recipeIndex);
+        }
         return;
     }
 
@@ -1657,13 +2055,17 @@ function hideOverlay() {
     currentView = VIEW.MAIN;
     hoverIndex = -1;
     hoverBuyIndex = -1;
+    hoverExchangeIndex = -1;
     hoverInvSlot = -1;
     pendingSell = null;
     pendingBuy = null;
+    pendingExchange = null;
+    exchangeSectionFilter = null;
     pendingLearn = null;
     closeShopDetail();
     skillScrollOffset = 0;
     buyScrollOffset = 0;
+    exchangeScrollOffset = 0;
     drag.active = false;
     particles = [];
 }
@@ -1696,6 +2098,11 @@ function init() {
         }
         if (currentView === VIEW.BUY && !pendingBuy && !detailCtrl?.isOpen) {
             buyTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: buyScrollOffset, moved: false };
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
+        if (currentView === VIEW.EXCHANGE && !pendingExchange && !detailCtrl?.isOpen) {
+            exchangeTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: exchangeScrollOffset, moved: false };
             onPointerMove(e.clientX, e.clientY);
             return;
         }
@@ -1735,6 +2142,14 @@ function init() {
             onPointerMove(e.clientX, e.clientY);
             return;
         }
+        if (exchangeTouchScroll.active && e.pointerId === exchangeTouchScroll.pointerId) {
+            const dy = exchangeTouchScroll.startY - e.clientY;
+            if (Math.abs(dy) > 6) exchangeTouchScroll.moved = true;
+            const { maxScroll } = exchangeListMetrics();
+            exchangeScrollOffset = Math.max(0, Math.min(maxScroll, exchangeTouchScroll.startOffset + dy));
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
         onPointerMove(e.clientX, e.clientY);
     });
     canvas.addEventListener('pointerup', (e) => {
@@ -1761,12 +2176,22 @@ function init() {
             try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
             return;
         }
+        if (exchangeTouchScroll.active && e.pointerId === exchangeTouchScroll.pointerId) {
+            if (!exchangeTouchScroll.moved && !pendingExchange) {
+                onPointerMove(e.clientX, e.clientY);
+                onPointerDown(e.clientX, e.clientY);
+            }
+            exchangeTouchScroll.active = false;
+            try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+            return;
+        }
         onPointerUp(e.clientX, e.clientY);
         try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
     });
     canvas.addEventListener('pointercancel', (e) => {
         skillTouchScroll.active = false;
         buyTouchScroll.active = false;
+        exchangeTouchScroll.active = false;
         drag.active = false;
         drag.fromSlot = -1;
         sellZoneHot = false;
@@ -1791,6 +2216,13 @@ function init() {
             if (maxScroll <= 0) return;
             buyScrollOffset = Math.max(0, Math.min(maxScroll, buyScrollOffset + e.deltaY * 0.6));
             e.preventDefault();
+            return;
+        }
+        if (currentView === VIEW.EXCHANGE && !pendingExchange && !detailCtrl?.isOpen) {
+            const { maxScroll } = exchangeListMetrics();
+            if (maxScroll <= 0) return;
+            exchangeScrollOffset = Math.max(0, Math.min(maxScroll, exchangeScrollOffset + e.deltaY * 0.6));
+            e.preventDefault();
         }
     }, { passive: false });
 
@@ -1809,6 +2241,8 @@ function startEntry(gridX, gridY) {
     currentView = VIEW.MAIN;
     pendingSell = null;
     pendingBuy = null;
+    pendingExchange = null;
+    exchangeSectionFilter = null;
 
     animateMode7Zoom(savedZoom, ENTRY_ZOOM, 2000, async () => {
         await loadShopData();

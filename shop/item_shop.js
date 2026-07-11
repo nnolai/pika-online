@@ -9,7 +9,10 @@ const shop = createTradeShop({
     titleIcon: '🧪',
     buyCatalogTitle: '📜 道具目錄',
     titleColor: '#f8e8c8',
-    buyCatalog: [],
+    buyCatalog: [
+        { itemId: 32, price: 50 },
+        { itemId: 33, price: 50 },
+    ],
     exitGridY: 18,
     particleStyle: 'sparkle',
     forgeAmbient: false,
