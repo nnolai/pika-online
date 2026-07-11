@@ -203,6 +203,12 @@ export const SKILL_CATALOG = {
         skillKind: 'v2_counter_stance', targetsSelf: true,
         description: '鬥技。先制。原位儲氣，進入主動反擊姿態。反擊率 +40% 起（每升 Lv +5%），反擊威力 110% 起。持續回合 = 技能 Lv。MP 5 起，每升 Lv +5。每次使用 +10 技能 EXP。',
     },
+    ml_v2_qi_bullet: {
+        skillKey: 'ml_v2_qi_bullet', name: '氣功彈', category: 'battle', subCategory: 'physical',
+        baseMp: 5, mpPerLevel: 5, powerMult: 1, isMagic: false, isHeal: false, effectId: 'ml_v2_qi_bullet',
+        skillKind: 'v2_qi_bullet', requiresUnarmed: true, learnPrice: 200,
+        description: '鬥技。僅空手。原位儲氣後射出大氣功彈（拋物線）；Lv N 最多命中 N 敵（首個指定，其餘主格附近）。每發 100% 物理傷害。MP 5 起，每升 Lv +5。',
+    },
     ml_v2_magic_earth: {
         skillKey: 'ml_v2_magic_earth', name: '落石魔法', category: 'battle', subCategory: 'magic',
         baseMp: 10, mpPerLevel: 10, powerMult: 0, isMagic: true, isHeal: false, effectId: 'ml_v2_magic_earth',
@@ -361,6 +367,12 @@ export const SKILL_CATALOG = {
         skillKind: 'bp_refinement', bpStat: 'mag', bpPerLevel: BP_REFINEMENT_PER_LEVEL,
         description: '被動。魔法 +5／Lv；每場戰鬥結算 +10 技能 EXP。',
     },
+    life_karate: {
+        skillKey: 'life_karate', name: '空手道', category: 'life', subCategory: 'mastery',
+        baseMp: 0, learnPrice: 200, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'karate_mastery',
+        description: '被動。不裝備武器時，所有傷害 +15% 起（每升 Lv +5%，含魔法）；空手戰鬥每場 +10 EXP。',
+    },
 };
 
 /** 武器店：連擊、強力斬、反擊 */
@@ -399,6 +411,8 @@ export const MAGIC_SHOP_SKILL_KEYS = [
 
 /** 冒險者旅館：武器精通、命中/閃避/暴擊精修 */
 export const ADVENTURE_SHOP_SKILL_KEYS = [
+    'life_karate',
+    'ml_v2_qi_bullet',
     'life_hit_refinement',
     'life_evade_refinement',
     'life_crit_refinement',

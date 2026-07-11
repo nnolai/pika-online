@@ -44,6 +44,8 @@ VALUES
   ('life_craft_spear',     '槍類生產', 'life',   'craft',    10,  0, NULL, '武器店鍛造槍類武器（木礦配方）'),
   ('life_craft_bow',       '弓類生產', 'life',   'craft',    10,  0, NULL, '武器店鍛造弓類武器（木礦配方）'),
   ('ml_v2_counter_stance', '反擊',     'battle', 'physical', 10,  5, 'ml_v2_counter_stance', 'V2 反擊：反擊率+40%起，持續回合=技能Lv'),
+  ('ml_v2_qi_bullet',      '氣功彈',   'battle', 'physical', 10,  5, 'ml_v2_qi_bullet', '鬥技。僅空手。Lv N 最多命中 N 敵，每發 100% 物理傷害'),
+  ('life_karate',          '空手道',   'life',   'mastery',  10,  0, NULL, '被動。不裝備武器時全傷害 +15% 起（每升 Lv +5%）；空手戰鬥每場 +10 EXP'),
   ('life_hit_refinement',  '命中精修', 'life',   'refinement', 10, 0, NULL, '被動：命中 +10% 起（每升 Lv +5%）'),
   ('life_evade_refinement', '閃避精修', 'life',   'refinement', 10, 0, NULL, '被動：閃避 +10% 起（每升 Lv +5%）'),
   ('life_crit_refinement', '暴擊精修', 'life',   'refinement', 10, 0, NULL, '被動：暴擊 +10% 起（每升 Lv +5%）'),

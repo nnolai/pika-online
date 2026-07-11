@@ -60,6 +60,9 @@ import {
     BEAST_KING_SLOT_TO_BATTLE_SLOT,
     calcPetBP,
     compareBattleActionOrder as compareBattleActionOrderFromBe,
+    getKarateDamageMultiplier,
+    getQiBulletSplashTargets,
+    computeQiBulletDamageWithCrit,
 } from './BattleEngine.js';
 import { getSkillMeta } from '../skill/skill_database.js';
 
@@ -146,11 +149,14 @@ function getTargetElementAttrs(unit) {
 }
 
 function getPhysicalElementOptions(attacker, target) {
-    return {
+    const options = {
         monsterDb: MonsterDB,
         attackerHeroEle: attacker?.isHero ? resolveHeroEleForUnit(attacker) : null,
         targetHeroEle: target?.isHero ? resolveHeroEleForUnit(target) : null,
     };
+    const karateMult = getKarateMultForAttacker(attacker);
+    if (karateMult > 1) options.karateMult = karateMult;
+    return options;
 }
 
 function hasPhysicalAdvantage(attacker, target) {
@@ -161,12 +167,14 @@ function hasPhysicalAdvantage(attacker, target) {
     return hasPhysicalElementAdvantage(attackerAttrs, targetAttrs);
 }
 
-function computeMagicDamageWithElement(level, attackElement, target) {
-    return computeV2MagicDamage(level, attackElement, getTargetElementAttrs(target));
+function computeMagicDamageWithElement(level, attackElement, target, attacker = null) {
+    const karateMult = attacker ? getKarateMultForAttacker(attacker) : 1;
+    return computeV2MagicDamage(level, attackElement, getTargetElementAttrs(target), karateMult);
 }
 
-function computeGroupMagicDamageWithElement(level, attackElement, target) {
-    return computeV2GroupMagicDamage(level, attackElement, getTargetElementAttrs(target));
+function computeGroupMagicDamageWithElement(level, attackElement, target, attacker = null) {
+    const karateMult = attacker ? getKarateMultForAttacker(attacker) : 1;
+    return computeV2GroupMagicDamage(level, attackElement, getTargetElementAttrs(target), karateMult);
 }
 
 function getBattleUsername() {
@@ -188,6 +196,20 @@ function resolveEquippedWeaponClass() {
     if (!itemId) return null;
     const db = window.ITEM_DATABASE?.[String(itemId)];
     return db?.weaponClass || null;
+}
+
+function isHeroUnarmed() {
+    return !resolveEquippedWeaponClass();
+}
+
+function getKarateMultForAttacker(attacker) {
+    if (!attacker?.isHero) return 1;
+    const skills = window.playerSkills || [];
+    return getKarateDamageMultiplier(skills, isHeroUnarmed());
+}
+
+function isSkillBlockedByWeapon(meta) {
+    return !!meta?.requiresUnarmed && !isHeroUnarmed();
 }
 
 function getEquippedWeaponBattleBonus() {
@@ -1783,10 +1805,15 @@ export class GameController {
     createSkillButton(sk, curUnit) {
         const mp = sk.computedStats?.mpCost ?? sk.meta?.baseMp ?? 0;
         const curMp = getUnitMp(curUnit);
+        const meta = getSkillMeta(sk.skillKey) || sk.meta || {};
+        const unarmedBlocked = isSkillBlockedByWeapon(meta);
         const btn = document.createElement('button');
         btn.className = 'battle-cmd-btn';
         btn.innerHTML = `<span class="btn-text">${sk.name} Lv${sk.level}<br>${mp} MP</span>`;
-        if (curMp < mp) {
+        if (unarmedBlocked) {
+            btn.style.opacity = '0.45';
+            btn.onclick = () => alert('需空手（卸除武器）才能使用此技能');
+        } else if (curMp < mp) {
             btn.style.opacity = '0.45';
             btn.onclick = () => alert(`MP 不足（需要 ${mp}）`);
         } else {
@@ -1853,6 +1880,10 @@ export class GameController {
 
     selectSkill(skill, curUnit) {
         const meta = getSkillMeta(skill.skillKey) || skill.meta || {};
+        if (isSkillBlockedByWeapon(meta)) {
+            alert('需空手（卸除武器）才能使用此技能');
+            return;
+        }
         const isHealSkill = meta.isHeal || isHealAnyTargetSkill(meta);
         const playTransition = isHealSkill
             ? this.playAllyTargetTransition.bind(this, curUnit)
@@ -3251,6 +3282,13 @@ export class GameController {
                         } else {
                             await this.performV2CounterStanceSmooth(attacker, level, catalogMeta);
                         }
+                    } else if (catalogMeta.skillKind === 'v2_qi_bullet') {
+                        if (!target || !target.alive) continue;
+                        if (!this.partyBattle) {
+                            await this.performV2QiBulletSmooth(attacker, level, catalogMeta, cmd.targetId);
+                        } else {
+                            await this.performV2QiBulletSmooth(attacker, level, catalogMeta, cmd.targetId);
+                        }
                     } else if (catalogMeta.skillKind === 'v2_group_magic') {
                         const anchorSlot = cmd.targetSlot;
                         const splashAxis = cmd.splashAxis || 'row';
@@ -3270,7 +3308,7 @@ export class GameController {
                         if (!this.partyBattle) {
                             const attackElement = catalogMeta?.element || null;
                             const targetAttrs = getTargetElementAttrs(target);
-                            const dmg = computeMagicDamageWithElement(level, attackElement, target);
+                            const dmg = computeMagicDamageWithElement(level, attackElement, target, attacker);
                             const advantage = hasElementAdvantage(attackElement, targetAttrs);
                             await this.performSkillSmooth(attacker, target, {
                                 skillKey: cmd.skillKey,
@@ -4186,6 +4224,155 @@ export class GameController {
         if (this.checkBattleEnd()) return;
     }
 
+    async performV2QiBulletHit(attacker, target, level, meta, opts = {}) {
+        if (!target?.alive || getUnitHp(target) <= 0) return;
+        const effectId = meta.effectId || 'ml_v2_qi_bullet';
+        const targetPos3D = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
+        const casterPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
+        const techFxScale = (this.renderer.getBattleFxScale?.() ?? 0.56) * 1.32;
+        const physOpts = getPhysicalElementOptions(attacker, target);
+
+        let hit = opts;
+        let hpResolved = false;
+        if (opts.damage == null && !this.partyBattle) {
+            hit = applyMeleePhysicalHit(attacker, target, Math.random, {
+                getUnitId: (u) => u.id,
+                onKill: (killer, victim) => this.recordClientKillOnMeleeHit(killer, victim),
+                physicalElementOptions: physOpts,
+                computeHitDamage: () => computeQiBulletDamageWithCrit(attacker, target, Math.random, physOpts),
+                deferDeath: true,
+                deferHpUpdate: true,
+            });
+            hpResolved = true;
+            hit = {
+                ...opts,
+                damage: hit.damage,
+                missed: hit.missed,
+                isCrit: hit.isCrit,
+                counterChain: hit.counterChain,
+                targetHpAfter: hit.targetHpAfter,
+                targetAlive: hit.targetAlive,
+            };
+        }
+
+        if (opts.skipCamera !== true) {
+            this.playExecutionCameraIfNeeded(attacker, target, 0);
+        }
+
+        attacker.isAttacking = true;
+        const toHp = hit.targetHpAfter ?? Math.max(0, getUnitHp(target) - (hit.damage || 0));
+        let hpBarPromise = Promise.resolve();
+        let strikeDamageShown = false;
+
+        const showStrikeDamage = () => {
+            if (strikeDamageShown || hit.isCrit) return;
+            strikeDamageShown = true;
+            if ((hit.damage || 0) > 0) target.shake = 10;
+            if ((hit.damage || 0) > 0) {
+                if (this.renderer?.trigger3DDamageNumber) {
+                    this.renderer.trigger3DDamageNumber(targetPos3D, hit.damage);
+                } else if (this.renderer?.trigger3DAttackParticle) {
+                    this.renderer.trigger3DAttackParticle(targetPos3D, hit.damage);
+                }
+            }
+            if ((hit.damage || 0) > 0 || hit.targetHpAfter != null) {
+                hpBarPromise = this.animateTargetHpBar(target, toHp);
+            }
+        };
+
+        if (hit.missed) {
+            target.evadeShift = 14;
+            target.evadeDir = Math.random() > 0.5 ? 1 : -1;
+            if (this.renderer?.trigger3DMissParticle) {
+                this.renderer.trigger3DMissParticle(targetPos3D);
+            }
+            attacker.isAttacking = false;
+            return;
+        }
+
+        if (!hpResolved && (hit.damage != null || hit.targetHpAfter != null)) {
+            this.applyHitResult(attacker, target, { ...hit, skipShake: hit.isCrit, deferDeath: true });
+        }
+
+        if (this.renderer?.playSkillEffect) {
+            await this.renderer.playSkillEffect(effectId, targetPos3D, casterPos3D, {
+                level: level ?? 1,
+                skipTechCharge: true,
+                rangedRelease: true,
+                strikeOnly: true,
+                fxScale: techFxScale,
+                onStrike: showStrikeDamage,
+                advantage: hasPhysicalAdvantage(attacker, target),
+                ...this.skillFxAnchors(attacker, target),
+            });
+        }
+
+        if (hit.isCrit) {
+            await this.playMeleeHitFx(attacker, target, {
+                dmg: hit.damage || 0,
+                missed: false,
+                isCrit: true,
+            });
+            if ((hit.damage || 0) > 0 || hit.targetHpAfter != null) {
+                hpBarPromise = this.animateTargetHpBar(target, toHp);
+            }
+        } else if ((hit.damage || 0) > 0) {
+            if (!strikeDamageShown) showStrikeDamage();
+            await delay(180);
+        } else if (hit.targetHpAfter != null) {
+            hpBarPromise = this.animateTargetHpBar(target, toHp);
+        }
+
+        await hpBarPromise;
+        this.finalizeTargetDeath(attacker, target, hit);
+        const killed = target.side === 'red' && !target.alive;
+        if (killed) {
+            await this.playKillLootVFX(target, attacker).catch(() => {});
+        }
+        await this.playCounterChain(hit.counterChain || []);
+        attacker.isAttacking = false;
+    }
+
+    async performV2QiBulletSmooth(attacker, level, meta, initialTargetId = null) {
+        if (isSkillBlockedByWeapon(meta)) return;
+        const effectId = meta.effectId || 'ml_v2_qi_bullet';
+        attacker.isAttacking = true;
+
+        let primaryTarget = initialTargetId ? this.findUnit(initialTargetId) : null;
+        if (!primaryTarget?.alive || getUnitHp(primaryTarget) <= 0) {
+            primaryTarget = this.pickRandomEnemy(attacker);
+        }
+        if (!primaryTarget?.alive || getUnitHp(primaryTarget) <= 0) {
+            attacker.isAttacking = false;
+            return;
+        }
+        primaryTarget = this.resolveSkillTarget(attacker, primaryTarget, meta) || primaryTarget;
+
+        const slotToPos3D = (slot) => this.renderer.getSlot3D(slot);
+        const splash = getQiBulletSplashTargets(
+            primaryTarget.slotNumber,
+            level,
+            this.units,
+            attacker.slotNumber,
+            slotToPos3D,
+        );
+
+        this.playExecutionCameraIfNeeded(attacker, primaryTarget, 0);
+        await this.playTechChargeAtHome(attacker, primaryTarget, effectId, level);
+
+        for (let i = 0; i < splash.length; i++) {
+            if (!attacker.alive) break;
+            const { unit: target } = splash[i];
+            if (!target?.alive || getUnitHp(target) <= 0) continue;
+            await this.performV2QiBulletHit(attacker, target, level, meta, { skipCamera: i > 0 });
+            if (this.checkBattleEnd()) break;
+        }
+
+        this.units.forEach(u => syncUnitAliveFromHp(u));
+        attacker.isAttacking = false;
+        if (this.checkBattleEnd()) return;
+    }
+
     async applyGroupMagicSlotDamage(attacker, slot, opts = {}) {
         const level = opts.level ?? 1;
         const attackElement = opts.attackElement ?? null;
@@ -4194,7 +4381,7 @@ export class GameController {
 
         let dmg = opts.damage;
         if (dmg == null && target?.alive) {
-            dmg = computeGroupMagicDamageWithElement(level, attackElement, target);
+            dmg = computeGroupMagicDamageWithElement(level, attackElement, target, attacker);
         }
         dmg = dmg || 0;
 

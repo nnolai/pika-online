@@ -1195,6 +1195,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
                 skipTechCharge: !!fxOpts.skipTechCharge,
                 strikeOnly: !!fxOpts.strikeOnly,
                 gatherOnly: !!fxOpts.gatherOnly,
+                rangedRelease: !!fxOpts.rangedRelease,
                 magicChantOnly: !!fxOpts.magicChantOnly,
                 magicImpactOnly: !!fxOpts.magicImpactOnly,
                 multiImpactAnchors: fxOpts.multiImpactAnchors,

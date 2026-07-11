@@ -711,10 +711,14 @@ export class LuxeParticleEngine {
             if (p.age < 0) continue;
             p.life -= dt / p.maxLife;
             if (p.life <= 0) continue;
-            if (p.type === 'projectile' || p.type === 'fireball' || p.type === 'meteorFall' || p.type === 'dashBlur' || p.type === 'rock') {
-                const t = 1 - p.life / p.maxLife, e = easeIn(Math.min(t * 1.35, 1));
-                p.x = lerp(p.sx, p.tx, e); p.y = lerp(p.sy, p.ty, e);
-                p.z = Math.sin(e * Math.PI) * (p.zPeak || 55);
+            if (p.type === 'projectile' || p.type === 'fireball' || p.type === 'meteorFall' || p.type === 'dashBlur' || p.type === 'rock' || p.type === 'qiOrb') {
+                const t = 1 - p.life / p.maxLife;
+                const ease = p.type === 'qiOrb'
+                    ? Math.min(t * 1.4, 1) ** 3
+                    : easeIn(Math.min(t * 1.35, 1));
+                p.x = lerp(p.sx, p.tx, ease);
+                p.y = lerp(p.sy, p.ty, ease);
+                p.z = Math.sin(ease * Math.PI) * (p.zPeak || 55);
                 if (p.type === 'rock') p.rot = (p.rot || 0) + (p.vr || 0.12);
             } else if (p.type === 'slashLine') {
                 p.life -= dt * 6;
@@ -785,8 +789,10 @@ export class LuxeParticleEngine {
             : Math.max(0, p.life);
         const proj = this._project(p);
         let size = lerp(p.size, p.sizeEnd ?? p.size, easeOut(t)) * proj.scale;
-        if ((p.type === 'rock' || p.type === 'fireball') && p.sizeEnd === 0) {
+        if ((p.type === 'rock' || p.type === 'fireball' || p.type === 'qiOrb') && p.sizeEnd === 0) {
             size = (p.size || 12) * proj.scale;
+        } else if (p.type === 'qiOrb') {
+            size = (p.size || 38) * proj.scale;
         }
         const color = p.colorEnd ? lerpColor(p.color, p.colorEnd, t) : p.color;
         if ((p.z ?? 0) > 3) {
@@ -815,6 +821,7 @@ export class LuxeParticleEngine {
             case 'hex': this._drawHex(ctx, color, alpha, size); break;
             case 'arc': this._drawArc(ctx, color, p, alpha, t); break;
             case 'projectile': this._drawFireball(ctx, color, p, alpha, size); break;
+            case 'qiOrb': this._drawQiOrb(ctx, p, alpha, size); break;
             case 'slashLine': this._drawSlashLine(ctx, p, alpha); break;
             case 'spark': this._drawSpark(ctx, color, p, alpha); break;
             case 'ring': this._drawRing(ctx, color, p, alpha, size, t); break;
@@ -873,6 +880,31 @@ export class LuxeParticleEngine {
             ctx.fillStyle = rgba('#ffffff', alpha * 0.35);
             ctx.beginPath(); ctx.arc(-s * 0.15, -s * 0.15, s * 0.25, 0, TAU); ctx.fill();
         }
+    }
+
+    _drawQiOrb(ctx, p, alpha, size) {
+        const r = size;
+        const pulse = 1 + Math.sin((this.elapsed || 0) * 0.012 * (p.pulse || 2)) * 0.06;
+        const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.8 * pulse);
+        halo.addColorStop(0, `rgba(255,255,255,${alpha * 0.5})`);
+        halo.addColorStop(0.3, rgba(p.color, alpha * 0.6));
+        halo.addColorStop(0.7, rgba(p.color3 || p.color, alpha * 0.25));
+        halo.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath(); ctx.arc(0, 0, r * 1.8 * pulse, 0, TAU); ctx.fill();
+
+        const body = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 0, 0, 0, r * pulse);
+        body.addColorStop(0, `rgba(255,255,255,${alpha})`);
+        body.addColorStop(0.35, rgba(p.color2 || '#ffffff', alpha * 0.95));
+        body.addColorStop(0.65, rgba(p.color, alpha * 0.85));
+        body.addColorStop(1, rgba(p.color3 || p.color, alpha * 0.7));
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = (p.glow || 32) * alpha;
+        ctx.fillStyle = body;
+        ctx.beginPath(); ctx.arc(0, 0, r * pulse, 0, TAU); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = `rgba(255,255,255,${alpha * 0.7})`;
+        ctx.beginPath(); ctx.arc(-r * 0.28, -r * 0.28, r * 0.22, 0, TAU); ctx.fill();
     }
 
     _drawBurnGround(ctx, color, alpha, size, t) {

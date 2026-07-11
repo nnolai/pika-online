@@ -3399,6 +3399,7 @@ function initBookSystem() {
                     const pct = Math.round(prog.percent || 0);
                     let extra = '';
                     if (cs.powerPct) extra = ' · 威力 ' + cs.powerPct + '%';
+                    if (cs.maxTargets) extra = ' · 最多 ' + cs.maxTargets + ' 敵';
                     if (cs.hitCount) extra = ' · ' + cs.hitCount + '段（每段70%）';
                     if (cs.fixedDamage) extra = ' · 固定傷 ' + cs.fixedDamage;
                     if (cs.hitPenalty) extra += ' · 命中-' + cs.hitPenalty + '%';
@@ -3441,6 +3442,7 @@ function initBookSystem() {
                     if (cs.evadePct) extra = ' · 閃避 +' + cs.evadePct + '%';
                     if (cs.critPct) extra = ' · 暴擊 +' + cs.critPct + '%';
                     if (cs.ctrPct) extra = ' · 反擊 +' + cs.ctrPct + '%';
+                    if (cs.karateBoostPct) extra = ' · 空手全傷害 +' + cs.karateBoostPct + '%';
                     if (cs.mercyHint) extra = ' · ' + cs.mercyHint;
                     if (cs.petExpMult) extra = ' · 寵物EXP x' + cs.petExpMult;
                     if (cs.maxDeployPets) extra = ' · 最多' + cs.maxDeployPets + '寵出戰（組隊失效）';
@@ -3459,7 +3461,7 @@ function initBookSystem() {
                     const isPassiveMastery = sk.meta && refinementKinds.indexOf(sk.meta.skillKind) >= 0;
                     const useBtn = isPassiveMastery ? '' :
                         '<button class="add-btn" style="width:auto;padding:0 8px;height:22px;line-height:22px;font-size:12px;" onclick="event.stopPropagation();BookSystem.useLifeSkill(\'' + sk.skillKey + '\', event)">使用</button>';
-                    const battleExpKinds = ['mp_mastery', 'hp_mastery', 'hit_refinement', 'evade_refinement', 'crit_refinement', 'ctr_refinement', 'bp_refinement'];
+                    const battleExpKinds = ['mp_mastery', 'hp_mastery', 'karate_mastery', 'hit_refinement', 'evade_refinement', 'crit_refinement', 'ctr_refinement', 'bp_refinement'];
                     const masteryPractice = sk.meta && sk.meta.skillKind === 'weapon_mastery'
                         ? ' · 裝備同類武器戰鬥練功'
                         : (sk.meta && sk.meta.skillKind === 'armor_mastery'
@@ -3513,6 +3515,9 @@ function initBookSystem() {
             const cs = sk.computedStats || {};
             if (cs.counterBonusPct != null) {
                 desc = `反擊率 +${cs.counterBonusPct}% · 反擊威力 ${cs.counterPowerPct}% · 持續 ${cs.stanceDuration} 回合\n\n${desc}`;
+            }
+            if (cs.karateBoostPct != null) {
+                desc = `空手全傷害 +${cs.karateBoostPct}%（含魔法）\n\n${desc}`;
             }
             if (sk.meta && sk.meta.skillKind === 'weapon_craft' && window.WeaponCraftConfig) {
                 const recipeLines = window.WeaponCraftConfig.formatRecipeDetailLines(function (id) {

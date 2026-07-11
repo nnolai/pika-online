@@ -1420,6 +1420,12 @@ window.PIKA_EN = {
       "descFrom": "鬥技。原位儲氣，進入主動反擊姿態。反擊率 +40% 起（每升 Lv +5%），反擊威力 110% 起。持續回合 = 技能 Lv。MP 5 起，每升 Lv +5。每次使用 +10 技能 EXP。",
       "description": "Counter stance. Boost counter rate and power for several turns."
     },
+    "ml_v2_qi_bullet": {
+      "from": "氣功彈",
+      "name": "Qi Bullet",
+      "descFrom": "鬥技。僅空手。原位儲氣後射出大氣功彈（拋物線）；Lv N 最多命中 N 敵（首個指定，其餘主格附近）。每發 100% 物理傷害。MP 5 起，每升 Lv +5。",
+      "description": "Unarmed technique. Charge in place, then fire a large qi orb. Hits up to N enemies at Lv N. 100% physical damage per hit."
+    },
     "ml_v2_magic_earth": {
       "from": "落石魔法",
       "name": "Rockfall Magic",
@@ -1473,6 +1479,12 @@ window.PIKA_EN = {
       "name": "Sword Mastery",
       "descFrom": "被動。攻擊 +20／Lv；裝備劍類武器並在戰鬥中使用可練功（每場 +10 EXP）。",
       "description": "Passive. ATK +20 per level with swords. +10 skill EXP per battle when used."
+    },
+    "life_karate": {
+      "from": "空手道",
+      "name": "Karate",
+      "descFrom": "被動。不裝備武器時，所有傷害 +15% 起（每升 Lv +5%，含魔法）；空手戰鬥每場 +10 EXP。",
+      "description": "Passive. While unarmed, all damage +15% base (+5% per level, includes magic). +10 skill EXP per unarmed battle."
     },
     "life_axe_mastery": {
       "from": "斧術精通",

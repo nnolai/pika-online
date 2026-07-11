@@ -379,6 +379,9 @@ export function computeDamage(attacker, target, isDefending, rng = Math.random, 
     let finalDamage = baseDamage * (0.9 + rng() * 0.2);
     let dmg = Math.max(minDmg, Math.floor(finalDamage));
     if (isDefending) dmg = Math.max(minDmg, Math.floor(dmg * (1 - (0.50 + rng() * 0.49))));
+    if (dmgOptions?.karateMult > 1) {
+        dmg = applyKarateToDamage(dmg, dmgOptions.karateMult);
+    }
     return dmg;
 }
 
@@ -855,6 +858,9 @@ export function computeSkillMpCost(baseMp, level, meta = null) {
     if (meta?.skillKind === 'v2_combo' || meta?.skillKind === 'v2_power_slash') {
         return computeV2TechniqueMpCost(level);
     }
+    if (meta?.skillKind === 'v2_qi_bullet') {
+        return computeQiBulletMpCost(level);
+    }
     if (meta?.skillKind === 'v2_magic') {
         return computeV2MagicMpCost(level);
     }
@@ -881,6 +887,36 @@ export const V2_MAGIC_MP_STEP = 10;
 export function computeV2TechniqueMpCost(level) {
     const lv = Math.max(1, level);
     return V2_TECHNIQUE_BASE_MP + (lv - 1) * V2_TECHNIQUE_MP_STEP;
+}
+
+export function computeQiBulletMpCost(level) {
+    return computeV2TechniqueMpCost(level);
+}
+
+export const KARATE_BASE_PCT = 15;
+export const KARATE_PCT_PER_LEVEL = 5;
+
+export function computeKarateBoostPct(level) {
+    const lv = Math.max(1, parseInt(level, 10) || 1);
+    return KARATE_BASE_PCT + (lv - 1) * KARATE_PCT_PER_LEVEL;
+}
+
+export function getKarateLevelFromSkills(skills) {
+    const sk = (skills || []).find(s => (s.skillKey || s.skill_key) === 'life_karate');
+    return sk?.level || 0;
+}
+
+export function getKarateDamageMultiplier(skills, isUnarmed) {
+    if (!isUnarmed) return 1;
+    const lv = getKarateLevelFromSkills(skills);
+    if (lv < 1) return 1;
+    return 1 + computeKarateBoostPct(lv) / 100;
+}
+
+export function applyKarateToDamage(dmg, karateMult = 1) {
+    const m = Number(karateMult) || 1;
+    if (m <= 1) return dmg;
+    return Math.max(1, Math.floor((dmg || 0) * m));
 }
 
 export function computeV2CounterStanceMpCost(level) {
@@ -967,11 +1003,77 @@ export function computeV2GroupMagicMpCost(level) {
     return V2_GROUP_MAGIC_BASE_MP + (lv - 1) * V2_GROUP_MAGIC_MP_STEP;
 }
 
-export function computeV2GroupMagicDamage(level, attackElement = null, targetAttributes = null) {
+export function computeV2GroupMagicDamage(level, attackElement = null, targetAttributes = null, karateMult = 1) {
     const base = Math.max(1, level) * V2_GROUP_MAGIC_BASE_DAMAGE;
-    if (!attackElement || !targetAttributes) return base;
-    const mult = computeElementMatchupMultiplier(attackElement, targetAttributes);
-    return Math.max(1, Math.floor(base * mult));
+    let dmg;
+    if (!attackElement || !targetAttributes) {
+        dmg = base;
+    } else {
+        const mult = computeElementMatchupMultiplier(attackElement, targetAttributes);
+        dmg = Math.max(1, Math.floor(base * mult));
+    }
+    return applyKarateToDamage(dmg, karateMult);
+}
+
+export function computeQiBulletDamageWithCrit(attacker, target, rng = Math.random, dmgOptions = {}) {
+    return computeDamageWithCrit(attacker, target, target.isDefending, rng, false, dmgOptions);
+}
+
+/** Lv N 氣功彈：首個指定格 + 附近最多 N-1 敵（距離近、方向一致優先） */
+export function getQiBulletSplashTargets(primarySlot, level, units, casterSlot, slotToPos3D) {
+    const lv = Math.max(1, Math.min(10, parseInt(level, 10) || 1));
+    const out = [];
+    const seen = new Set();
+
+    const pushTarget = (slot, unit) => {
+        if (!unit?.alive || out.length >= lv) return;
+        const sid = unit.id ?? unit.unitId;
+        if (seen.has(sid)) return;
+        seen.add(sid);
+        out.push({ slot, unit });
+    };
+
+    const primaryUnit = findUnitAtSlot(units, primarySlot);
+    pushTarget(primarySlot, primaryUnit);
+    if (out.length >= lv) return out;
+
+    const primaryPos = primaryUnit?.pos3D || slotToPos3D?.(primarySlot);
+    const casterPos = casterSlot ? slotToPos3D?.(casterSlot) : null;
+    if (!primaryPos) return out;
+
+    const candidates = [];
+    for (const u of units || []) {
+        if (!u?.alive || u.side !== 'red') continue;
+        const sid = u.id ?? u.unitId;
+        if (seen.has(sid)) continue;
+        const slot = u.slotNumber;
+        if (!slot || slot < SLOT_RED_START) continue;
+        const pos = u.pos3D || slotToPos3D?.(slot);
+        if (!pos) continue;
+
+        let align = 0;
+        if (casterPos) {
+            const tx = primaryPos.x - casterPos.x;
+            const tz = primaryPos.z - casterPos.z;
+            const cx = pos.x - primaryPos.x;
+            const cz = pos.z - primaryPos.z;
+            const mag1 = Math.hypot(tx, tz) || 1;
+            const mag2 = Math.hypot(cx, cz) || 1;
+            align = mag2 > 0 ? (tx * cx + tz * cz) / (mag1 * mag2) : 0;
+        }
+        candidates.push({ unit: u, slot, dSq: dist3Sq(primaryPos, pos), align });
+    }
+
+    candidates.sort((a, b) => {
+        if (a.dSq !== b.dSq) return a.dSq - b.dSq;
+        return b.align - a.align;
+    });
+
+    for (const c of candidates) {
+        if (out.length >= lv) break;
+        pushTarget(c.slot, c.unit);
+    }
+    return out;
 }
 
 /** 鏡頭 |dz| > |dx| → 直排(column)，否則橫排(row) */
@@ -1518,11 +1620,16 @@ export function getUnitElementAttributes(unit, monsterDb = null, heroEle = null)
     return { earth: 0, water: 0, fire: 0, wind: 0 };
 }
 
-export function computeV2MagicDamage(level, attackElement = null, targetAttributes = null) {
+export function computeV2MagicDamage(level, attackElement = null, targetAttributes = null, karateMult = 1) {
     const base = Math.max(100, Math.max(1, level) * 100);
-    if (!attackElement || !targetAttributes) return base;
-    const mult = computeElementMatchupMultiplier(attackElement, targetAttributes);
-    return Math.max(1, Math.floor(base * mult));
+    let dmg;
+    if (!attackElement || !targetAttributes) {
+        dmg = base;
+    } else {
+        const mult = computeElementMatchupMultiplier(attackElement, targetAttributes);
+        dmg = Math.max(1, Math.floor(base * mult));
+    }
+    return applyKarateToDamage(dmg, karateMult);
 }
 
 export const MASTERY_ATK_PER_LEVEL = 20;
@@ -1840,6 +1947,18 @@ export function buildSkillComputedStats(meta, level) {
             mercyHint: '致命一擊保留 1 HP',
             mpPerLevel: -1,
         };
+    }
+    if (meta.skillKind === 'v2_qi_bullet') {
+        return {
+            mpCost,
+            maxTargets: lv,
+            powerPct: 100,
+            mpPerLevel: V2_TECHNIQUE_MP_STEP,
+        };
+    }
+    if (meta.skillKind === 'karate_mastery') {
+        const pct = computeKarateBoostPct(lv);
+        return { karateBoostPct: pct, passiveHint: `空手全傷害 +${pct}%` };
     }
     if (meta.skillKind === 'v2_magic') {
         return { mpCost, fixedDamage: computeV2MagicDamage(lv), hitBonus: 0, mpPerLevel: V2_MAGIC_MP_STEP };

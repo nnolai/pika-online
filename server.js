@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_11_7_2026_10';
+const CLIENT_BUILD = 'ver_12_7_2026_1';
 
 const express = require('express');
 const https = require('https'); 
@@ -421,6 +421,9 @@ async function applyMasteryBattleExp(charId, weaponClass, tx, username = null) {
             const report = await grantMasteryBattleExpForKey(charId, masteryKey, tx);
             if (report) reports.push(report);
         }
+    } else {
+        const karateReport = await grantMasteryBattleExpForKey(charId, 'life_karate', tx);
+        if (karateReport) reports.push(karateReport);
     }
     const statKeys = skillDb.STAT_MASTERY_BATTLE_EXP_KEYS || ['life_magic_mastery', 'life_stamina_mastery'];
     for (const masteryKey of statKeys) {
@@ -452,7 +455,8 @@ function getSkillMetaFromCache(skillKey, skillCache) {
 
 function resolveSkillMpCost(skillMeta, level, be) {
     if (!skillMeta) return 0;
-    if (skillMeta.skillKind === 'v2_combo' || skillMeta.skillKind === 'v2_power_slash' || skillMeta.skillKind === 'v2_counter_stance') {
+    if (skillMeta.skillKind === 'v2_combo' || skillMeta.skillKind === 'v2_power_slash' || skillMeta.skillKind === 'v2_counter_stance'
+        || skillMeta.skillKind === 'v2_qi_bullet') {
         if (be && typeof be.computeV2TechniqueMpCost === 'function') {
             return be.computeV2TechniqueMpCost(level || 1);
         }

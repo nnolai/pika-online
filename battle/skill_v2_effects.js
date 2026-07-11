@@ -266,6 +266,107 @@ regV2('ml_v2_power_slash', (cx, cy, ctx) => {
     };
 });
 
+const QI_ORB_SIZE = 38;
+const QI_ORB_RELEASE = TECH_CHARGE + 0.22;
+
+function qiFlyTrail(sx, sy, ex, ey, color, delay, n, fx) {
+    return burst(n, (_, i) => {
+        const t = i / n;
+        return makeParticle({
+            x: sx + (ex - sx) * t, y: sy + (ey - sy) * t - 20 * fx,
+            vx: rand(-2, 2), vy: rand(-1, 3),
+            life: rand(0.3, 0.6), maxLife: 0.6,
+            delay: delay + 0.1 + i * 0.025,
+            size: rand(4, 9) * fx, sizeEnd: 0,
+            color, glow: rand(12, 22), blend: 'lighter', trail: true,
+            groundY: sy, z: rand(15, 50),
+        });
+    });
+}
+
+function qiMegaImpact(tx, ty, gy, colors, delay, fx) {
+    const c = colors[0];
+    const particles = [
+        makeParticle({
+            type: 'nova', x: tx, y: ty, groundY: gy,
+            life: 0.85, maxLife: 0.85, delay,
+            size: QI_ORB_SIZE * 0.6 * fx, sizeEnd: QI_ORB_SIZE * 3.5 * fx,
+            color: c, color2: colors[1] || '#ffffff',
+            glow: 40, blend: 'lighter', z: 50,
+        }),
+        makeParticle({
+            type: 'ring', x: tx, y: ty, groundY: gy,
+            life: 0.7, maxLife: 0.7, delay: delay + 0.05,
+            size: 10, sizeEnd: QI_ORB_SIZE * 4 * fx,
+            color: colors[2] || c, glow: 20, blend: 'lighter', z: 40,
+        }),
+        makeParticle({
+            type: 'star', x: tx, y: ty, groundY: gy,
+            life: 0.55, maxLife: 0.55, delay: delay + 0.02,
+            size: 12, sizeEnd: QI_ORB_SIZE * 1.8 * fx,
+            color: '#ffffff', glow: 30, blend: 'lighter', z: 55,
+        }),
+    ];
+    colors.forEach((col, ci) => {
+        particles.push(...burst(20, () => {
+            const a = rand(0, TAU);
+            const s = rand(4, 14);
+            return makeParticle({
+                x: tx, y: ty,
+                vx: Math.cos(a) * s, vy: Math.sin(a) * s - rand(1, 4),
+                z: rand(10, 60), vz: rand(-2, 2),
+                life: rand(0.5, 1.0), maxLife: 1.0,
+                delay: delay + 0.04 + ci * 0.02,
+                size: rand(3, 8), sizeEnd: 0,
+                color: col, glow: rand(10, 24), blend: 'lighter',
+                drag: 0.94, groundY: gy, trail: true,
+            });
+        }));
+    });
+    return particles;
+}
+
+regV2('ml_v2_qi_bullet', (cx, cy, ctx) => {
+    const m = mgCtx(cx, cy, ctx);
+    const fx = m.fx;
+    const orbSize = QI_ORB_SIZE * fx;
+    const sx = m.casterX + 18 * fx;
+    const sy = m.casterY - 38 * fx;
+    const ex = m.cx;
+    const ey = m.groundY - 18 * fx;
+    const orbDelay = QI_ORB_RELEASE;
+    const impactDelay = orbDelay + 0.62;
+    const particles = [
+        makeParticle({
+            type: 'ring', x: m.casterX, y: m.casterY - 32 * fx, groundY: m.groundY,
+            life: 0.4, maxLife: 0.4, delay: orbDelay - 0.1,
+            size: 12, sizeEnd: orbSize * 1.2, color: '#00d4ff', glow: 24, blend: 'lighter', pulse: 3, z: 25,
+        }),
+        makeParticle({
+            type: 'qiOrb', sx, sy, tx: ex, ty: ey, x: sx, y: sy,
+            life: 0.68, maxLife: 0.68, delay: orbDelay,
+            size: orbSize, sizeEnd: orbSize,
+            color: '#00ccff', color2: '#ffffff', color3: '#0066ff',
+            glow: 38, blend: 'lighter', zPeak: 90 * fx, groundY: m.groundY, trail: true, pulse: 2,
+        }),
+        ...qiFlyTrail(sx, sy, ex, ey, '#ffdd44', orbDelay, 22, fx),
+        ...burst(8, (_, i) => makeParticle({
+            type: 'spark', x: sx, y: sy,
+            vx: (ex - sx) * 0.04, vy: (ey - sy) * 0.04,
+            life: 0.35, maxLife: 0.35, delay: orbDelay + i * 0.03,
+            size: 6, color: i % 2 ? '#00ccff' : '#ffcc00', glow: 16, blend: 'lighter', trail: true, groundY: sy, z: 40,
+        })),
+        ...qiMegaImpact(ex, ey, m.groundY, ['#00bbff', '#ffff88', '#0066ff'], impactDelay, fx),
+    ];
+    if (m.advantage) particles.push(...elementGlow(m.cx, m.groundY, m.groundY, impactDelay + 0.08, m.lv, '#ffcc00', '#ffffaa'));
+    return {
+        particles,
+        duration: Math.ceil((impactDelay + 0.85) * 1000),
+        shake: 16 + m.lv,
+        flash: 0.15,
+    };
+});
+
 regV2('ml_v2_magic_earth', (cx, cy, ctx) => {
     const m = mgCtx(cx, cy, ctx);
     const release = MAGIC_CHARGE;
@@ -371,6 +472,7 @@ export function getV2MagicStrikeMs(effectId) {
 export const V2_NAMES = {
     ml_v2_combo: '連擊',
     ml_v2_power_slash: '強力斬',
+    ml_v2_qi_bullet: '氣功彈',
     ml_v2_counter_stance: '反擊',
     ml_v2_mercy_strike: '手下留情',
     ml_v2_magic_earth: '落石魔法',
@@ -382,6 +484,7 @@ export const V2_NAMES = {
 export const V2_EFFECT_LIST = [
     { id: 'ml_v2_combo', name: '連擊', category: '⚔ 鬥技', element: null, usesLevel: true },
     { id: 'ml_v2_power_slash', name: '強力斬', category: '⚔ 鬥技', element: null, usesLevel: true },
+    { id: 'ml_v2_qi_bullet', name: '氣功彈', category: '⚔ 鬥技', element: null, usesLevel: true },
     { id: 'ml_v2_counter_stance', name: '反擊', category: '⚔ 鬥技', element: null, usesLevel: true },
     { id: 'ml_v2_mercy_strike', name: '手下留情', category: '⚔ 鬥技', element: null, usesLevel: true },
     { id: 'ml_v2_magic_earth', name: '落石魔法', category: '✨ 元素魔法', element: 'earth', usesLevel: true },
@@ -529,7 +632,8 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
             this.tintDecay = this.tint;
             this.tintColor = tintColor;
             if (options.strikeOnly) {
-                const strikeAt = TECH_CHARGE + TECH_DASH;
+                const ranged = options.rangedRelease || this.crossgate.isRangedTechnique(effectId);
+                const strikeAt = ranged ? TECH_CHARGE : TECH_CHARGE + TECH_DASH;
                 let maxEnd = 0.4;
                 this.particles = this.particles.map(p => {
                     const d = Math.max(0.03, (p.delay || 0) - strikeAt);
@@ -547,7 +651,7 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         }
         this.elapsed = this._magicImpactOnly && this.crossgate.isMagic(effectId)
             ? MAGIC_CHARGE * 1000
-            : ((options.skipTechCharge || options.strikeOnly) ? TECH_CHARGE * 1000 : 0);
+            : ((options.skipTechCharge || options.strikeOnly || options.rangedRelease) ? TECH_CHARGE * 1000 : 0);
         this.active = true;
         this.onComplete = typeof onComplete === 'function' ? onComplete : null;
         this._onStrike = typeof options.onStrike === 'function' ? options.onStrike : null;
@@ -569,8 +673,9 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         if (this._strikeFired || !this._onStrike) return;
         if (!this.crossgate.isTechnique(this._effectId)) return;
         const t = this.elapsed / 1000;
-        const strikeAt = TECH_CHARGE + TECH_DASH;
-        const particleHit = this.particles.some(p => p.age >= 0 && p.life > 0);
+        const ranged = this.crossgate.isRangedTechnique(this._effectId);
+        const strikeAt = ranged ? TECH_CHARGE + 0.22 : TECH_CHARGE + TECH_DASH;
+        const particleHit = this.particles.some(p => p.age >= 0 && p.life > 0 && (p.type === 'qiOrb' || p.type === 'nova'));
         if (particleHit || t >= strikeAt) {
             this._strikeFired = true;
             this._onStrike();
@@ -747,6 +852,7 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
     _getCasterDrawX() {
         const t = this.elapsed / 1000;
         if (!this.crossgate.isTechnique(this._effectId)) return this.casterX;
+        if (this.crossgate.isRangedTechnique(this._effectId)) return this.casterX;
         if (t <= TECH_CHARGE) return this.casterX;
         if (t >= TECH_CHARGE + TECH_DASH) return this.targetX - 57;
         const e = (t - TECH_CHARGE) / TECH_DASH;

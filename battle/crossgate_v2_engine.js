@@ -282,7 +282,11 @@ export class CrossgateOverlay {
 
     isTechnique(id) {
         return id === 'ml_v2_combo' || id === 'ml_v2_power_slash' || id === 'ml_v2_counter_stance'
-            || id === 'ml_v2_mercy_strike';
+            || id === 'ml_v2_mercy_strike' || id === 'ml_v2_qi_bullet';
+    }
+
+    isRangedTechnique(id) {
+        return id === 'ml_v2_qi_bullet';
     }
 
     isCounterStance(id) {
