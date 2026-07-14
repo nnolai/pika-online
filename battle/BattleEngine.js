@@ -403,6 +403,43 @@ export function applyDamageToUnit(unit, dmg, options = {}) {
     return wasAlive;
 }
 
+/** 魔力寶貝擊飛量：20 + 1.2 × 血上限 */
+export function getKnockFlyThreshold(unit) {
+    const maxHp = Math.max(1, Number(unit?.maxHp) || 1);
+    return 20 + 1.2 * maxHp;
+}
+
+/**
+ * 預覽會否打飛（唔改 accum）。
+ * 條件一：單次傷害 ≥ 擊飛量；條件二：累加致死超額後 ≥ 擊飛量。
+ */
+export function peekKnockFly(unit, { damage = 0, hpBefore = 0 } = {}) {
+    const dmg = Math.max(0, Number(damage) || 0);
+    const before = Math.max(0, Number(hpBefore) || 0);
+    const threshold = getKnockFlyThreshold(unit);
+    if (dmg >= threshold) return true;
+    if (before <= 0) return false;
+    const overkill = Math.max(0, dmg - before);
+    const accum = (Number(unit?.knockFlyOverkillAccum) || 0) + overkill;
+    return accum >= threshold;
+}
+
+/**
+ * 致死一擊：累加超額傷害並回傳是否打飛。
+ * overkill = damage - hpBefore（打死嗰吓）。
+ */
+export function applyKnockFlyOnKill(unit, { damage = 0, hpBefore = 0 } = {}) {
+    if (!unit) return false;
+    const dmg = Math.max(0, Number(damage) || 0);
+    const before = Math.max(0, Number(hpBefore) || 0);
+    const threshold = getKnockFlyThreshold(unit);
+    if (before > 0) {
+        const overkill = Math.max(0, dmg - before);
+        unit.knockFlyOverkillAccum = (Number(unit.knockFlyOverkillAccum) || 0) + overkill;
+    }
+    return dmg >= threshold || (Number(unit.knockFlyOverkillAccum) || 0) >= threshold;
+}
+
 function boostAttackerAtkForDamage(attacker, target, dmgOptions = {}) {
     if (dmgOptions?.skipPhysicalElement) return attacker;
     return boostAttackerAtkForPhysicalElement(attacker, target, dmgOptions);
@@ -542,6 +579,7 @@ export function applyMeleePhysicalHit(attacker, defender, rng = Math.random, opt
     const missed = !rollHit();
     let dmg = 0;
     let isCrit = false;
+    const hpBefore = getUnitHp(defender);
 
     const deferDeath = !!options.deferDeath;
     const deferHpUpdate = !!options.deferHpUpdate;
@@ -558,10 +596,9 @@ export function applyMeleePhysicalHit(attacker, defender, rng = Math.random, opt
         }
     }
 
-    const defenderHp = getUnitHp(defender);
-    const projectedHp = missed ? defenderHp : Math.max(0, defenderHp - dmg);
+    const projectedAfter = missed ? hpBefore : Math.max(0, hpBefore - dmg);
     const counterDeferHp = deferHpUpdate || deferDeath;
-    const counterChain = projectedHp > 0
+    const counterChain = projectedAfter > 0
         ? resolveCounterChain(attacker, defender, rng, {
             getUnitId,
             onKill: options.onKill,
@@ -570,12 +607,13 @@ export function applyMeleePhysicalHit(attacker, defender, rng = Math.random, opt
         })
         : [];
 
-    const finalHp = deferHpUpdate ? projectedHp : getUnitHp(defender);
+    const finalHp = deferHpUpdate ? projectedAfter : getUnitHp(defender);
 
     return {
         damage: dmg,
         missed,
         isCrit,
+        hpBefore,
         targetHpAfter: finalHp,
         targetAlive: finalHp > 0,
         counterChain,

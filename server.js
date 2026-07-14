@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_14_7_2026_7';
+const CLIENT_BUILD = 'ver_14_7_2026_10';
 
 const express = require('express');
 const https = require('https'); 

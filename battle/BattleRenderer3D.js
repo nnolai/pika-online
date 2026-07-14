@@ -1414,6 +1414,20 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         return { x, y: 0, z, side };
     }
 
+    /** 戰場方格外緣（槽心 ± 半格）— 打飛桌球反彈邊界 */
+    getBattleGridBounceBounds() {
+        const { colSpacing, rowSpacing, frontGap, cols, blueSlots } = this.BATTLE_LAYOUT;
+        const maxDepthRow = blueSlots / cols - 1;
+        const maxDepth = frontGap + maxDepthRow * rowSpacing;
+        const maxColOffset = 2 * colSpacing;
+        return {
+            minX: -(maxDepth + rowSpacing * 0.5),
+            maxX: maxDepth + rowSpacing * 0.5,
+            minZ: -(maxColOffset + colSpacing * 0.5),
+            maxZ: maxColOffset + colSpacing * 0.5,
+        };
+    }
+
     getOffScreen3D(slotNumber, offset = 12) {
         const home = this.getSlot3D(slotNumber);
         return {
@@ -2045,7 +2059,9 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         const isFast = animType === 'RUN' || u.moving || u.isFleeing;
 
         let frame = 0;
-        if (!isAttack) {
+        if (u.dying && u.deathFx && u.deathFx.freezeFrame != null) {
+            frame = u.deathFx.freezeFrame;
+        } else if (!isAttack) {
             const runMs = isFast ? 150 : 333;
             frame = Math.floor(Date.now() / runMs) % 6;
         }
@@ -2061,15 +2077,16 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         targetCtx.save();
         targetCtx.globalAlpha = 1.0;
         targetCtx.translate(UNIT_ANCHOR_X + sx, UNIT_ANCHOR_Y);
-        if (u.critSpinAngle) targetCtx.rotate(u.critSpinAngle);
+        const spin = u.critSpinAngle || u.deathTiltAngle || 0;
+        if (spin) targetCtx.rotate(spin);
         if (flip) targetCtx.scale(-1, 1);
         targetCtx.drawImage(img, sx_src, sy_src, 128, 128, -dW / 2, -dH, dW, dH);
         targetCtx.restore();
     }
 
     drawUnit(targetCanvas, targetCtx, u) {
-        let sx = (u.shake > 0 && !u.critSpinAngle ? (Math.random() * 6 - 3) * BATTLE_VISUAL_SCALE : 0) + (u.knockback || 0);
-        if (u.shake > 0) u.shake--;
+        let sx = (u.shake > 0 && !u.critSpinAngle && !u.dying ? (Math.random() * 6 - 3) * BATTLE_VISUAL_SCALE : 0) + (u.knockback || 0);
+        if (u.shake > 0 && !u.dying) u.shake--;
         if (u.evadeShift > 0) {
             sx += (u.evadeDir || 1) * u.evadeShift * BATTLE_VISUAL_SCALE;
             u.evadeShift -= 1.2;
@@ -2078,37 +2095,65 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
 
         targetCtx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
 
+        const dying = !!u.dying && u.deathFx;
+        let deathAlpha = 1;
+        if (dying) {
+            const elapsed = Date.now() - (u.deathFx.start || Date.now());
+            const t = Math.min(1, elapsed / Math.max(1, u.deathFx.duration || 1500));
+            const flash = 0.42 + 0.48 * Math.abs(Math.sin(Date.now() / 90));
+            deathAlpha = flash * (1 - t * 0.2);
+            targetCtx.filter = 'grayscale(100%)';
+        }
+
         targetCtx.fillStyle = u.side === 'blue' ? "rgba(33,150,243,0.35)" : "rgba(255,0,0,0.25)";
         targetCtx.beginPath();
         targetCtx.ellipse(UNIT_ANCHOR_X + sx, UNIT_ANCHOR_Y, 12 * BATTLE_VISUAL_SCALE, 4 * BATTLE_VISUAL_SCALE, 0, 0, Math.PI * 2);
+        targetCtx.globalAlpha = dying ? deathAlpha * 0.55 : 1;
         targetCtx.fill();
+        targetCtx.globalAlpha = dying ? deathAlpha : 1;
 
         if (u.isHero) {
             let animType = 'IDLE';
-            if (u.isFleeing || u.moving) {
-                animType = 'RUN';
-            } else if (u.isAttacking) {
-                animType = 'ATTACK';
+            if (!dying) {
+                if (u.isFleeing || u.moving) {
+                    animType = 'RUN';
+                } else if (u.isAttacking) {
+                    animType = 'ATTACK';
+                }
             }
             this.drawHero(targetCtx, u, sx, animType);
         } else {
             targetCtx.save();
             targetCtx.translate(UNIT_ANCHOR_X + sx, UNIT_ANCHOR_Y);
-            if (u.critSpinAngle) targetCtx.rotate(u.critSpinAngle);
+            const spin = u.critSpinAngle || u.deathTiltAngle || 0;
+            if (spin) targetCtx.rotate(spin);
             let petAnim = 'IDLE';
-            if (u.moving || u.isFleeing) petAnim = 'RUN';
-            else if (u.isAttacking) petAnim = 'ATTACK';
+            if (!dying) {
+                if (u.moving || u.isFleeing) petAnim = 'RUN';
+                else if (u.isAttacking) petAnim = 'ATTACK';
+            }
             const charPos = u.pos3D || this.getSlot3D(u.slotNumber);
             const petFlip = this.getPetFlip(u, charPos);
-            const petAnimSpeed = (u.moving || u.isFleeing) ? 1 : (u.combatSlowMove ? 2 : 1);
+            const petAnimSpeed = dying ? 1e9 : ((u.moving || u.isFleeing) ? 1 : (u.combatSlowMove ? 2 : 1));
             const petSkin = resolvePetSkin(u.monsterKey || (u.pet_id ? `monster_${String(u.pet_id).padStart(3, '0')}` : null), MonsterDB);
             const tintOpts = u.monsterKey ? { monsterKey: u.monsterKey, monsterDb: MonsterDB } : {};
-            this.petRenderer.draw(targetCtx, petSkin, petAnim, PET_DRAW_SCALE, petFlip, petAnimSpeed, tintOpts);
+            if (dying && typeof this.petRenderer.drawStaticFrame === 'function') {
+                this.petRenderer.drawStaticFrame(targetCtx, petSkin, PET_DRAW_SCALE, petFlip, tintOpts);
+            } else {
+                this.petRenderer.draw(targetCtx, petSkin, petAnim, PET_DRAW_SCALE, petFlip, petAnimSpeed, tintOpts);
+            }
             targetCtx.restore();
         }
 
-        if (u.isDefending) this.drawDefenseShield(targetCtx, sx);
-        this.drawHPBar(targetCtx, u, sx);
+        if (dying) {
+            targetCtx.filter = 'none';
+            targetCtx.globalAlpha = 1;
+        }
+
+        if (!dying) {
+            if (u.isDefending) this.drawDefenseShield(targetCtx, sx);
+            this.drawHPBar(targetCtx, u, sx);
+        }
     }
 
     drawDefenseShield(targetCtx, sx) {
@@ -2196,7 +2241,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         }
 
         units.forEach(u => {
-            if (!u.alive) {
+            if (!u.alive && !u.dying) {
                 this._removeUnitVisual(u.id);
                 return;
             }
@@ -2245,7 +2290,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             if (u._captureVisualScale != null) {
                 cache.sprite.visible = Number(u._captureVisualScale) > 0.02;
             } else {
-                cache.sprite.visible = u.alive !== false;
+                cache.sprite.visible = u.alive !== false || !!u.dying;
             }
             // pos.y 斧跳砍拋物線（必須寫入 sprite，否則畫面只見水平移動）
             const py = Number(pos.y) || 0;

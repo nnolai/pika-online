@@ -68,6 +68,8 @@ import {
     isRangedWeapon,
     isSpearWeapon,
     getSpearColumnPierceTargets,
+    peekKnockFly,
+    applyKnockFlyOnKill,
 } from './BattleEngine.js';
 import { getSkillMeta } from '../skill/skill_database.js';
 
@@ -912,6 +914,10 @@ export class GameController {
     initUnitPos3D(unit, offScreen = true) {
         const home = this.getUnitHome3D(unit);
         unit.side = home.side;
+        if (unit.knockFlyOverkillAccum == null) unit.knockFlyOverkillAccum = 0;
+        unit.dying = false;
+        unit.deathFx = null;
+        unit.deathTiltAngle = 0;
         if (offScreen) {
             unit.pos3D = this.renderer.getOffScreen3D(unit.slotNumber);
         } else {
@@ -3912,7 +3918,11 @@ export class GameController {
             return { dmg: 0, missed: true, wasAlive, killed: false };
         }
 
+        const hpBefore = getUnitHp(target);
         const dmg = opts.damage;
+        target._lastHitHpBefore = opts.hpBefore != null ? Number(opts.hpBefore) : hpBefore;
+        target._lastHitDamage = dmg != null ? Number(dmg) : 0;
+
         if (opts.targetHpAfter != null) {
             setUnitHp(target, opts.targetHpAfter, { deferDeath: opts.deferDeath });
         } else if (dmg != null) {
@@ -3948,6 +3958,246 @@ export class GameController {
         if (!target.alive && target.side === 'red') {
             this.recordClientKillOnMeleeHit(attacker, target);
         }
+    }
+
+    resolveHitHpBefore(target, opts = {}) {
+        if (opts.hpBefore != null) return Math.max(0, Number(opts.hpBefore) || 0);
+        if (target?._lastHitHpBefore != null) return Math.max(0, Number(target._lastHitHpBefore) || 0);
+        const damage = Number(opts.damage) || 0;
+        if (opts.targetHpAfter != null) {
+            return Math.max(0, (Number(opts.targetHpAfter) || 0) + damage);
+        }
+        return Math.max(0, getUnitHp(target) + damage);
+    }
+
+    /** 打飛：沿攻擊衝角 + 隨機偏角，向高飛起（Y），撞方格邊反彈後飛出場 */
+    playKnockFlyAnim(victim, attacker) {
+        return new Promise(resolve => {
+            if (!victim) {
+                resolve();
+                return;
+            }
+            const home = this.getUnitHome3D(victim);
+            if (!victim.pos3D) victim.pos3D = { ...home };
+            victim.pos3D.y = Number(victim.pos3D.y) || 0;
+
+            const aPos = attacker?.pos3D || (attacker ? this.getUnitHome3D(attacker) : home);
+            const tPos = victim.pos3D;
+            let dx = tPos.x - aPos.x;
+            let dz = tPos.z - aPos.z;
+            const len = Math.hypot(dx, dz) || 1;
+            dx /= len;
+            dz /= len;
+
+            // 水平隨機偏角 ±35°，仰角 30°–60° 向高飛起
+            const yawJitter = (Math.random() * 2 - 1) * (Math.PI / 180) * 35;
+            const cosY = Math.cos(yawJitter);
+            const sinY = Math.sin(yawJitter);
+            const hx = dx * cosY - dz * sinY;
+            const hz = dx * sinY + dz * cosY;
+            const elev = (30 + Math.random() * 30) * (Math.PI / 180);
+            const speed = 14 + Math.random() * 5;
+            let vx = hx * Math.cos(elev) * speed;
+            let vz = hz * Math.cos(elev) * speed;
+            let vy = Math.sin(elev) * speed;
+            const gravity = 18;
+
+            const bounds = this.renderer?.getBattleGridBounceBounds?.() || {
+                minX: -9.5, maxX: 9.5, minZ: -5, maxZ: 5,
+            };
+            let bounces = 0;
+            const maxBounces = 3;
+            const startTs = performance.now();
+            const maxDur = 2800;
+            let spin = Number(victim.critSpinAngle) || 0;
+            let lastTs = null;
+
+            const step = (ts) => {
+                if (lastTs == null) lastTs = ts;
+                const dt = Math.min(0.05, (ts - lastTs) / 1000);
+                lastTs = ts;
+                const elapsed = ts - startTs;
+
+                vy -= gravity * dt;
+                victim.pos3D.x += vx * dt;
+                victim.pos3D.y += vy * dt;
+                victim.pos3D.z += vz * dt;
+                if (victim.pos3D.y < 0) {
+                    victim.pos3D.y = 0;
+                    if (vy < 0) {
+                        vy *= -0.55;
+                        if (Math.abs(vy) < 1.2) vy = 0;
+                    }
+                }
+                spin += 16 * dt;
+                victim.critSpinAngle = spin;
+
+                if (bounces < maxBounces) {
+                    if (victim.pos3D.x < bounds.minX) {
+                        victim.pos3D.x = bounds.minX;
+                        vx = Math.abs(vx);
+                        bounces++;
+                    } else if (victim.pos3D.x > bounds.maxX) {
+                        victim.pos3D.x = bounds.maxX;
+                        vx = -Math.abs(vx);
+                        bounces++;
+                    }
+                    if (victim.pos3D.z < bounds.minZ) {
+                        victim.pos3D.z = bounds.minZ;
+                        vz = Math.abs(vz);
+                        bounces++;
+                    } else if (victim.pos3D.z > bounds.maxZ) {
+                        victim.pos3D.z = bounds.maxZ;
+                        vz = -Math.abs(vz);
+                        bounces++;
+                    }
+                } else {
+                    const boost = 1 + 2.2 * dt;
+                    vx *= boost;
+                    vz *= boost;
+                }
+
+                const outDist = 7;
+                const out = victim.pos3D.x < bounds.minX - outDist
+                    || victim.pos3D.x > bounds.maxX + outDist
+                    || victim.pos3D.z < bounds.minZ - outDist
+                    || victim.pos3D.z > bounds.maxZ + outDist
+                    || victim.pos3D.y > 16;
+                if (out || elapsed >= maxDur) {
+                    resolve();
+                    return;
+                }
+                requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+        });
+    }
+
+    /** 普通死亡：灰透定格閃爍，向敵方反方向轉 90°，1.5 秒後結束 */
+    playNormalDeathAnim(victim, attacker) {
+        return new Promise(resolve => {
+            if (!victim) {
+                resolve();
+                return;
+            }
+            const aPos = attacker?.pos3D || (attacker ? this.getUnitHome3D(attacker) : null);
+            const vPos = victim.pos3D || this.getUnitHome3D(victim);
+            let tiltSign = aPos ? Math.sign((vPos.x - aPos.x) || 0) : 0;
+            if (!tiltSign) tiltSign = victim.side === 'blue' ? -1 : 1;
+
+            victim.isAttacking = false;
+            victim.moving = false;
+            victim.deathFx = {
+                start: performance.now(),
+                duration: 1500,
+                tiltSign,
+                freezeFrame: Math.floor(Date.now() / 333) % 6,
+            };
+            victim.deathTiltAngle = 0;
+
+            const start = victim.deathFx.start;
+            const duration = victim.deathFx.duration;
+
+            const step = (ts) => {
+                const t = Math.min(1, (ts - start) / duration);
+                const tiltT = t < 0.35 ? 0 : (t - 0.35) / 0.65;
+                const ease = tiltT * tiltT;
+                victim.deathTiltAngle = tiltSign * (Math.PI / 2) * ease;
+                if (t >= 1) {
+                    resolve();
+                    return;
+                }
+                requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+        });
+    }
+
+    /**
+     * 致死演出：打飛或普通死亡，與掉落並行；完再真正移除。
+     * 邏輯上先標 dead（alive=false），dying 期間仍繪製。
+     */
+    async resolveDeathPresentation(attacker, target, opts = {}) {
+        if (!target) return { flew: false, died: false };
+        if (target.gatherInvincible) {
+            this.finalizeTargetDeath(attacker, target, opts);
+            return { flew: false, died: false };
+        }
+
+        const hp = getUnitHp(target);
+        if (hp > 0) {
+            this.finalizeTargetDeath(attacker, target, opts);
+            return { flew: false, died: false };
+        }
+        if (target.dying) {
+            return { flew: false, died: true };
+        }
+
+        const damage = Number(opts.damage != null ? opts.damage : target._lastHitDamage) || 0;
+        const hpBefore = this.resolveHitHpBefore(target, opts);
+        const shouldFly = applyKnockFlyOnKill(target, { damage, hpBefore });
+
+        target.alive = false;
+        target.dying = true;
+        if (target.displayHp != null) target.displayHp = 0;
+
+        if (target.side === 'red' && attacker) {
+            this.recordClientKillOnMeleeHit(attacker, target);
+        }
+
+        const lootPromise = target.side === 'red'
+            ? this.playKillLootVFX(target, attacker).catch(() => {})
+            : Promise.resolve();
+
+        if (shouldFly) {
+            const aPos = attacker?.pos3D || (attacker ? this.getUnitHome3D(attacker) : null);
+            if (aPos && this.renderer?.trigger3DLabelText) {
+                this.renderer.trigger3DLabelText(aPos, '擊飛', '#FF6B00', 36);
+            }
+            await Promise.all([this.playKnockFlyAnim(target, attacker), lootPromise]);
+        } else {
+            await Promise.all([this.playNormalDeathAnim(target, attacker), lootPromise]);
+        }
+
+        target.dying = false;
+        target.deathFx = null;
+        target.deathTiltAngle = 0;
+        target.critSpinAngle = 0;
+        target.alive = false;
+        if (target.displayHp != null) target.displayHp = 0;
+
+        // 主角被打飛：播完動畫後自動登出回城
+        if (shouldFly && this._isLocalPlayerHero(target)) {
+            this.isFinalizingBattle = true;
+            this._exitedBattle = true;
+            if (typeof window.returnToGameplay === 'function') {
+                await window.returnToGameplay();
+            } else if (typeof window.returnToLogin === 'function') {
+                await window.returnToLogin();
+            } else {
+                await this.endBattle(false);
+            }
+        }
+
+        return { flew: shouldFly, died: true };
+    }
+
+    /** 本地操控嘅主角（非教學盟友／隊友嘅角色） */
+    _isLocalPlayerHero(unit) {
+        if (!unit?.isHero || unit.side !== 'blue' || unit.tutorialAlly) return false;
+        return this.isOwnedUnit(unit);
+    }
+
+    _willKnockFlyFromOpts(target, opts = {}) {
+        if (!target || target.gatherInvincible) return false;
+        const damage = Number(opts.damage != null ? opts.damage : target._lastHitDamage) || 0;
+        const hpBefore = this.resolveHitHpBefore(target, opts);
+        const hpAfter = opts.targetHpAfter != null
+            ? Number(opts.targetHpAfter)
+            : Math.max(0, hpBefore - damage);
+        const alreadyDead = getUnitHp(target) <= 0;
+        if (hpAfter > 0 && !alreadyDead) return false;
+        return peekKnockFly(target, { damage, hpBefore });
     }
 
     async animateTargetHpBar(target, toHp, durationMs = 420) {
@@ -4032,7 +4282,7 @@ export class GameController {
         });
     }
 
-    async playMeleeHitFx(attacker, target, { dmg = 0, missed = false, isCrit = false, extraTargets = null, skipWeaponFx = false } = {}) {
+    async playMeleeHitFx(attacker, target, { dmg = 0, missed = false, isCrit = false, extraTargets = null, skipWeaponFx = false, skipCritReact = false } = {}) {
         if (!this.renderer) return;
         const targetPos3D = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
         const attackerPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
@@ -4063,7 +4313,9 @@ export class GameController {
                     ...anchors,
                 });
             }
-            await this.playCritHitReact(target, attacker);
+            if (!skipCritReact) {
+                await this.playCritHitReact(target, attacker);
+            }
             return;
         }
 
@@ -4243,6 +4495,7 @@ export class GameController {
                 dmg,
                 missed: false,
                 isCrit: true,
+                skipCritReact: this._willKnockFlyFromOpts(target, opts),
             });
         } else if (dmg > 0) {
             if (this.renderer?.trigger3DDamageNumber) {
@@ -4259,13 +4512,7 @@ export class GameController {
             await delay(180);
         }
 
-        this.finalizeTargetDeath(counterer, target, opts);
-
-        const killed = hasHpChange && target.side === 'red' && !target.alive;
-        if (killed) {
-            await delay(COMBAT_HIT_PAUSE_MS);
-            await this.playKillLootVFX(target, counterer).catch(() => {});
-        }
+        await this.resolveDeathPresentation(counterer, target, opts);
 
         if (useRedFx) {
             await new Promise(resolve => this.moveSmooth3D(counterer, countererHome, resolve, 12));
@@ -4393,6 +4640,7 @@ export class GameController {
                 counterChain: hit.counterChain,
                 targetHpAfter: hit.targetHpAfter,
                 targetAlive: hit.targetAlive,
+                hpBefore: hit.hpBefore,
             };
         }
 
@@ -4461,6 +4709,7 @@ export class GameController {
                     missed: false,
                     isCrit: true,
                     skipWeaponFx: true,
+                    skipCritReact: this._willKnockFlyFromOpts(target, opts),
                 });
                 if ((opts.damage || 0) > 0 || opts.targetHpAfter != null) {
                     hpBarPromise = this.animateTargetHpBar(target, toHp);
@@ -4473,13 +4722,12 @@ export class GameController {
             }
 
             if (hpResolved && opts.targetHpAfter != null) {
+                if (opts.hpBefore != null) target._lastHitHpBefore = opts.hpBefore;
+                target._lastHitDamage = Number(opts.damage) || 0;
                 setUnitHp(target, opts.targetHpAfter, { deferDeath: true });
             }
             await hpBarPromise;
-            this.finalizeTargetDeath(attacker, target, opts);
-            if (target.side === 'red' && !target.alive) {
-                await this.playKillLootVFX(target, attacker).catch(() => {});
-            }
+            await this.resolveDeathPresentation(attacker, target, opts);
         }
 
         await this.playCounterChain(opts.counterChain || []);
@@ -4605,6 +4853,7 @@ export class GameController {
                             damage: h.damage,
                             missed: false,
                             targetHpAfter: h.targetHpAfter,
+                            hpBefore: h.hpBefore,
                             skipShake: h.isCrit,
                             deferDeath: true,
                         });
@@ -4625,6 +4874,7 @@ export class GameController {
                         missed: primaryHit.missed,
                         isCrit: primaryHit.isCrit,
                         extraTargets: extras.length ? extras : null,
+                        skipCritReact: this._willKnockFlyFromOpts(primaryHit.target, primaryHit),
                     });
                     // Secondary non-crit numbers already in weapon FX for spear; for crit secondaries show numbers
                     for (const h of hits) {
@@ -4642,6 +4892,8 @@ export class GameController {
                 const hpAnims = [];
                 for (const h of hits) {
                     if (!h.missed && h.targetHpAfter != null && opts.damage == null) {
+                        if (h.hpBefore != null) h.target._lastHitHpBefore = h.hpBefore;
+                        h.target._lastHitDamage = Number(h.damage) || 0;
                         setUnitHp(h.target, h.targetHpAfter, { deferDeath: true });
                         hpAnims.push(this.animateTargetHpBar(h.target, h.targetHpAfter, 260));
                     }
@@ -4649,7 +4901,7 @@ export class GameController {
                 if (hpAnims.length) await Promise.all(hpAnims);
 
                 for (const h of hits) {
-                    if (!h.missed) this.finalizeTargetDeath(attacker, h.target, h);
+                    if (!h.missed) await this.resolveDeathPresentation(attacker, h.target, h);
                 }
 
                 await this.playCounterChain(primaryHit.counterChain || []);
@@ -4668,15 +4920,8 @@ export class GameController {
                     });
                 };
 
-                const anyKilled = hits.some(h => !h.missed && h.target.side === 'red' && !h.target.alive);
-                if (anyKilled) {
-                    await delay(COMBAT_HIT_PAUSE_MS);
-                    const dead = hits.find(h => !h.missed && h.target.side === 'red' && !h.target.alive);
-                    this.playKillLootVFX(dead.target, attacker).then(finishReturn).catch(finishReturn);
-                } else {
-                    await delay(COMBAT_HIT_PAUSE_MS);
-                    finishReturn();
-                }
+                await delay(COMBAT_HIT_PAUSE_MS);
+                finishReturn();
             } catch (err) {
                 attacker.isAttacking = false;
                 attacker.combatSlowMove = false;
@@ -4697,9 +4942,9 @@ export class GameController {
 
             const applyHitDamage = () => {
                 if (opts.targetHpAfter != null) {
-                    setUnitHp(target, opts.targetHpAfter);
+                    setUnitHp(target, opts.targetHpAfter, { deferDeath: true });
                 } else if (opts.damage != null && !opts.missed) {
-                    applyDamageToUnit(target, opts.damage);
+                    applyDamageToUnit(target, opts.damage, { deferDeath: true });
                     if (opts.damage > 0) target.shake = 10;
                 } else if (opts.healAmount != null) {
                     setUnitHp(target, Math.min(target.maxHp, getUnitHp(target) + opts.healAmount));
@@ -4745,22 +4990,16 @@ export class GameController {
                         }
                     }
                     const wasAlive = target.alive && getUnitHp(target) > 0;
+                    const hpBeforeHit = getUnitHp(target);
                     applyHitDamage();
                     const isHeal = opts.healAmount != null
                         || (opts.targetHpAfter != null && !opts.damage);
                     if (isHeal) {
                         await this.animateTargetHpBar(target, getUnitHp(target), 360);
                     }
-                    if (!opts.missed && opts.damage > 0 && target.side === 'red') {
-                        const hpBefore = getUnitHp(target) + opts.damage;
-                        if (wasAlive && getUnitHp(target) <= 0 && hpBefore > 0) {
-                            this.killLog.push({
-                                killerId: attacker.id,
-                                victimId: target.id,
-                                monsterKey: target.monsterKey,
-                                victimLevel: target.level ?? 1,
-                            });
-                        }
+                    if (!opts.missed && opts.damage > 0) {
+                        target._lastHitHpBefore = opts.hpBefore != null ? opts.hpBefore : hpBeforeHit;
+                        target._lastHitDamage = Number(opts.damage) || 0;
                     }
                     if (opts.healAmount) {
                         if (this.renderer.trigger3DHealParticle) {
@@ -4775,11 +5014,15 @@ export class GameController {
                             this.renderer.trigger3DAttackParticle(fxAnchors.resolveTarget(), opts.damage);
                         }
                     }
-                    const killed = !opts.missed && wasAlive && getUnitHp(target) <= 0 && target.side === 'red';
-                    if (killed) {
-                        await this.playKillLootVFX(target, attacker).catch(() => {});
+                    if (!opts.missed && wasAlive && getUnitHp(target) <= 0) {
+                        await this.resolveDeathPresentation(attacker, target, {
+                            ...opts,
+                            hpBefore: target._lastHitHpBefore ?? hpBeforeHit,
+                            damage: opts.damage,
+                        });
+                    } else {
+                        finalizeTargetAlive();
                     }
-                    finalizeTargetAlive();
                 } catch (e) {
                     console.error('[performSkillSmooth]', e);
                 }
@@ -5079,6 +5322,7 @@ export class GameController {
                 counterChain: hit.counterChain,
                 targetHpAfter: hit.targetHpAfter,
                 targetAlive: hit.targetAlive,
+                hpBefore: hit.hpBefore,
             };
         }
 
@@ -5139,6 +5383,7 @@ export class GameController {
                 dmg: hit.damage || 0,
                 missed: false,
                 isCrit: true,
+                skipCritReact: this._willKnockFlyFromOpts(target, hit),
             });
             if ((hit.damage || 0) > 0 || hit.targetHpAfter != null) {
                 hpBarPromise = this.animateTargetHpBar(target, toHp);
@@ -5150,12 +5395,13 @@ export class GameController {
             hpBarPromise = this.animateTargetHpBar(target, toHp);
         }
 
-        await hpBarPromise;
-        this.finalizeTargetDeath(attacker, target, hit);
-        const killed = target.side === 'red' && !target.alive;
-        if (killed) {
-            await this.playKillLootVFX(target, attacker).catch(() => {});
+        if (hpResolved && hit.targetHpAfter != null) {
+            if (hit.hpBefore != null) target._lastHitHpBefore = hit.hpBefore;
+            target._lastHitDamage = Number(hit.damage) || 0;
+            setUnitHp(target, hit.targetHpAfter, { deferDeath: true });
         }
+        await hpBarPromise;
+        await this.resolveDeathPresentation(attacker, target, hit);
         await this.playCounterChain(hit.counterChain || []);
         attacker.isAttacking = false;
     }
@@ -5214,23 +5460,26 @@ export class GameController {
 
         if (target?.alive && dmg > 0) {
             const wasAlive = getUnitHp(target) > 0;
+            const hpBeforeHit = getUnitHp(target);
             if (opts.targetHpAfter != null) {
-                setUnitHp(target, opts.targetHpAfter);
+                setUnitHp(target, opts.targetHpAfter, { deferDeath: true });
             } else {
-                setUnitHp(target, Math.max(0, getUnitHp(target) - dmg));
+                setUnitHp(target, Math.max(0, getUnitHp(target) - dmg), { deferDeath: true });
             }
+            target._lastHitHpBefore = opts.hpBefore != null ? opts.hpBefore : hpBeforeHit;
+            target._lastHitDamage = dmg;
             await this.animateTargetHpBar(target, getUnitHp(target), 260);
             if (this.renderer.trigger3DDamageNumber) {
                 this.renderer.trigger3DDamageNumber(targetPos3D, dmg);
             }
-            if (wasAlive && getUnitHp(target) <= 0 && target.side === 'red') {
-                this.killLog.push({
-                    killerId: attacker.id,
-                    victimId: target.id,
-                    monsterKey: target.monsterKey,
-                    victimLevel: target.level ?? 1,
+            if (wasAlive && getUnitHp(target) <= 0) {
+                await this.resolveDeathPresentation(attacker, target, {
+                    damage: dmg,
+                    hpBefore: target._lastHitHpBefore,
+                    targetHpAfter: 0,
                 });
-                await this.playKillLootVFX(target, attacker).catch(() => {});
+            } else {
+                target.alive = getUnitHp(target) > 0;
             }
         }
         return { dmg, target };
