@@ -378,7 +378,9 @@ class AttackEffects {
         });
         ctx.globalAlpha = 1.0;
 
-        // Draw damage texts
+        // Draw damage / heal / label texts
+        // 傷害數字：斧砍同款字體 + 紅字描邊（+HP/+MP 維持原樣）
+        const damageFont = 'bold 32px Segoe UI, Microsoft JhengHei, sans-serif';
         this.damageTexts.forEach(d => {
             if (d.type === 'missText') {
                 ctx.fillStyle = `rgba(200, 230, 255, ${d.life})`;
@@ -400,10 +402,17 @@ class AttackEffects {
                 ctx.textAlign = "center";
                 ctx.fillText("+" + d.amount, d.x, d.y);
             } else {
-                ctx.fillStyle = `rgba(255, 50, 50, ${d.life})`;
-                ctx.font = "bold 40px Arial";
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, d.life);
+                ctx.font = damageFont;
                 ctx.textAlign = "center";
-                ctx.fillText("-" + d.amount, d.x, d.y);
+                ctx.fillStyle = '#ff3333';
+                ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+                ctx.lineWidth = 4;
+                const text = "-" + d.amount;
+                ctx.strokeText(text, d.x, d.y);
+                ctx.fillText(text, d.x, d.y);
+                ctx.restore();
             }
         });
 

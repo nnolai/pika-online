@@ -6,6 +6,7 @@
 import { PetRenderer, resolvePetSkin } from '../pet/pet_renderer.js';
 import { MonsterDB } from './MonsterDB.js';
 import { AttackEffects } from './attack_effects.js';
+import { WeaponHitEffects } from './weapon_hit_fx.js';
 import { CounterGatherFX } from './counter_effects.js';
 import { SpeechBubbleFX } from './speech_bubble.js';
 import { SkillParticleEngine } from './skill_particle_effects.js';
@@ -706,6 +707,7 @@ export class BattleRenderer3D {
         this.effectCanvas.height = this.canvas.height;
         this.effectCtx = this.effectCanvas.getContext('2d');
         this.attackEffects = new AttackEffects(this.effectCtx, this.effectCanvas);
+        this.weaponHitFx = new WeaponHitEffects(this.effectCtx, this.effectCanvas);
         this.counterGathers = [];
         this.counterStrikeHits = [];
         this.speechBubbles = [];
@@ -1050,6 +1052,38 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         }
     }
 
+    /**
+     * 武器命中特效。bow 回傳 Promise（箭到達後 resolve）。
+     * 支援 resolveCaster / resolveTarget（每幀 3D→螢幕重投影，跟連擊／鏡頭對位）。
+     */
+    playWeaponHitFx(weaponClass, casterPos3D, targetPos3D, opts = {}) {
+        if (!this.weaponHitFx) return Promise.resolve();
+        const project = (pos) => this.project3DToScreen(pos);
+        const resolveCaster = opts.resolveCaster
+            || (casterPos3D ? () => casterPos3D : null);
+        const resolveTarget = opts.resolveTarget
+            || (targetPos3D ? () => targetPos3D : null);
+        const caster3D = resolveCaster?.() || casterPos3D;
+        const target3D = resolveTarget?.() || targetPos3D;
+        const target = project(target3D);
+        const caster = caster3D
+            ? project(caster3D)
+            : { x: target.x - 100, y: target.y };
+        const extraTargets = (opts.extraTargets3D || []).map(t => ({
+            x: project(t.pos3D).x,
+            y: project(t.pos3D).y,
+            amount: t.amount,
+        }));
+        return this.weaponHitFx.playWeaponHit(weaponClass, caster, target, {
+            amount: opts.amount ?? 0,
+            missed: !!opts.missed,
+            extraTargets,
+            resolveCaster,
+            resolveTarget,
+            project,
+        });
+    }
+
     trigger3DHealParticle(position3D, amount) {
         const { x, y } = this.project3DToScreen(position3D);
         if (this.attackEffects?.handleHeal) {
@@ -1098,6 +1132,10 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             if (this.attackEffects) {
                 this.attackEffects.canvas = this.effectCanvas;
                 this.attackEffects.ctx = this.effectCtx;
+            }
+            if (this.weaponHitFx) {
+                this.weaponHitFx.canvas = this.effectCanvas;
+                this.weaponHitFx.ctx = this.effectCtx;
             }
         }
         this.overlayCanvas.style.left = `${this.canvas.offsetLeft}px`;
@@ -2209,8 +2247,10 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             } else {
                 cache.sprite.visible = u.alive !== false;
             }
-            cache.sprite.position.set(pos.x, pos.y, pos.z);
-            cache.hitbox.position.set(pos.x, pos.y + 1.2, pos.z);
+            // pos.y 斧跳砍拋物線（必須寫入 sprite，否則畫面只見水平移動）
+            const py = Number(pos.y) || 0;
+            cache.sprite.position.set(pos.x, py, pos.z);
+            cache.hitbox.position.set(pos.x, py + 1.2, pos.z);
         });
 
         // WebGL 3D 場景繪製
@@ -2223,6 +2263,12 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             this.effectCtx.clearRect(0, 0, this.effectCanvas.width, this.effectCanvas.height);
             this.attackEffects.update();
             this.attackEffects.draw();
+            if (this.weaponHitFx) {
+                this.weaponHitFx.ctx = this.effectCtx;
+                this.weaponHitFx.canvas = this.effectCanvas;
+                this.weaponHitFx.update(fxDt);
+                this.weaponHitFx.draw();
+            }
             if (this.counterGathers.length) {
                 const dtMs = fxDt * 1000;
                 this.counterGathers.forEach(g => {

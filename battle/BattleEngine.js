@@ -231,8 +231,38 @@ export function getTeamRow(slotNumber) {
     return maxRow - getRawTeamRow(slotNumber);
 }
 
+export function getUnitWeaponClass(unit) {
+    const c = unit?.weaponClass;
+    if (c === 'sword' || c === 'axe' || c === 'spear' || c === 'bow') return c;
+    return null;
+}
+
+export function isRangedWeapon(unit) {
+    return getUnitWeaponClass(unit) === 'bow';
+}
+
+export function isSpearWeapon(unit) {
+    return getUnitWeaponClass(unit) === 'spear';
+}
+
+/** 同行最前最多 2 個（getTeamRow 細＝離對手近／前排） */
+export function getSpearColumnPierceTargets(anchorUnit, units) {
+    if (!anchorUnit || !Array.isArray(units)) return [];
+    const col = getSlotCol(anchorUnit.slotNumber);
+    const side = anchorUnit.side;
+    const alive = units.filter(u =>
+        u?.alive
+        && u.side === side
+        && getSlotCol(u.slotNumber) === col
+        && getUnitHp(u) > 0
+    );
+    alive.sort((a, b) => getTeamRow(a.slotNumber) - getTeamRow(b.slotNumber));
+    return alive.slice(0, 2);
+}
+
 export function canBypassColumnBlock(attacker, target) {
     if (!attacker || attacker.side === target.side) return false;
+    if (isRangedWeapon(attacker)) return true;
     return getTeamRow(attacker.slotNumber) < FRONT_ROW_BYPASS_DEPTH;
 }
 
@@ -403,7 +433,8 @@ export function computeDamageWithCrit(attacker, target, isDefending, rng = Math.
     return { dmg: computeDamage(boosted, target, isDefending, rng, { ...dmgOptions, skipPhysicalElement: true }), isCrit };
 }
 
-export function isMeleeWalkUpAction(type, skillMeta) {
+export function isMeleeWalkUpAction(type, skillMeta, attacker = null) {
+    if (attacker && isRangedWeapon(attacker)) return false;
     if (type === 'attack') return true;
     if (!skillMeta) return false;
     if (skillMeta.isMagic || skillMeta.skillKind === 'v2_magic') return false;
@@ -423,6 +454,9 @@ export function resolveCounterChain(initialAttacker, initialDefender, rng = Math
     };
     const setProjHp = (u, hp) => projectedHp.set(getUnitId(u), Math.max(0, Math.floor(hp)));
 
+    // 弓遠攻：敵人唔反擊；着弓嘅單位自己亦唔反擊
+    if (isRangedWeapon(initialAttacker)) return chain;
+
     let counterer = initialDefender;
     let target = initialAttacker;
 
@@ -436,6 +470,7 @@ export function resolveCounterChain(initialAttacker, initialDefender, rng = Math
         }
         // 防禦中不可發動反擊
         if (counterer.isDefending) break;
+        if (isRangedWeapon(counterer)) break;
         if (!rollCounter(counterer, rng)) break;
 
         const missed = !rollPhysicalHit(counterer, target, rng);

@@ -35,7 +35,12 @@ window.ITEM_DATABASE = {
     "5": { name: "新手斧 LV1", description: "以粗鐵鍛造的入門手斧，揮砍力道十足、ATK 波動較大。無精通要求即可裝備，附帶暴擊加成，適合追求爆發的斧手。", type: "weapon", weaponClass: "axe", weaponTier: 1, stackable: false, durability: 50, iconID: 61, price: 100, statsRange: { atk: [12, 25], crit: [1, 5] } },
     "6": { name: "新手短槍 LV1", description: "木柄配鐵尖的短槍，攻守距離適中。無精通要求即可裝備，能提升反擊機率，適合喜歡以攻為守的槍手。", type: "weapon", weaponClass: "spear", weaponTier: 1, stackable: false, durability: 50, iconID: 63, price: 100, statsRange: { atk: [10, 20], ctr: [1, 5] } },
     "7": { name: "新手弓 LV1", description: "獵戶常用的輕弓，ATK 不高但靈活順手。無精通要求即可裝備，能提升敏捷，利於搶先出手與拉開距離。", type: "weapon", weaponClass: "bow", weaponTier: 1, stackable: false, durability: 50, iconID: 149, price: 100, statsRange: { atk: [5, 10], agi: [1, 5] } },
-    
+    // 防具店新手防具 8–11（見習 LV1 數值 × 1/2）
+    "8": { name: "新毛布衣 LV1", description: "摩拉村裁縫的試作品，麻布拼縫、防護普通。無精通要求即可裝備，能略增閃避，適合剛出門的冒險者。", type: "armor", subType: "body", armorTier: 1, stackable: false, durability: 50, iconID: 1150, price: 100, statsRange: { def: [10, 15], evade: [1, 2] } },
+    "9": { name: "新毛布鞋 LV1", description: "麻布縫製的入門鞋，輕便好走。無精通要求即可裝備，能略增敏捷，適合長途趕路的新手。", type: "armor", subType: "feet", armorTier: 1, stackable: false, durability: 50, iconID: 1307, price: 100, statsRange: { def: [10, 15], agi: [1, 5] } },
+    "10": { name: "新毛布帽 LV1", description: "麻布縫製的入門帽，遮陽禦寒皆可。無精通要求即可裝備，能略增體力上限，適合剛出門的冒險者。", type: "armor", subType: "head", armorTier: 1, stackable: false, durability: 50, iconID: 1232, price: 100, statsRange: { def: [10, 15], hp: [5, 50] } },
+    "11": { name: "新手法帽 LV1", description: "粗布縫製的入門法帽，能感受微弱魔力。無精通要求即可裝備，能略增魔力上限，適合初學魔法的冒險者。", type: "armor", subType: "mage_head", armorTier: 1, stackable: false, durability: 50, iconID: 1174, price: 100, statsRange: { def: [10, 15], mp: [10, 100] } },
+
     // 垃圾初心者套裝 27–30（見習 LV1 數值 × 1/5）
     "27": { name: "垃圾初心者劍", description: "轉生黎異世既勇者太多，村長只好求其送垃圾初心者套裝，數值垃圾，穿了等於沒穿。", type: "weapon", weaponClass: "sword", weaponTier: 1, stackable: false, durability: 90, iconID: 141, price: 1, statsRange: { atk: [4, 6], hit: [1, 1] } },
     "28": { name: "垃圾初心者布衣", description: "轉生黎異世既勇者太多，村長只好求其送垃圾初心者套裝，數值垃圾，穿了等於沒穿。", type: "armor", subType: "body", armorTier: 1, stackable: false, durability: 90, iconID: 1150, price: 1, statsRange: { def: [4, 6], evade: [1, 1] } },

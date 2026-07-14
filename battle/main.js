@@ -64,6 +64,10 @@ import {
     getKarateDamageMultiplier,
     getQiBulletSplashTargets,
     computeQiBulletDamageWithCrit,
+    getUnitWeaponClass,
+    isRangedWeapon,
+    isSpearWeapon,
+    getSpearColumnPierceTargets,
 } from './BattleEngine.js';
 import { getSkillMeta } from '../skill/skill_database.js';
 
@@ -886,6 +890,8 @@ export class GameController {
         if (!attacker?.alive) return;
         const home = this.getUnitHome3D(attacker);
         await new Promise(resolve => this.moveSmooth3D(attacker, home, resolve, COMBAT_MOVE_FRAMES));
+        if (attacker.pos3D) attacker.pos3D.y = 0;
+        attacker._axeComboLastId = null;
     }
 
     playExecutionCameraIfNeeded(attacker, target, delayMs = 0) {
@@ -1209,6 +1215,9 @@ export class GameController {
                     applyArmorBonusesToBattleUnit(unit, localArmorBonus);
                     applyFeetBonusesToBattleUnit(unit, localFeetBonus);
                     applyHeadBonusesToBattleUnit(unit, localHeadBonus);
+                    unit.weaponClass = resolveEquippedWeaponClass();
+                } else if (member?.equippedWeaponClass || member?.weaponClass) {
+                    unit.weaponClass = member.equippedWeaponClass || member.weaponClass;
                 }
                 applyRefinementBonusesToUnit(unit, memberSkills);
                 this.initUnitPos3D(unit, true);
@@ -1230,6 +1239,7 @@ export class GameController {
             applyArmorBonusesToBattleUnit(unit, localArmorBonus);
             applyFeetBonusesToBattleUnit(unit, localFeetBonus);
             applyHeadBonusesToBattleUnit(unit, localHeadBonus);
+            unit.weaponClass = resolveEquippedWeaponClass();
             applyRefinementBonusesToUnit(unit, masterySkills);
             this.initUnitPos3D(unit, true);
             this.units.push(unit);
@@ -3218,6 +3228,9 @@ export class GameController {
                     isMagic: cmd.isMagic,
                     isCrit: cmd.isCrit,
                     counterChain: cmd.counterChain || [],
+                    pierceHits: cmd.pierceHits || null,
+                    spearPierce: !!cmd.simultaneousPierce,
+                    rangedStay: !!cmd.rangedStay || cmd.weaponClass === 'bow',
                 });
             } else if (cmd.type === 'skill') {
                 if (cmd.skillKey === 'ml_v2_counter_stance' || cmd.buffOnly) {
@@ -3333,15 +3346,29 @@ export class GameController {
                         cmd.effectId || 'ml_v2_power_slash',
                         cmd.level ?? 1
                     );
-                    await this.performSkillMoveHit(attacker, target, {
-                        effectId: cmd.effectId || 'ml_v2_power_slash',
-                        level: cmd.level ?? 1,
+                    if (this.renderer?.playSkillEffect) {
+                        const tPos = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
+                        const cPos = attacker.pos3D || this.getUnitHome3D(attacker);
+                        this.renderer.playSkillEffect(cmd.effectId || 'ml_v2_power_slash', tPos, cPos, {
+                            level: cmd.level ?? 1,
+                            skipTechCharge: true,
+                            strikeOnly: true,
+                            fxScale: (this.renderer.getBattleFxScale?.() ?? 0.56) * 1.32,
+                            fireAndForget: true,
+                            ...this.skillFxAnchors(attacker, target),
+                        });
+                    }
+                    await this.performAttackSmooth(attacker, target, {
+                        forcePierceTargets: true,
+                        spearPierce: true,
+                        skipCamera: true,
                         damage: cmd.damage,
                         missed: cmd.missed,
                         isCrit: cmd.isCrit,
                         counterChain: cmd.counterChain || [],
                         targetHpAfter: cmd.targetHpAfter,
                         targetAlive: cmd.targetAlive,
+                        pierceHits: cmd.pierceHits || null,
                     });
                 } else if (cmd.skillKey === 'ml_v2_mercy_strike' || cmd.mercyStrike) {
                     await this.performV2MercyStrikeSmooth(attacker, target, cmd.level ?? 1, {
@@ -4005,10 +4032,13 @@ export class GameController {
         });
     }
 
-    async playMeleeHitFx(attacker, target, { dmg = 0, missed = false, isCrit = false } = {}) {
+    async playMeleeHitFx(attacker, target, { dmg = 0, missed = false, isCrit = false, extraTargets = null, skipWeaponFx = false } = {}) {
         if (!this.renderer) return;
         const targetPos3D = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
         const attackerPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
+        const weaponClass = getUnitWeaponClass(attacker);
+        // 與連擊相同：每幀用 3D 地圖座標重投影（普攻弓箭對位）
+        const anchors = this.skillFxAnchors(attacker, target);
 
         if (missed) {
             if (this.renderer.trigger3DMissParticle) {
@@ -4026,13 +4056,125 @@ export class GameController {
             if (this.renderer.trigger3DLabelText) {
                 this.renderer.trigger3DLabelText(attackerPos3D, 'Critical', '#FFB300', 38);
             }
+            if (!skipWeaponFx && weaponClass && this.renderer.playWeaponHitFx) {
+                await this.renderer.playWeaponHitFx(weaponClass, null, null, {
+                    amount: 0,
+                    extraTargets3D: extraTargets,
+                    ...anchors,
+                });
+            }
             await this.playCritHitReact(target, attacker);
+            return;
+        }
+
+        if (!skipWeaponFx && weaponClass && this.renderer.playWeaponHitFx) {
+            await this.renderer.playWeaponHitFx(weaponClass, null, null, {
+                amount: dmg,
+                extraTargets3D: extraTargets,
+                ...anchors,
+            });
             return;
         }
 
         if (this.renderer.trigger3DAttackParticle) {
             this.renderer.trigger3DAttackParticle(targetPos3D, dmg);
         }
+    }
+
+    /** 斧：走近停留點（敵人前剩一段距離，再進入跳砍） */
+    getAxeLeapApproachPos(attacker, target) {
+        const target3D = target.pos3D || this.getUnitHome3D(target);
+        const attacker3D = attacker.pos3D || this.getUnitHome3D(attacker);
+        const APPROACH_DIST = 2.8 * BATTLE_VISUAL_SCALE;
+        const dx = attacker3D.x - target3D.x;
+        const dz = attacker3D.z - target3D.z;
+        const len = Math.hypot(dx, dz) || 1;
+        return {
+            x: target3D.x + (dx / len) * APPROACH_DIST,
+            y: 0,
+            z: target3D.z + (dz / len) * APPROACH_DIST,
+        };
+    }
+
+    /** 斧：帶 Y 軸拋物線跳（戰鬥場上可見跳起） */
+    moveSmooth3DArc(u, target3D, cb, frameCount = 24, jumpHeight = null) {
+        if (!u.pos3D) u.pos3D = { ...this.getUnitHome3D(u) };
+        const peak = jumpHeight ?? (2.75 * BATTLE_VISUAL_SCALE);
+        const startPos = { x: u.pos3D.x, y: u.pos3D.y || 0, z: u.pos3D.z };
+        const endY = target3D.y ?? 0;
+        const dx = target3D.x - startPos.x;
+        const dz = target3D.z - startPos.z;
+        const durationMs = Math.max(16, (Number(frameCount) || 24) * (1000 / 60));
+        if (isNaN(dx) || isNaN(dz)) { if (cb) cb(); return; }
+
+        const faceLen = Math.hypot(dx, dz) || 1;
+        if (faceLen > 0.05) {
+            u.facingX = dx / faceLen;
+            u.facingZ = dz / faceLen;
+        }
+
+        u.moving = true;
+        let startTs = null;
+        const anim = (ts) => {
+            if (startTs == null) startTs = ts;
+            const t = Math.min(1, (ts - startTs) / durationMs);
+            // sin 拋物線：中段最高點最明顯
+            const arc = Math.sin(t * Math.PI);
+            u.pos3D.x = startPos.x + dx * t;
+            u.pos3D.z = startPos.z + dz * t;
+            u.pos3D.y = startPos.y + (endY - startPos.y) * t + peak * arc;
+
+            if (t < 1) requestAnimationFrame(anim);
+            else {
+                u.pos3D = { x: target3D.x, y: endY, z: target3D.z };
+                u.moving = false;
+                if (cb) cb();
+            }
+        };
+        requestAnimationFrame(anim);
+    }
+
+    /**
+     * 斧移動：
+     * - 換目標：走近剩距離 → Y 軸跳砍落到攻擊位
+     * - 同目標連擊：原地跳起再砍
+     */
+    async axeLeapToTarget(attacker, target, { frames = COMBAT_MOVE_FRAMES, sameTarget = false } = {}) {
+        if (!attacker?.pos3D) attacker.pos3D = { ...this.getUnitHome3D(attacker) };
+        const hopPeak = 2.9 * BATTLE_VISUAL_SCALE;
+        const leapPeak = 3.2 * BATTLE_VISUAL_SCALE;
+
+        if (sameTarget) {
+            const hopFrames = Math.max(14, Math.floor(frames * 0.42));
+            const here = {
+                x: attacker.pos3D.x,
+                y: 0,
+                z: attacker.pos3D.z,
+            };
+            await new Promise(r => this.moveSmooth3DArc(attacker, here, r, hopFrames, hopPeak));
+            return;
+        }
+
+        const landPos = this.getAttackApproachPos(attacker, target);
+        const approachPos = this.getAxeLeapApproachPos(attacker, target);
+        const cur = attacker.pos3D;
+        const distToLand = Math.hypot(landPos.x - cur.x, landPos.z - cur.z);
+        const distApproachToLand = Math.hypot(landPos.x - approachPos.x, landPos.z - approachPos.z);
+        const walkFrames = Math.max(10, Math.floor(frames * 0.55));
+        const leapFrames = Math.max(14, Math.floor(frames * 0.38));
+
+        // 已夠近則直接短跳；否則先走到位再跳最後一段
+        if (distToLand > distApproachToLand + 0.35 * BATTLE_VISUAL_SCALE) {
+            await new Promise(r => this.moveSmooth3D(attacker, approachPos, r, walkFrames));
+            if (attacker.pos3D) attacker.pos3D.y = 0;
+        }
+        await new Promise(r => this.moveSmooth3DArc(attacker, landPos, r, leapFrames, leapPeak));
+    }
+
+    /** 槍／強力斬：同一欄最前最多 2 人 */
+    resolveSpearStyleTargets(primaryTarget) {
+        if (!primaryTarget) return [];
+        return getSpearColumnPierceTargets(primaryTarget, this.units);
     }
 
     async performCounterStrike(counterer, target, opts = {}) {
@@ -4194,22 +4336,36 @@ export class GameController {
         if (!attacker || !target) return;
         if (!target.alive || getUnitHp(target) <= 0) return;
 
+        const weaponClass = getUnitWeaponClass(attacker);
+        const isBow = weaponClass === 'bow';
+        const isAxe = weaponClass === 'axe';
+
         if (!opts.skipCamera) {
             this.playExecutionCameraIfNeeded(attacker, target);
         }
 
-        attacker.combatSlowMove = true;
+        attacker.combatSlowMove = !isBow;
         attacker.isAttacking = false;
 
-        const attackPos = this.getAttackApproachPos(attacker, target);
         const moveFrames = opts.fastMove
             ? Math.max(12, Math.floor(COMBAT_MOVE_FRAMES * 0.62))
             : COMBAT_MOVE_FRAMES;
-        await new Promise(resolve => this.moveSmooth3D(attacker, attackPos, resolve, moveFrames));
+
+        if (!isBow) {
+            if (isAxe) {
+                const sameTarget = !!opts.axeSameTarget
+                    || (opts.fastMove && attacker._axeComboLastId != null && attacker._axeComboLastId === target.id);
+                await this.axeLeapToTarget(attacker, target, { frames: moveFrames, sameTarget });
+                attacker._axeComboLastId = target.id;
+            } else {
+                const attackPos = this.getAttackApproachPos(attacker, target);
+                await new Promise(resolve => this.moveSmooth3D(attacker, attackPos, resolve, moveFrames));
+            }
+        }
         if (!target.alive || getUnitHp(target) <= 0) {
             attacker.isAttacking = false;
             attacker.combatSlowMove = false;
-            if (!opts.noReturnHome) {
+            if (!opts.noReturnHome && !isBow) {
                 await this.returnAttackerHome(attacker);
             }
             return;
@@ -4257,12 +4413,9 @@ export class GameController {
                 if (strikeDamageShown || opts.isCrit) return;
                 strikeDamageShown = true;
                 if ((opts.damage || 0) > 0) target.shake = 10;
-                if ((opts.damage || 0) > 0) {
-                    if (this.renderer?.trigger3DDamageNumber) {
-                        this.renderer.trigger3DDamageNumber(targetPos3D, opts.damage);
-                    } else if (this.renderer?.trigger3DAttackParticle) {
-                        this.renderer.trigger3DAttackParticle(targetPos3D, opts.damage);
-                    }
+                if ((opts.damage || 0) > 0 && this.renderer?.trigger3DDamageNumber) {
+                    // Weapon FX already shows -N for weapon hits; for combo use weapon FX number, skip duplicate
+                    if (!weaponClass) this.renderer.trigger3DDamageNumber(targetPos3D, opts.damage);
                 }
                 if ((opts.damage || 0) > 0 || opts.targetHpAfter != null) {
                     hpBarPromise = this.animateTargetHpBar(target, toHp);
@@ -4273,7 +4426,18 @@ export class GameController {
                 this.applyHitResult(attacker, target, { ...opts, skipShake: opts.isCrit, deferDeath: true });
             }
 
+            const playWeaponLayer = async () => {
+                if (!weaponClass || !this.renderer?.playWeaponHitFx) return;
+                // 與普攻相同：只用 live resolve（唔鎖死開火瞬間嘅靜態螢幕座標）
+                await this.renderer.playWeaponHitFx(weaponClass, null, null, {
+                    amount: opts.isCrit ? 0 : (opts.damage || 0),
+                    ...this.skillFxAnchors(attacker, target),
+                });
+            };
+
             if (isTechnique && effectId && this.renderer?.playSkillEffect) {
+                // Stack weapon FX with skill strike frame
+                const weaponPromise = playWeaponLayer();
                 await this.renderer.playSkillEffect(effectId, targetPos3D, casterPos3D, {
                     level: opts.level ?? 1,
                     hitCount: opts.hitCount ?? 1,
@@ -4283,6 +4447,10 @@ export class GameController {
                     onStrike: showStrikeDamage,
                     ...this.skillFxAnchors(attacker, target),
                 });
+                await weaponPromise;
+            } else if (weaponClass) {
+                await playWeaponLayer();
+                showStrikeDamage();
             } else if (!opts.isCrit && (opts.damage || 0) > 0) {
                 target.shake = 10;
             }
@@ -4292,6 +4460,7 @@ export class GameController {
                     dmg: opts.damage || 0,
                     missed: false,
                     isCrit: true,
+                    skipWeaponFx: true,
                 });
                 if ((opts.damage || 0) > 0 || opts.targetHpAfter != null) {
                     hpBarPromise = this.animateTargetHpBar(target, toHp);
@@ -4303,20 +4472,19 @@ export class GameController {
                 hpBarPromise = this.animateTargetHpBar(target, toHp);
             }
 
+            if (hpResolved && opts.targetHpAfter != null) {
+                setUnitHp(target, opts.targetHpAfter, { deferDeath: true });
+            }
             await hpBarPromise;
-            if (!opts.deferFinalize) {
-                this.finalizeTargetDeath(attacker, target, opts);
-                const killed = target.side === 'red' && !target.alive;
-                if (killed) {
-                    await this.playKillLootVFX(target, attacker).catch(() => {});
-                }
+            this.finalizeTargetDeath(attacker, target, opts);
+            if (target.side === 'red' && !target.alive) {
+                await this.playKillLootVFX(target, attacker).catch(() => {});
             }
         }
 
         await this.playCounterChain(opts.counterChain || []);
 
-        if (!opts.noReturnHome) {
-            attacker.isAttacking = false;
+        if (!opts.noReturnHome && !isBow) {
             await delay(COMBAT_HIT_PAUSE_MS);
             await this.returnAttackerHome(attacker);
         } else {
@@ -4326,95 +4494,194 @@ export class GameController {
     }
 
     performAttackSmooth(attacker, target, opts = {}) {
-        return new Promise((resolve, reject) => {
+        return new Promise(async (resolve, reject) => {
             if (!attacker || !target) return reject("攻擊動畫的單位資訊不完整");
 
-            attacker.combatSlowMove = true;
-            attacker.isAttacking = false;
+            const weaponClass = getUnitWeaponClass(attacker);
+            const isBow = weaponClass === 'bow' || opts.rangedStay === true;
+            const isAxe = weaponClass === 'axe';
+            const isSpear = weaponClass === 'spear' || opts.spearPierce === true;
+            const usePierce = isSpear || opts.forcePierceTargets;
 
-            const attackPos = this.getAttackApproachPos(attacker, target);
+            attacker.combatSlowMove = !isBow;
+            attacker.isAttacking = false;
 
             if (!opts.skipCamera) {
                 this.playExecutionCameraIfNeeded(attacker, target);
             }
 
-            this.moveSmooth3D(attacker, attackPos, async () => {
+            try {
+                if (!isBow) {
+                    if (isAxe) {
+                        await this.axeLeapToTarget(attacker, target, {
+                            frames: COMBAT_MOVE_FRAMES,
+                            sameTarget: false,
+                        });
+                        attacker._axeComboLastId = target.id;
+                    } else {
+                        const attackPos = this.getAttackApproachPos(attacker, target);
+                        await new Promise(r => this.moveSmooth3D(attacker, attackPos, r, COMBAT_MOVE_FRAMES));
+                    }
+                }
+
                 attacker.isAttacking = true;
 
-                let hit;
-                if (opts.damage != null) {
-                    hit = {
+                // Spear / power-slash pierce: resolve all targets together
+                let pierceTargets = [target];
+                if (usePierce && opts.damage == null && !opts.pierceHits) {
+                    pierceTargets = this.resolveSpearStyleTargets(target);
+                    if (!pierceTargets.length) pierceTargets = [target];
+                }
+
+                const resolveOne = (t, preset) => {
+                    if (preset) {
+                        return {
+                            target: t,
+                            damage: preset.damage,
+                            missed: !!preset.missed,
+                            isCrit: !!preset.isCrit,
+                            counterChain: preset.counterChain || [],
+                            targetHpAfter: preset.targetHpAfter,
+                            targetAlive: preset.targetAlive,
+                        };
+                    }
+                    const perTarget = typeof opts.meleeResolveForTarget === 'function'
+                        ? opts.meleeResolveForTarget(t)
+                        : (opts.meleeResolve || {});
+                    return {
+                        target: t,
+                        ...this.resolveLocalMeleeHit(attacker, t, {
+                            rollHit: () => rollPhysicalHit(attacker, t, Math.random, !!opts.isMagic),
+                            deferDeath: true,
+                            deferHpUpdate: true,
+                            ...perTarget,
+                        }),
+                    };
+                };
+
+                let hits;
+                if (opts.pierceHits?.length) {
+                    const primary = resolveOne(target, {
                         damage: opts.damage,
-                        missed: !!opts.missed,
-                        isCrit: !!opts.isCrit,
+                        missed: opts.missed,
+                        isCrit: opts.isCrit,
                         counterChain: opts.counterChain || [],
                         targetHpAfter: opts.targetHpAfter,
                         targetAlive: opts.targetAlive,
-                    };
-                    if (hit.missed) {
-                        target.evadeShift = 14;
-                        target.evadeDir = Math.random() > 0.5 ? 1 : -1;
+                    });
+                    const extras = opts.pierceHits.map((ph) => resolveOne(
+                        this.units.find(u => u.id === ph.targetId || u.unitId === ph.targetId) || target,
+                        ph,
+                    )).filter(h => h.target && h.target !== primary.target);
+                    hits = [primary, ...extras];
+                } else if (opts.damage != null) {
+                    hits = [resolveOne(target, opts)];
+                } else if (usePierce && pierceTargets.length > 1) {
+                    hits = pierceTargets.map((t, i) => {
+                        const h = resolveOne(t, null);
+                        // Counter only from primary (first / original target)
+                        if (i > 0) h.counterChain = [];
+                        return h;
+                    });
+                    // Prefer counter on the clicked/primary target if present
+                    const primaryIdx = hits.findIndex(h => h.target === target || h.target?.id === target.id);
+                    if (primaryIdx > 0) {
+                        hits.forEach((h, i) => { if (i !== primaryIdx) h.counterChain = []; });
                     } else {
-                        this.applyHitResult(attacker, target, { ...opts, skipShake: hit.isCrit, deferDeath: true });
+                        hits.forEach((h, i) => { if (i > 0) h.counterChain = []; });
                     }
                 } else {
-                    hit = this.resolveLocalMeleeHit(attacker, target, {
-                        rollHit: () => rollPhysicalHit(attacker, target, Math.random, !!opts.isMagic),
-                        deferDeath: true,
-                        deferHpUpdate: true,
-                        ...(opts.meleeResolve || {}),
-                    });
-                    if (hit.missed) {
-                        target.evadeShift = 14;
-                        target.evadeDir = Math.random() > 0.5 ? 1 : -1;
-                    } else if (hit.damage > 0 && !hit.isCrit) {
-                        target.shake = 10;
+                    hits = [resolveOne(target, null)];
+                }
+
+                const primaryHit = hits.find(h => h.target === target) || hits[0];
+
+                for (const h of hits) {
+                    if (h.missed) {
+                        h.target.evadeShift = 14;
+                        h.target.evadeDir = Math.random() > 0.5 ? 1 : -1;
+                    } else if (opts.damage != null) {
+                        this.applyHitResult(attacker, h.target, {
+                            damage: h.damage,
+                            missed: false,
+                            targetHpAfter: h.targetHpAfter,
+                            skipShake: h.isCrit,
+                            deferDeath: true,
+                        });
+                    } else if (h.damage > 0 && !h.isCrit) {
+                        h.target.shake = 10;
                     }
                 }
 
                 if (!opts.skipAttackFx && this.renderer) {
-                    await this.playMeleeHitFx(attacker, target, {
-                        dmg: hit.damage || 0,
-                        missed: hit.missed,
-                        isCrit: hit.isCrit,
+                    const extras = hits
+                        .filter(h => h !== primaryHit && !h.missed && (h.damage || 0) > 0)
+                        .map(h => ({
+                            pos3D: h.target.pos3D || this.renderer.getSlot3D(h.target.slotNumber),
+                            amount: h.isCrit ? 0 : (h.damage || 0),
+                        }));
+                    await this.playMeleeHitFx(attacker, primaryHit.target, {
+                        dmg: primaryHit.isCrit ? (primaryHit.damage || 0) : (primaryHit.damage || 0),
+                        missed: primaryHit.missed,
+                        isCrit: primaryHit.isCrit,
+                        extraTargets: extras.length ? extras : null,
                     });
+                    // Secondary non-crit numbers already in weapon FX for spear; for crit secondaries show numbers
+                    for (const h of hits) {
+                        if (h === primaryHit || h.missed) continue;
+                        if (h.isCrit && this.renderer.trigger3DCritAttack) {
+                            const p = h.target.pos3D || this.renderer.getSlot3D(h.target.slotNumber);
+                            this.renderer.trigger3DCritAttack(p, h.damage || 0);
+                        } else if (h.isCrit && this.renderer.trigger3DDamageNumber) {
+                            const p = h.target.pos3D || this.renderer.getSlot3D(h.target.slotNumber);
+                            this.renderer.trigger3DDamageNumber(p, h.damage || 0);
+                        }
+                    }
                 }
 
-                if (!hit.missed && hit.targetHpAfter != null && opts.damage == null) {
-                    setUnitHp(target, hit.targetHpAfter, { deferDeath: true });
-                    await this.animateTargetHpBar(target, hit.targetHpAfter, 260);
+                const hpAnims = [];
+                for (const h of hits) {
+                    if (!h.missed && h.targetHpAfter != null && opts.damage == null) {
+                        setUnitHp(h.target, h.targetHpAfter, { deferDeath: true });
+                        hpAnims.push(this.animateTargetHpBar(h.target, h.targetHpAfter, 260));
+                    }
+                }
+                if (hpAnims.length) await Promise.all(hpAnims);
+
+                for (const h of hits) {
+                    if (!h.missed) this.finalizeTargetDeath(attacker, h.target, h);
                 }
 
-                if (!hit.missed) {
-                    this.finalizeTargetDeath(attacker, target, hit);
-                }
-
-                await this.playCounterChain(hit.counterChain || []);
+                await this.playCounterChain(primaryHit.counterChain || []);
 
                 const finishReturn = () => {
-                    if (opts.noReturnHome) {
+                    if (opts.noReturnHome || isBow) {
                         attacker.isAttacking = false;
                         attacker.combatSlowMove = false;
                         resolve();
                         return;
                     }
-                    const returnPos = this.getUnitHome3D(attacker);
                     attacker.isAttacking = false;
-                    this.moveSmooth3D(attacker, returnPos, () => {
+                    this.returnAttackerHome(attacker).then(() => {
                         attacker.combatSlowMove = false;
                         resolve();
-                    }, COMBAT_MOVE_FRAMES);
+                    });
                 };
 
-                const killed = !hit.missed && target.side === 'red' && !target.alive;
-                if (killed) {
+                const anyKilled = hits.some(h => !h.missed && h.target.side === 'red' && !h.target.alive);
+                if (anyKilled) {
                     await delay(COMBAT_HIT_PAUSE_MS);
-                    this.playKillLootVFX(target, attacker).then(finishReturn).catch(finishReturn);
+                    const dead = hits.find(h => !h.missed && h.target.side === 'red' && !h.target.alive);
+                    this.playKillLootVFX(dead.target, attacker).then(finishReturn).catch(finishReturn);
                 } else {
                     await delay(COMBAT_HIT_PAUSE_MS);
                     finishReturn();
                 }
-            }, COMBAT_MOVE_FRAMES);
+            } catch (err) {
+                attacker.isAttacking = false;
+                attacker.combatSlowMove = false;
+                reject(err);
+            }
         });
     }
 
@@ -4749,6 +5016,7 @@ export class GameController {
         }
 
         let lockedTarget = firstTarget;
+        attacker._axeComboLastId = null;
 
         this.playExecutionCameraIfNeeded(attacker, firstTarget, 0);
         await this.playTechChargeAtHome(attacker, firstTarget, effectId, level);
@@ -4757,6 +5025,7 @@ export class GameController {
             if (!attacker.alive) break;
             const target = this.resolveV2ComboHitTarget(attacker, i, initialTargetId, meta, lockedTarget);
             if (!target?.alive || getUnitHp(target) <= 0) break;
+            const axeSameTarget = i > 0 && lockedTarget && lockedTarget.id === target.id;
             lockedTarget = target;
             const isLastHit = i >= hits - 1;
             await this.performSkillMoveHit(attacker, target, {
@@ -4765,6 +5034,7 @@ export class GameController {
                 hitCount: 1,
                 skipCamera: i > 0,
                 fastMove: i > 0,
+                axeSameTarget,
                 noReturnHome: !isLastHit,
                 deferFinalize: false,
                 meleeResolve: {
@@ -5175,16 +5445,35 @@ export class GameController {
         this.playExecutionCameraIfNeeded(attacker, target, 0);
         await this.playTechChargeAtHome(attacker, target, effectId, level);
 
-        await this.performSkillMoveHit(attacker, target, {
-            effectId,
-            level,
-            meleeResolve: {
-                rollHit: () => rollV2PowerSlashHit(attacker, target, level),
-                computeHitDamage: () => computeV2PowerSlashDamageWithCrit(attacker, target, level, Math.random, getPhysicalElementOptions(attacker, target)),
-                physicalElementOptions: getPhysicalElementOptions(attacker, target),
-            },
-            advantage: hasPhysicalAdvantage(attacker, target),
+        // 同槍：一次走近，同行最前最多 2 人同時結算；途中疊播強力斬技能 FX
+        const pierceTargets = this.resolveSpearStyleTargets(target);
+        const primary = pierceTargets[0] || target;
+        const tPos = primary.pos3D || this.renderer?.getSlot3D?.(primary.slotNumber);
+        const cPos = attacker.pos3D || this.getUnitHome3D(attacker);
+        if (this.renderer?.playSkillEffect && tPos) {
+            this.renderer.playSkillEffect(effectId, tPos, cPos, {
+                level,
+                skipTechCharge: true,
+                strikeOnly: true,
+                fxScale: (this.renderer.getBattleFxScale?.() ?? 0.56) * 1.32,
+                fireAndForget: true,
+                ...this.skillFxAnchors(attacker, primary),
+            });
+        }
+
+        await this.performAttackSmooth(attacker, primary, {
+            forcePierceTargets: true,
+            spearPierce: true,
+            skipCamera: true,
+            meleeResolveForTarget: (t) => ({
+                rollHit: () => rollV2PowerSlashHit(attacker, t, level),
+                computeHitDamage: () => computeV2PowerSlashDamageWithCrit(
+                    attacker, t, level, Math.random, getPhysicalElementOptions(attacker, t)
+                ),
+                physicalElementOptions: getPhysicalElementOptions(attacker, t),
+            }),
         });
+
         attacker.isAttacking = false;
     }
 
