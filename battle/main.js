@@ -47,6 +47,7 @@ import {
     rollMonsterDrops,
     pickEncounterMonsterWithVariant,
     resolveEncounterMonsterKey,
+    resolveBaseMonsterKey,
     parsePetSkillCommand,
     isPetTechniqueSkillKey,
     isPetMagicSkillKey,
@@ -118,6 +119,27 @@ const clampPetScale = (v, fallback = 1) => {
     return Math.max(0.5, Math.min(2.5, Number(base.toFixed(2))));
 };
 const randomEnemyScale = () => clampPetScale(0.8 + Math.random() * 1.4, 1);
+
+/** 封印對象等級（與 server SEAL_TARGET_TIER 同步；未列入則不能封印） */
+const SEAL_TARGET_TIER = {
+    monster_051: 1,
+    monster_002: 1,
+    monster_017: 1,
+    monster_020: 1,
+    monster_001: 1,
+    monster_003: 1,
+    monster_016: 2,
+    monster_028: 2,
+    monster_027: 2,
+    monster_021: 2,
+    monster_019: 2,
+};
+
+function getSealTargetTier(monsterKey) {
+    const base = resolveBaseMonsterKey(monsterKey);
+    const tier = SEAL_TARGET_TIER[base];
+    return Number.isFinite(tier) && tier > 0 ? tier : null;
+}
 
 function skillBypassesFrontBlock(meta) {
     if (!meta) return false;
@@ -195,11 +217,17 @@ function resolveEquippedWeaponClass() {
     const itemId = eq.id ?? eq.item_id;
     if (!itemId) return null;
     const db = window.ITEM_DATABASE?.[String(itemId)];
-    return db?.weaponClass || null;
+    if (db?.weaponClass) return db.weaponClass;
+    if (db?.subType) return db.subType;
+    if (db?.type === 'weapon') return 'weapon';
+    return null;
 }
 
 function isHeroUnarmed() {
-    return !resolveEquippedWeaponClass();
+    const eq = window.playerEquipment?.weapon;
+    if (!eq) return true;
+    const itemId = eq.id ?? eq.item_id;
+    return itemId == null || itemId === '';
 }
 
 function getKarateMultForAttacker(attacker) {
@@ -208,8 +236,18 @@ function getKarateMultForAttacker(attacker) {
     return getKarateDamageMultiplier(skills, isHeroUnarmed());
 }
 
-function isSkillBlockedByWeapon(meta) {
-    return !!meta?.requiresUnarmed && !isHeroUnarmed();
+function skillRequiresUnarmed(meta) {
+    if (!meta) return false;
+    if (meta.requiresUnarmed) return true;
+    if (meta.skillKind === 'v2_qi_bullet') return true;
+    if (meta.skillKey === 'ml_v2_qi_bullet') return true;
+    return false;
+}
+
+function isSkillBlockedByWeapon(meta, unit = null) {
+    if (!skillRequiresUnarmed(meta)) return false;
+    if (unit && !unit.isHero) return false;
+    return !isHeroUnarmed();
 }
 
 function getEquippedWeaponBattleBonus() {
@@ -334,6 +372,14 @@ function getUnitMp(unit) {
     return Math.max(0, Number(unit.maxMp ?? 0));
 }
 
+function setUnitMp(unit, value) {
+    if (!unit) return;
+    const max = Math.max(0, Number(unit.maxMp ?? unit.mp ?? value) || 0);
+    const next = Math.max(0, Math.min(Number(value) || 0, max || Number(value) || 0));
+    unit.curMp = next;
+    unit.mp = next;
+}
+
 function resolveLootDisplayName(itemId, fallbackName) {
     const id = Number(itemId) || 0;
     const info = typeof window.getItemInfo === 'function' ? window.getItemInfo(String(id)) : null;
@@ -381,6 +427,7 @@ export class GameController {
         this.skillUseCounts = {};
         this.skillExpReport = [];
         this.pendingSkill = null;
+        this.pendingItem = null;
 
         this.gameState = { phase: 'intro', turn: 0, countdown: 25, timerId: null, mousePos: { x: 0, y: 0 }, availableSlots: [], skillTargetSide: null, attackTargetSide: null };
         this.serverRound = 1;
@@ -493,6 +540,115 @@ export class GameController {
                 font-size: 1.35rem;
                 line-height: 1;
                 letter-spacing: 0;
+            }
+            .battle-cmd-btn.battle-skill-blocked {
+                position: relative !important;
+                opacity: 0.72 !important;
+                cursor: not-allowed !important;
+                background: linear-gradient(to bottom, rgba(90, 70, 60, 0.85), rgba(50, 40, 35, 0.9)) !important;
+                border-color: #8b7355 !important;
+            }
+            .battle-cmd-btn.battle-skill-blocked:hover {
+                transform: none !important;
+                border-color: #8b7355 !important;
+                color: #f5deb3 !important;
+            }
+            .battle-skill-block-x {
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -58%);
+                color: #c0392b;
+                font-size: 2rem;
+                font-weight: bold;
+                line-height: 1;
+                text-shadow: 0 0 3px rgba(255, 255, 255, 0.65), 0 1px 4px rgba(0, 0, 0, 0.9);
+                pointer-events: none;
+                z-index: 2;
+            }
+            .battle-skill-block-reason {
+                font-size: 9px !important;
+                color: #ffb0b0 !important;
+                letter-spacing: 0 !important;
+                line-height: 1.15;
+                text-shadow: 1px 1px 2px #000 !important;
+            }
+            .battle-cmd-btn.battle-skill-blocked .btn-text {
+                opacity: 0.55;
+            }
+
+            #battle-grid-wrapper.battle-item-grid {
+                grid-template-columns: repeat(3, 1fr) !important;
+                grid-template-rows: repeat(3, 1fr) !important;
+                gap: 6px !important;
+                width: 100% !important;
+                height: 100% !important;
+            }
+            .battle-item-icon-canvas {
+                width: 30px;
+                height: 29px;
+                image-rendering: pixelated;
+                filter: drop-shadow(1px 1px 1px rgba(0,0,0,.75));
+                pointer-events: none;
+                flex-shrink: 0;
+            }
+            .battle-item-name {
+                display: block;
+                max-width: 100%;
+                padding: 0 2px;
+                font-size: 9px !important;
+                line-height: 1.15;
+                letter-spacing: 0 !important;
+                color: #f5e6c8;
+                text-shadow: 1px 1px 2px #000;
+                text-align: center;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                pointer-events: none;
+            }
+            .battle-item-qty {
+                position: absolute;
+                right: 3px;
+                bottom: 2px;
+                font-size: 10px;
+                font-weight: bold;
+                color: #fff8dc;
+                text-shadow: 1px 1px 2px #000, 0 0 2px #000;
+                line-height: 1;
+                pointer-events: none;
+                z-index: 2;
+            }
+            .battle-item-lv {
+                position: absolute;
+                left: 3px;
+                top: 2px;
+                font-size: 9px;
+                font-weight: bold;
+                color: #e8d5ff;
+                text-shadow: 1px 1px 2px #000;
+                line-height: 1;
+                pointer-events: none;
+                z-index: 2;
+            }
+            .battle-cmd-btn.battle-item-btn {
+                position: relative !important;
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: center !important;
+                justify-content: center !important;
+                gap: 1px;
+                padding: 2px 2px 3px !important;
+                overflow: hidden !important;
+            }
+            .battle-cmd-btn.battle-item-btn.item-kind-hp {
+                border-color: #a85a5a !important;
+            }
+            .battle-cmd-btn.battle-item-btn.item-kind-mp {
+                border-color: #4a7aab !important;
+            }
+            .battle-cmd-btn.battle-item-btn.item-kind-capture {
+                border-color: #7a5aa8 !important;
             }
 
             #battle-grid-wrapper.battle-gather-flee-grid {
@@ -831,6 +987,16 @@ export class GameController {
             }
         }
         await this.loadPlayerSkills();
+        if (typeof window.BookSystem?.loadPlayerInventoryFromServer === 'function') {
+            try {
+                const invLoad = await window.BookSystem.loadPlayerInventoryFromServer();
+                if (!invLoad?.success) {
+                    console.warn('[Battle] equipment sync failed:', invLoad?.message);
+                }
+            } catch (e) {
+                console.warn('[Battle] load inventory failed', e);
+            }
+        }
 
         console.log("⚔️ 🎬 3D 電影級戰鬥開始！正在初始化場景...");
         window.isBattling = true;
@@ -1327,6 +1493,7 @@ export class GameController {
         if (this.gameState.phase === 'select_target') this.handleTargetClick();
         else if (this.gameState.phase === 'select_skill_target') this.handleSkillTargetClick();
         else if (this.gameState.phase === 'select_skill_slot') this.handleGroupMagicSlotClick();
+        else if (this.gameState.phase === 'select_item_target') this.handleItemTargetClick();
         else if (this.gameState.phase === 'select_position') this.handlePositionClick();
     }
 
@@ -1365,7 +1532,8 @@ export class GameController {
             this.updatePointerFromClient(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
             if (this.renderer) this.renderer._touchAimingGroupMagic = false;
             if (this.gameState.phase === 'select_target' || this.gameState.phase === 'select_skill_target'
-                || this.gameState.phase === 'select_skill_slot' || this.gameState.phase === 'select_position') {
+                || this.gameState.phase === 'select_skill_slot' || this.gameState.phase === 'select_item_target'
+                || this.gameState.phase === 'select_position') {
                 e.preventDefault();
                 lastTouchActionAt = Date.now();
                 this.handleCanvasPointerAction();
@@ -1806,13 +1974,19 @@ export class GameController {
         const mp = sk.computedStats?.mpCost ?? sk.meta?.baseMp ?? 0;
         const curMp = getUnitMp(curUnit);
         const meta = getSkillMeta(sk.skillKey) || sk.meta || {};
-        const unarmedBlocked = isSkillBlockedByWeapon(meta);
+        const unarmedBlocked = isSkillBlockedByWeapon(meta, curUnit);
         const btn = document.createElement('button');
         btn.className = 'battle-cmd-btn';
         btn.innerHTML = `<span class="btn-text">${sk.name} Lv${sk.level}<br>${mp} MP</span>`;
         if (unarmedBlocked) {
-            btn.style.opacity = '0.45';
-            btn.onclick = () => alert('需空手（卸除武器）才能使用此技能');
+            btn.classList.add('battle-skill-blocked');
+            btn.title = '裝備武器時不能使用氣功彈';
+            btn.innerHTML = [
+                '<span class="battle-skill-block-x" aria-hidden="true">✕</span>',
+                `<span class="btn-text">${sk.name} Lv${sk.level}<br>${mp} MP</span>`,
+                '<span class="battle-skill-block-reason">裝備武器不能用</span>',
+            ].join('');
+            btn.onclick = () => alert('裝備武器時不能使用氣功彈，請先卸除武器');
         } else if (curMp < mp) {
             btn.style.opacity = '0.45';
             btn.onclick = () => alert(`MP 不足（需要 ${mp}）`);
@@ -1880,8 +2054,8 @@ export class GameController {
 
     selectSkill(skill, curUnit) {
         const meta = getSkillMeta(skill.skillKey) || skill.meta || {};
-        if (isSkillBlockedByWeapon(meta)) {
-            alert('需空手（卸除武器）才能使用此技能');
+        if (isSkillBlockedByWeapon(meta, curUnit)) {
+            alert('裝備武器時不能使用氣功彈，請先卸除武器');
             return;
         }
         const isHealSkill = meta.isHeal || isHealAnyTargetSkill(meta);
@@ -1969,6 +2143,10 @@ export class GameController {
         const curUnit = this.getCurrentDecisionUnit();
         if (!curUnit) return;
         const meta = getSkillMeta(this.pendingSkill.skillKey) || {};
+        if (isSkillBlockedByWeapon(meta, curUnit)) {
+            alert('裝備武器時不能使用氣功彈，請先卸除武器');
+            return;
+        }
         const healAny = isHealAnyTargetSkill(meta);
         if (healAny) {
             if (!clickedTarget.alive) {
@@ -2000,6 +2178,190 @@ export class GameController {
             mpCost,
         });
         this.pendingSkill = null;
+        this.currentDecisionIndex++;
+        this.handleCancelAction();
+        this.nextUnitDecision();
+    }
+
+    getBattleUsableItems() {
+        const inv = window.playerInventory || [];
+        const out = [];
+        for (let slot = 0; slot < inv.length; slot++) {
+            const row = inv[slot];
+            if (!row || !(Number(row.count) > 0)) continue;
+            const itemId = Number(row.id);
+            if (!Number.isFinite(itemId)) continue;
+            const info = typeof window.getItemInfo === 'function' ? window.getItemInfo(String(itemId)) : null;
+            if (!info) continue;
+            const effect = info.effect || {};
+            const isHealItem = info.type === 'consumable' && Number(effect.hp || 0) > 0;
+            const isManaItem = info.type === 'consumable' && Number(effect.mp || 0) > 0;
+            const isCaptureBall = info.type === 'capture_ball';
+            if (!isHealItem && !isManaItem && !isCaptureBall) continue;
+            out.push({
+                slot,
+                itemId,
+                count: Number(row.count) || 0,
+                info,
+                itemKind: isCaptureBall ? 'capture' : (isHealItem ? 'hp' : 'mp'),
+                targetSide: isCaptureBall ? 'red' : 'blue',
+                captureBallLevel: Number(info.captureBallLevel || 1) || 1,
+            });
+        }
+        return out;
+    }
+
+    createItemButton(item, curUnit) {
+        const btn = document.createElement('button');
+        btn.className = `battle-cmd-btn battle-item-btn item-kind-${item.itemKind}`;
+        const name = item.info?.name || `道具${item.itemId}`;
+        btn.title = `${name} ×${item.count}`;
+        const iconID = item.info?.iconID ?? item.itemId;
+        if (window.getItemSpriteInfo) {
+            const sprite = window.getItemSpriteInfo(iconID);
+            if (sprite?.sheet) {
+                const cvs = document.createElement('canvas');
+                cvs.className = 'battle-item-icon-canvas';
+                cvs.width = 41;
+                cvs.height = 40;
+                const ctx = cvs.getContext('2d');
+                ctx.imageSmoothingEnabled = false;
+                const draw = () => {
+                    ctx.clearRect(0, 0, 41, 40);
+                    ctx.drawImage(sprite.sheet, sprite.sx, sprite.sy, sprite.sw, sprite.sh, 0, 0, 41, 40);
+                };
+                if (sprite.sheet.complete) draw();
+                else sprite.sheet.onload = draw;
+                btn.appendChild(cvs);
+            }
+        }
+        const nameEl = document.createElement('span');
+        nameEl.className = 'battle-item-name';
+        nameEl.textContent = name.length > 6 ? `${name.slice(0, 6)}…` : name;
+        btn.appendChild(nameEl);
+        if (item.itemKind === 'capture' && item.captureBallLevel) {
+            const lv = document.createElement('span');
+            lv.className = 'battle-item-lv';
+            lv.textContent = `L${item.captureBallLevel}`;
+            btn.appendChild(lv);
+        }
+        if (item.count > 1) {
+            const qty = document.createElement('span');
+            qty.className = 'battle-item-qty';
+            qty.textContent = String(item.count);
+            btn.appendChild(qty);
+        }
+        btn.onclick = () => this.selectBattleItem(item, curUnit);
+        return btn;
+    }
+
+    createItemNavCell(page, totalPages, curUnit) {
+        const wrap = document.createElement('div');
+        wrap.className = 'battle-skill-nav-cell';
+        if (totalPages <= 1) {
+            wrap.className = 'battle-skill-slot-empty';
+            wrap.setAttribute('aria-hidden', 'true');
+            return wrap;
+        }
+        const mkNavBtn = (label, targetPage) => {
+            const btn = document.createElement('button');
+            btn.className = 'battle-cmd-btn battle-skill-nav-btn';
+            btn.innerHTML = `<span class="btn-text">${label}</span>`;
+            btn.onclick = () => this.showItemMenu(curUnit, targetPage);
+            return btn;
+        };
+        if (page > 0) wrap.appendChild(mkNavBtn('<', page - 1));
+        if (page < totalPages - 1) wrap.appendChild(mkNavBtn('>', page + 1));
+        return wrap;
+    }
+
+    showItemMenu(curUnit, page = 0) {
+        const ITEMS_PER_PAGE = 7;
+        const items = this.getBattleUsableItems();
+        if (!items.length) {
+            alert('背包中沒有可在戰鬥使用的道具');
+            return;
+        }
+        const totalPages = Math.ceil(items.length / ITEMS_PER_PAGE);
+        const safePage = Math.max(0, Math.min(page, totalPages - 1));
+        this._itemMenuPage = safePage;
+
+        this.gameState.phase = 'select_item';
+        this.gridWrapper.className = 'battle-item-grid';
+        this.gridWrapper.style.display = 'grid';
+        this.gridWrapper.innerHTML = '';
+
+        const pageItems = items.slice(
+            safePage * ITEMS_PER_PAGE,
+            safePage * ITEMS_PER_PAGE + ITEMS_PER_PAGE,
+        );
+        for (let i = 0; i < ITEMS_PER_PAGE; i++) {
+            if (pageItems[i]) {
+                this.gridWrapper.appendChild(this.createItemButton(pageItems[i], curUnit));
+            } else {
+                this.gridWrapper.appendChild(this.createSkillEmptySlot());
+            }
+        }
+        this.gridWrapper.appendChild(this.createSkillEmptySlot());
+        this.gridWrapper.appendChild(this.createItemNavCell(safePage, totalPages, curUnit));
+        this.cancelButton.style.setProperty('display', 'flex', 'important');
+    }
+
+    selectBattleItem(selected, curUnit) {
+        this.pendingItem = selected;
+        this.gameState.phase = 'select_item_target';
+        this.gameState.attackTargetSide = selected.targetSide;
+        this.gridWrapper.style.display = 'none';
+        this.menuZone.style.pointerEvents = 'none';
+        this.cancelButton.style.setProperty('display', 'flex', 'important');
+        this.renderer.setControlsLocked(true);
+        const playTransition = selected.targetSide === 'red'
+            ? this.playEnemyTargetTransition.bind(this)
+            : this.playAllyTargetTransition.bind(this);
+        playTransition(curUnit, () => {});
+    }
+
+    handleItemTargetClick() {
+        if (!this.pendingItem) return;
+        const curUnit = this.getCurrentDecisionUnit();
+        if (!curUnit) return;
+        const clickedTarget = this.renderer.get3DIntersectedUnit(
+            this.gameState.mousePos,
+            this.units,
+            this.pendingItem.targetSide,
+        );
+        if (!clickedTarget || !clickedTarget.alive) {
+            alert('請選擇存活目標');
+            return;
+        }
+        if (this.pendingItem.targetSide === 'blue' && clickedTarget.side !== curUnit.side) {
+            alert('此道具只能對我方使用');
+            return;
+        }
+        if (this.pendingItem.targetSide === 'red' && clickedTarget.side === curUnit.side) {
+            alert('封印球只能對敵方使用');
+            return;
+        }
+        if (this.pendingItem.itemKind === 'capture') {
+            if (getSealTargetTier(clickedTarget.monsterKey) == null) {
+                alert('此魔物暫未能封印');
+                return;
+            }
+        }
+        if (this.pendingItem.targetSide === 'red' && this.isTargetBlocked(clickedTarget, curUnit)) {
+            alert(`🛡️ 前排保護：[${clickedTarget.name}] 正受到前方隊友掩護！`);
+            return;
+        }
+        this.commandQueue.push({
+            attackerId: curUnit.id,
+            type: 'item',
+            itemId: this.pendingItem.itemId,
+            targetId: clickedTarget.id,
+            itemKind: this.pendingItem.itemKind,
+            captureBallLevel: this.pendingItem.captureBallLevel,
+            itemName: this.pendingItem.info?.name,
+        });
+        this.pendingItem = null;
         this.currentDecisionIndex++;
         this.handleCancelAction();
         this.nextUnitDecision();
@@ -2124,7 +2486,7 @@ export class GameController {
                 this.showSkillMenu(curUnit);
                 break;
             case 3:
-                alert('物品系統尚未開放');
+                this.showItemMenu(curUnit);
                 break;
             case 4: {
                 this.gameState.phase = 'select_position';
@@ -2351,6 +2713,7 @@ export class GameController {
         this.gameState.skillTargetSide = null;
         this.gameState.attackTargetSide = null;
         this.pendingSkill = null;
+        this.pendingItem = null;
         this.cancelButton.style.setProperty('display', 'none', 'important');
         this.menuZone.style.pointerEvents = 'auto';
         this.gridWrapper.style.display = 'grid';
@@ -2370,6 +2733,7 @@ export class GameController {
         this.gameState.phase = 'decision';
         this.gameState.skillTargetSide = null;
         this.pendingSkill = null;
+        this.pendingItem = null;
         this.cancelButton.style.setProperty('display', 'none', 'important');
         this.menuZone.style.pointerEvents = 'auto';
         this.gridWrapper.style.display = 'grid';
@@ -3009,6 +3373,19 @@ export class GameController {
                     await this.exitAfterMemberFlee();
                     return;
                 }
+            } else if (cmd.type === 'item') {
+                if (cmd.itemFailed) {
+                    const pos3D = attacker.pos3D || this.renderer.getSlot3D(attacker.slotNumber);
+                    this.renderer.trigger3DLabelText(pos3D, cmd.petFull ? 'pet full' : 'item fail', '#FF6B6B', 30);
+                    continue;
+                }
+                const target = this.findUnit(cmd.targetId);
+                if (!target) continue;
+                // 伺服器已扣球；本地同步背包顯示（成功／失敗同扣）
+                if (this.isOwnedUnit(attacker) && cmd.itemId != null) {
+                    this.consumeLocalBattleItem(cmd.itemId);
+                }
+                await this.performBattleItemSmooth(attacker, target, cmd);
             } else if (cmd.type === 'defense') {
                 await this.performDefenseSmooth(attacker);
             } else if (cmd.type === 'swap' && cmd.destSlot !== undefined) {
@@ -3185,30 +3562,37 @@ export class GameController {
         });
 
         const orderedTimeline = this.commandQueue
-            .map(cmd => ({ cmd, agi: this.findUnit(cmd.attackerId)?.agi || 0 }))
-            .sort((a, b) => compareBattleActionOrder(a.cmd, b.cmd, getSkillMeta));
+            .map(cmd => {
+                const unit = this.findUnit(cmd.attackerId);
+                return {
+                    ...cmd,
+                    agi: unit?.agi ?? 0,
+                    attackerName: unit?.name ?? cmd.attackerName,
+                };
+            })
+            .sort((a, b) => compareBattleActionOrder(a, b, getSkillMeta));
 
         for (const action of orderedTimeline) {
-            const attacker = this.findUnit(action.cmd.attackerId);
-            if (attacker && action.cmd.type === 'defense') attacker.isDefending = true;
-            if (attacker && action.cmd.type === 'skill' && action.cmd.skillKey) {
-                const meta = getSkillMeta(action.cmd.skillKey);
+            const attacker = this.findUnit(action.attackerId);
+            if (attacker && action.type === 'defense') attacker.isDefending = true;
+            if (attacker && action.type === 'skill' && action.skillKey) {
+                const meta = getSkillMeta(action.skillKey);
                 if (meta?.skillKind === 'v2_counter_stance') {
                     const isPetUnit = attacker.id.startsWith('player-pet') || attacker.id === 'pet-main'
                         || (attacker.side === 'blue' && attacker.id.startsWith('pet-'));
                     const isEnemyUnit = attacker.side === 'red';
                     const useCmdSkillLevel = isPetUnit || isEnemyUnit || this.partyBattle;
-                    const skillEntry = useCmdSkillLevel ? null : this.getSkillEntry(action.cmd.skillKey);
+                    const skillEntry = useCmdSkillLevel ? null : this.getSkillEntry(action.skillKey);
                     const level = useCmdSkillLevel
-                        ? (action.cmd.level || 1)
-                        : (skillEntry?.level || action.cmd.level || 1);
+                        ? (action.level || 1)
+                        : (skillEntry?.level || action.level || 1);
                     applyCounterStanceBuff(attacker, level);
                 }
             }
         }
 
         for (const action of orderedTimeline) {
-            const { cmd } = action;
+            const cmd = action;
             const attacker = this.findUnit(cmd.attackerId);
             if (!attacker || !attacker.alive) continue;
             try {
@@ -3347,6 +3731,14 @@ export class GameController {
                             await this.performSkillSmooth(attacker, target, { ...cmd, level });
                         }
                     }
+                } else if (cmd.type === 'item') {
+                    let target = this.findUnit(cmd.targetId);
+                    if (!target) continue;
+                    if (!this.consumeLocalBattleItem(cmd.itemId)) {
+                        console.warn(`[Battle] item missing in inventory: ${cmd.itemId}`);
+                        continue;
+                    }
+                    await this.performBattleItemSmooth(attacker, target, cmd);
                 } else if (cmd.type === 'defense') {
                     await this.performDefenseSmooth(attacker);
                 } else if (cmd.type === 'swap') {
@@ -4132,6 +4524,171 @@ export class GameController {
         });
     }
 
+    consumeLocalBattleItem(itemId) {
+        const inv = window.playerInventory || [];
+        for (let i = 0; i < inv.length; i++) {
+            const row = inv[i];
+            if (!row || Number(row.id) !== Number(itemId) || Number(row.count) <= 0) continue;
+            row.count = Math.max(0, Number(row.count) - 1);
+            if (row.count <= 0) inv[i] = null;
+            if (typeof window.BookSystem?.drawIcons === 'function') {
+                try { window.BookSystem.drawIcons(); } catch (_) { /* ignore */ }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    animateCaptureShrink(target, durationMs = 2000) {
+        return new Promise((resolve) => {
+            if (!target) {
+                resolve();
+                return;
+            }
+            const start = performance.now();
+            target._captureVisualScale = 1;
+            const tick = (now) => {
+                const t = Math.min(1, (now - start) / durationMs);
+                // ease-in: 後半加速縮小
+                const eased = t * t;
+                target._captureVisualScale = Math.max(0, 1 - eased);
+                if (t < 1) {
+                    requestAnimationFrame(tick);
+                } else {
+                    target._captureVisualScale = 0;
+                    resolve();
+                }
+            };
+            requestAnimationFrame(tick);
+        });
+    }
+
+    restoreCaptureVisual(target) {
+        if (!target) return;
+        delete target._captureVisualScale;
+    }
+
+    computeCaptureRateForLocal(itemLevel, target) {
+        const sealTier = getSealTargetTier(target?.monsterKey);
+        if (sealTier == null) return 0;
+        const maxHp = Math.max(1, Number(target?.maxHp || 1));
+        const hp = Math.max(0, Number(target?.curHp ?? target?.hp ?? maxHp));
+        const lostHpPct = ((maxHp - hp) / maxHp) * 100;
+        let rate = 5 + lostHpPct * 0.45;
+        const ballLv = Math.max(1, Number(itemLevel || 1));
+        if (ballLv < sealTier) {
+            rate = rate / (2 ** (sealTier - ballLv));
+        } else if (ballLv > sealTier) {
+            rate += (ballLv - sealTier) * 10;
+        }
+        return Math.max(1, Math.min(95, rate));
+    }
+
+    async persistSoloCapturedPet(target) {
+        try {
+            const localData = JSON.parse(localStorage.getItem('game_user_data') || '{}');
+            const charId = localData.char_id || localData.id;
+            const username = localData.username || getBattleUsername() || null;
+            if (!charId || !target?.monsterKey) return null;
+            const res = await fetch('https://molai.mycloudnas.com:3001/battle-capture-pet', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    charId,
+                    username,
+                    monsterKey: target.monsterKey,
+                    name: target.name,
+                    level: target.level || 1,
+                    hp: Math.max(1, Number(target._captureSnapHp ?? getUnitHp(target)) || 1),
+                    mp: Math.max(0, Number(target._captureSnapMp ?? getUnitMp(target)) || 0),
+                    maxHp: target.maxHp,
+                    maxMp: target.maxMp || 0,
+                    scale: target.renderScale ?? target.scale,
+                    skin: target.skin ?? null,
+                    attributes: target.attributes || null,
+                    skills: target.skills || null,
+                    bp: target.bp || null,
+                }),
+            });
+            const data = await res.json();
+            if (!data?.success) {
+                console.warn('[Battle] solo capture persist failed:', data?.message);
+                return null;
+            }
+            return data.pet || null;
+        } catch (err) {
+            console.warn('[Battle] solo capture persist error:', err);
+            return null;
+        }
+    }
+
+    async performBattleItemSmooth(attacker, target, cmd = {}) {
+        if (!attacker || !target) return;
+        const itemInfo = typeof window.getItemInfo === 'function'
+            ? window.getItemInfo(String(cmd.itemId))
+            : null;
+        const effect = itemInfo?.effect || {};
+        const itemKind = cmd.itemKind
+            || (itemInfo?.type === 'capture_ball' ? 'capture' : ((effect.hp || 0) > 0 ? 'hp' : ((effect.mp || 0) > 0 ? 'mp' : '')));
+        const targetPos3D = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
+        const casterPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
+
+        if (itemKind === 'hp') {
+            const healAmount = Number(cmd.healAmount ?? effect.hp ?? 0);
+            await this.renderer.playSkillEffect('ml_item_heal_red', targetPos3D, casterPos3D, { level: 1 });
+            if (healAmount > 0) {
+                const nextHp = cmd.targetHpAfter ?? Math.min(target.maxHp, getUnitHp(target) + healAmount);
+                setUnitHp(target, nextHp);
+                await this.animateTargetHpBar(target, nextHp, 360);
+                this.renderer.trigger3DLabelText(targetPos3D, `+${healAmount} HP`, '#ff4d4d', 34);
+            }
+            return;
+        }
+
+        if (itemKind === 'mp') {
+            const mpAmount = Number(cmd.mpAmount ?? effect.mp ?? 0);
+            await this.renderer.playSkillEffect('ml_item_heal_blue', targetPos3D, casterPos3D, { level: 1 });
+            if (mpAmount > 0) {
+                const nextMp = cmd.targetMpAfter ?? Math.min(Number(target.maxMp || 0), getUnitMp(target) + mpAmount);
+                setUnitMp(target, nextMp);
+                this.renderer.trigger3DLabelText(targetPos3D, `+${mpAmount} MP`, '#33aaff', 34);
+            }
+            return;
+        }
+
+        if (itemKind === 'capture') {
+            const sealTier = getSealTargetTier(target.monsterKey);
+            const roll = Number(cmd.captureRoll ?? (Math.random() * 100));
+            const rate = Number(cmd.captureRate ?? this.computeCaptureRateForLocal(cmd.captureBallLevel, target));
+            const success = cmd.captureSuccess != null
+                ? !!cmd.captureSuccess
+                : (sealTier != null && roll < rate);
+            const captureFxOpts = { level: cmd.captureBallLevel || 1, projectGround: true };
+            await this.renderer.playSkillEffect('capture_throw', targetPos3D, casterPos3D, captureFxOpts);
+            const shrinkPromise = this.animateCaptureShrink(target, 2000);
+            const suctionPromise = this.renderer.playSkillEffect(
+                'capture_suction', targetPos3D, casterPos3D, captureFxOpts,
+            );
+            await Promise.all([shrinkPromise, suctionPromise]);
+            if (success) {
+                const snapHp = Math.max(1, getUnitHp(target) || 1);
+                const snapMp = Math.max(0, getUnitMp(target) || 0);
+                setUnitHp(target, 0);
+                target.alive = false;
+                target._captureVisualScale = 0;
+                this.renderer.trigger3DLabelText(targetPos3D, 'successful', '#7CFF7C', 38);
+                if (!this.partyBattle && cmd.captureSuccess == null) {
+                    target._captureSnapHp = snapHp;
+                    target._captureSnapMp = snapMp;
+                    await this.persistSoloCapturedPet(target);
+                }
+            } else {
+                this.restoreCaptureVisual(target);
+                this.renderer.trigger3DLabelText(targetPos3D, 'fail', '#FF6B6B', 38);
+            }
+        }
+    }
+
     pickRandomEnemy(attacker) {
         const enemies = this.units.filter(u => u.side !== attacker.side && u.alive && getUnitHp(u) > 0);
         if (!enemies.length) return null;
@@ -4334,7 +4891,7 @@ export class GameController {
     }
 
     async performV2QiBulletSmooth(attacker, level, meta, initialTargetId = null) {
-        if (isSkillBlockedByWeapon(meta)) return;
+        if (isSkillBlockedByWeapon(meta, attacker)) return;
         const effectId = meta.effectId || 'ml_v2_qi_bullet';
         attacker.isAttacking = true;
 

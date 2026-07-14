@@ -26,4 +26,15 @@ html = html.replace(
 html = html.replaceAll('__CLIENT_BUILD__', BUILD);
 fs.writeFileSync(htmlPath, html, 'utf8');
 
+const enHtmlPath = path.join(root, 'English', 'game_play.html');
+if (fs.existsSync(enHtmlPath)) {
+    let enHtml = fs.readFileSync(enHtmlPath, 'utf8');
+    enHtml = enHtml.replace(
+        /(<meta name="pika-client-build" content=")[^"]*(")/,
+        `$1${BUILD}$2`
+    );
+    enHtml = enHtml.replaceAll('__CLIENT_BUILD__', BUILD);
+    fs.writeFileSync(enHtmlPath, enHtml, 'utf8');
+}
+
 console.log('Synced CLIENT_BUILD:', BUILD);

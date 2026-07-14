@@ -22,7 +22,15 @@ export {
 };
 
 export const KILL_EXP_PER_MONSTER = 5;
+/** @deprecated 舊全局倍率；擊殺 EXP 已改為分段公式，見 calcKillExpForMonsterLevel */
 export const KILL_EXP_LEVEL_MULT = 1.2;
+export const KILL_EXP_MULT_EARLY = 1.5;
+export const KILL_EXP_MULT_MID = 1.2;
+export const KILL_EXP_MULT_HIGH = 1.1;
+export const KILL_EXP_MULT_LATE = 1.05;
+export const KILL_EXP_ANCHOR_EARLY = 10;
+export const KILL_EXP_ANCHOR_MID = 20;
+export const KILL_EXP_ANCHOR_HIGH = 29;
 export const FLEE_SUCCESS_RATE = 0.80;
 export const PARTY_HERO_SLOTS = [3, 4, 2, 5, 1];
 export const BEAST_KING_UNLOCK_ORDER = [4, 2, 5, 1];
@@ -596,7 +604,19 @@ export function rollMonsterDrops(monsterKey, monsterDb, rng = Math.random) {
 
 export function calcKillExpForMonsterLevel(monsterLevel) {
     const lv = Math.max(1, Math.floor(monsterLevel) || 1);
-    return Math.floor(KILL_EXP_PER_MONSTER * Math.pow(KILL_EXP_LEVEL_MULT, lv - 1));
+    if (lv <= KILL_EXP_ANCHOR_EARLY) {
+        return Math.floor(KILL_EXP_PER_MONSTER * Math.pow(KILL_EXP_MULT_EARLY, lv - 1));
+    }
+    const at10 = Math.floor(KILL_EXP_PER_MONSTER * Math.pow(KILL_EXP_MULT_EARLY, KILL_EXP_ANCHOR_EARLY - 1));
+    if (lv <= KILL_EXP_ANCHOR_MID) {
+        return Math.floor(at10 * Math.pow(KILL_EXP_MULT_MID, lv - KILL_EXP_ANCHOR_EARLY));
+    }
+    const at20 = Math.floor(at10 * Math.pow(KILL_EXP_MULT_MID, KILL_EXP_ANCHOR_MID - KILL_EXP_ANCHOR_EARLY));
+    if (lv <= KILL_EXP_ANCHOR_HIGH) {
+        return Math.floor(at20 * Math.pow(KILL_EXP_MULT_HIGH, lv - KILL_EXP_ANCHOR_MID));
+    }
+    const at29 = Math.floor(at20 * Math.pow(KILL_EXP_MULT_HIGH, KILL_EXP_ANCHOR_HIGH - KILL_EXP_ANCHOR_MID));
+    return Math.floor(at29 * Math.pow(KILL_EXP_MULT_LATE, lv - KILL_EXP_ANCHOR_HIGH));
 }
 
 export function sumKillExpForKills(kills, killerId, resolveLevel) {

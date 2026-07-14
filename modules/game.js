@@ -756,6 +756,9 @@ window.logout = returnToGameplay;
 
 export async function bootstrap() {
     if (!window.__PIKA_BUILD_GATE_DONE__) return;
+    const cacheV = window.__PIKA_MODULE_CACHE_V__ || window.__PIKA_BUILD__;
+    const { preloadShopModules } = await import(`./shop_preload.js?v=${encodeURIComponent(cacheV)}`);
+    if (!(await preloadShopModules())) return;
     initGame();
     if (typeof window.__PIKA_startVersionPolling === 'function') {
         window.__PIKA_startVersionPolling();

@@ -7,7 +7,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="pika-client-build" content="ver_12_7_2026_1">
+    <meta name="pika-client-build" content="ver_14_7_2026_2">
     <meta name="pika-api-base" content="https://molai.mycloudnas.com:3001">
     <title>Pika Online - 模組化 Mode 7 版本</title>
     <link rel="icon" href="favicon.ico">
@@ -292,8 +292,16 @@
             return j > 0 ? p.slice(0, j) : '';
         }
 
+        function readInlineBuild() {
+            var m = document.querySelector('meta[name="pika-client-build"]');
+            var b = m && m.content && m.content.trim();
+            if (b && b.indexOf('ver_') === 0) return b;
+            return null;
+        }
+
         var appBase = getAppBasePath();
-        var cvImportV = 'boot_' + Date.now();
+        window.__PIKA_APP_BASE__ = appBase;
+        var cvImportV = readInlineBuild() || ('boot_' + Date.now());
         var cvMod = await import('./modules/client_version.js?v=' + encodeURIComponent(cvImportV));
         var v = await cvMod.runBootVersionGate(appBase);
         if (!v) return;
@@ -303,6 +311,7 @@
         var moduleCacheV = (typeof cvMod.getModuleCacheVersion === 'function')
             ? (cvMod.getModuleCacheVersion(v) || v)
             : v;
+        window.__PIKA_MODULE_CACHE_V__ = moduleCacheV;
         var bootNonce = String(Date.now());
         window.__PIKA_BOOT_NONCE__ = bootNonce;
         if (typeof cvMod.startVersionPolling === 'function') {
@@ -446,58 +455,6 @@
             document.head.appendChild(el);
         })(moduleCacheV, appBase, bootNonce);
 
-        async function preloadShopModules(build, base, nonce) {
-            var origin = location.origin;
-            function shopUrl(file) {
-                return origin + base + '/shop/' + file + '?v=' + encodeURIComponent(build) + '&_bn=' + encodeURIComponent(nonce);
-            }
-            var files = [
-                'shop_bg.js', 'shop_qty.js', 'trade_shop_mutex.js',
-                'shop_ui_shared.js', 'shop_detail_helpers.js', 'trade_shop_core.js',
-                'hospital.js', 'weapon_shop.js', 'magic_shop.js', 'adventure_quest.js', 'adventure_shop.js',
-                'well_shop.js', 'item_shop.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js'
-            ];
-            var registry = {};
-            for (var i = 0; i < files.length; i++) {
-                var f = files[i];
-                registry[f] = await import(shopUrl(f));
-            }
-            window.__PIKA_SHOP_REGISTRY = registry;
-            var uiShared = registry['shop_ui_shared.js'];
-            var detailRev = uiShared && uiShared.SHOP_DETAIL_REVISION;
-            if (detailRev !== 3) {
-                console.error('[Pika] shop_ui_shared.js outdated (rev=' + detailRev + '). Re-upload shop/ folder.');
-                var st = document.getElementById('st');
-                if (st) st.textContent = '商店模組版本過舊，請重新整理或聯絡管理員';
-                return false;
-            }
-            var advShop = registry['adventure_shop.js'];
-            var shopRev = advShop && advShop.ADVENTURE_SHOP_REVISION;
-            if (shopRev !== 3) {
-                bustModuleCache('adventure_shop.js outdated (rev=' + shopRev + ')');
-                return false;
-            }
-            if (typeof advShop.drawAdventureQuestView !== 'function') {
-                bustModuleCache('adventure_shop.js missing drawAdventureQuestView');
-                return false;
-            }
-            var advQuest = registry['adventure_quest.js'];
-            var questRev = advQuest && advQuest.ADVENTURE_QUEST_REVISION;
-            if (questRev !== 3) {
-                bustModuleCache('adventure_quest.js outdated (rev=' + questRev + ')');
-                return false;
-            }
-            if (typeof advQuest.drawAdventureQuestView !== 'function') {
-                bustModuleCache('adventure_quest.js missing drawAdventureQuestView');
-                return false;
-            }
-            if (advQuest.ADVENTURE_QUEST_UI_ID !== 'two-row-v2') {
-                bustModuleCache('adventure_quest.js UI mismatch (id=' + advQuest.ADVENTURE_QUEST_UI_ID + ')');
-                return false;
-            }
-            return true;
-        }
-
         function loadScript(src) {
             return new Promise(function (resolve, reject) {
                 var s = document.createElement('script');
@@ -547,8 +504,6 @@
                 if (st) st.textContent = '載入失敗，請重新整理';
             }
         }
-
-        if (!(await preloadShopModules(moduleCacheV, appBase, bootNonce))) return;
 
         if (!(await verifySkyModule(moduleCacheV, appBase, bootNonce))) return;
 

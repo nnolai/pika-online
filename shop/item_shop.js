@@ -12,6 +12,9 @@ const shop = createTradeShop({
     buyCatalog: [
         { itemId: 32, price: 50 },
         { itemId: 33, price: 50 },
+        { itemId: 34, price: 200 },
+        { itemId: 35, price: 400 },
+        { itemId: 36, price: 800 },
     ],
     exitGridY: 18,
     particleStyle: 'sparkle',

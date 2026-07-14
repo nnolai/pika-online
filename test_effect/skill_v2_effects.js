@@ -298,13 +298,123 @@ regV2('ml_v2_magic_wind', (cx, cy, ctx) => {
     };
 });
 
+/** 封印球 — 拋射軌跡 + 落地閃光 */
+regV2('capture_throw', (cx, cy, ctx) => {
+    const m = mgCtx(cx, cy, ctx);
+    const bx = m.cx;
+    const by = m.groundY - 14;
+    const CAPTURE_COLORS = ['#cc66ff', '#aa44ff', '#88ccff', '#ffffff', '#ffaaee'];
+    return {
+        particles: [
+            makeParticle({
+                type: 'projectile', sx: m.casterX + 8, sy: m.casterY - 52,
+                tx: bx, ty: by - 22,
+                x: m.casterX, y: m.casterY - 52,
+                life: 0.92, maxLife: 0.92, delay: 0,
+                size: 16, color: '#bb55ff', color2: '#ffffff',
+                glow: 22, blend: 'lighter', zPeak: 75, groundY: m.groundY, trail: true
+            }),
+            ...burst(14, () => {
+                const a = rand(0, TAU);
+                const spd = rand(3, 9);
+                return makeParticle({
+                    type: 'spark', x: bx, y: by - 22,
+                    vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 2,
+                    life: 0.55, maxLife: 0.55, delay: 0.88 + rand(0, 0.06),
+                    color: pick(CAPTURE_COLORS), glow: 10, groundY: m.groundY, z: rand(8, 28)
+                });
+            }),
+            luxeNova(bx, by - 28, m.groundY, '#9944ff', '#ffffff', 52, 0.88, 0.75),
+            ...luxeCircle(bx, m.groundY, '#7733cc', 32, 0.88)
+        ],
+        duration: 1100, shake: 5, flash: 0.18
+    };
+});
+
+/** 封印球 — 法陣吸入（上至下） */
+regV2('capture_suction', (cx, cy, ctx) => {
+    const m = mgCtx(cx, cy, ctx);
+    const bx = m.cx;
+    const by = m.groundY - 18;
+    const CAPTURE_COLORS = ['#33dd66', '#33aaff', '#ff4444', '#ffdd33'];
+    const particles = [];
+    const sealTopY = by - 150;
+    const sealBottomY = by - 18;
+    for (let wave = 0; wave < 12; wave++) {
+        const delay = wave * 0.11;
+        const ringR = 50 + wave * 3;
+        for (let i = 0; i < 18; i++) {
+            const a = (i / 18) * TAU + wave * 0.18;
+            const syBase = sealTopY + (wave % 4) * 10;
+            const sx = bx + Math.cos(a) * ringR * rand(0.75, 1.05);
+            const sy = syBase + Math.sin(a * 1.3) * 8;
+            particles.push(makeParticle({
+                type: 'projectile', sx, sy, tx: bx, ty: sealBottomY,
+                x: sx, y: sy,
+                life: 0.66 + rand(0, 0.14), maxLife: 0.82,
+                delay, size: rand(1.8, 3.6), sizeEnd: 0.55,
+                color: pick(CAPTURE_COLORS), glow: 9, blend: 'lighter',
+                groundY: m.groundY, z: rand(10, 30), trail: Math.random() > 0.7
+            }));
+            // 第二層營光：更淡、更慢、略大，疊出法陣吸入光暈
+            particles.push(makeParticle({
+                type: 'projectile', sx: sx + rand(-2, 2), sy: sy + rand(-2, 2), tx: bx, ty: sealBottomY - 2,
+                x: sx, y: sy,
+                life: 0.72 + rand(0, 0.18), maxLife: 0.95,
+                delay: delay + rand(0.01, 0.06), size: rand(2.6, 4.8), sizeEnd: 1.1,
+                color: '#ffffff', colorEnd: pick(CAPTURE_COLORS), glow: 12, blend: 'lighter',
+                groundY: m.groundY, z: rand(12, 34), trail: false
+            }));
+        }
+        particles.push(makeParticle({
+            type: 'ring', x: bx, y: sealTopY + 10 + (wave % 3) * 16, groundY: m.groundY,
+            life: 0.48, maxLife: 0.48, delay: delay,
+            size: ringR * 0.5, sizeEnd: 6, color: CAPTURE_COLORS[wave % CAPTURE_COLORS.length],
+            glow: 8, blend: 'lighter', innerGlow: true, z: 18
+        }));
+    }
+    particles.push(
+        ...luxeCircle(bx, m.groundY, '#33dd66', 24, 0),
+        ...luxeCircle(bx, m.groundY, '#33aaff', 30, 0.24),
+        ...luxeCircle(bx, m.groundY, '#ff4444', 34, 0.5),
+        ...luxeCircle(bx, m.groundY, '#ffdd33', 38, 0.76),
+        luxeNova(bx, by - 24, m.groundY, '#66ccff', '#ffffff', 30, 1.0, 0.45),
+        luxeNova(bx, by - 24, m.groundY, '#ffdd33', '#ffffff', 24, 1.45, 0.38)
+    );
+    return {
+        particles, duration: 2800, shake: 3, flash: 0.08,
+        tint: 0.09, tintColor: 'rgba(70,120,255,0.14)'
+    };
+});
+
+/** 封印球 — 完整序列（拋球 + 吸入，供測試頁一次播放） */
+regV2('capture_sequence', (cx, cy, ctx) => {
+    const throwFx = LUXE_FACTORIES.capture_throw(cx, cy, ctx);
+    const suctionFx = LUXE_FACTORIES.capture_suction(cx, cy, ctx);
+    const suctionParticles = (suctionFx.particles || []).map(p => ({
+        ...p,
+        delay: (p.delay || 0) + 1.0
+    }));
+    return {
+        particles: [...(throwFx.particles || []), ...suctionParticles],
+        duration: 5000,
+        shake: Math.max(throwFx.shake || 0, suctionFx.shake || 0),
+        flash: throwFx.flash || 0,
+        tint: suctionFx.tint || 0,
+        tintColor: suctionFx.tintColor || null
+    };
+});
+
 export const V2_NAMES = {
     ml_v2_combo: '連擊',
     ml_v2_power_slash: '強力斬',
     ml_v2_magic_earth: '落石魔法',
     ml_v2_magic_water: '水螺旋魔法',
     ml_v2_magic_fire: '火焰魔法',
-    ml_v2_magic_wind: '閃電魔法'
+    ml_v2_magic_wind: '閃電魔法',
+    capture_throw: '封印球·拋射',
+    capture_suction: '封印球·吸入',
+    capture_sequence: '封印球·完整序列'
 };
 
 export const V2_EFFECT_LIST = [
@@ -313,7 +423,10 @@ export const V2_EFFECT_LIST = [
     { id: 'ml_v2_magic_earth', name: '落石魔法', category: '✨ 元素魔法', element: 'earth', usesLevel: true },
     { id: 'ml_v2_magic_water', name: '水螺旋魔法', category: '✨ 元素魔法', element: 'water', usesLevel: true },
     { id: 'ml_v2_magic_fire', name: '火焰魔法', category: '✨ 元素魔法', element: 'fire', usesLevel: true },
-    { id: 'ml_v2_magic_wind', name: '閃電魔法', category: '✨ 元素魔法', element: 'wind', usesLevel: true }
+    { id: 'ml_v2_magic_wind', name: '閃電魔法', category: '✨ 元素魔法', element: 'wind', usesLevel: true },
+    { id: 'capture_throw', name: '封印球·拋射', category: '🔮 封印', element: null, usesLevel: false },
+    { id: 'capture_suction', name: '封印球·吸入', category: '🔮 封印', element: null, usesLevel: false },
+    { id: 'capture_sequence', name: '封印球·完整序列', category: '🔮 封印', element: null, usesLevel: false }
 ];
 
 export class V2SkillParticleEngine extends LuxeParticleEngine {

@@ -159,7 +159,11 @@ const BATTLE_SPRITE_HOVER = 3.1 * BATTLE_VISUAL_SCALE;
 const PET_DRAW_SCALE = 0.5 * BATTLE_VISUAL_SCALE;
 
 function resolveUnitRenderScale(u) {
-    return Math.max(0.5, Math.min(2.5, Number(u?.renderScale) || 1));
+    const base = Math.max(0.5, Math.min(2.5, Number(u?.renderScale) || 1));
+    if (u?._captureVisualScale != null) {
+        return Math.max(0, base * Number(u._captureVisualScale));
+    }
+    return base;
 }
 
 // 攻擊回合分鏡（玩家調校）：look 以戰場中心偏移
@@ -1159,14 +1163,19 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         return Promise.resolve();
     }
 
-    /** 播放魔力寶貝技能粒子（方案 B）；ml_v2_* 用 V2 引擎 */
+    /** 播放魔力寶貝技能粒子（方案 B）；ml_v2_* / ml_item_* / capture_* 用 V2 引擎 */
     playSkillEffect(effectId, targetPos3D, casterPos3D = null, fxOpts = {}) {
         return new Promise(resolve => {
             if (!effectId) {
                 resolve();
                 return;
             }
-            const engine = (effectId.startsWith('ml_v2_') || effectId === 'ml_heal_all')
+            const engine = (
+                effectId.startsWith('ml_v2_')
+                || effectId.startsWith('ml_item_')
+                || effectId.startsWith('capture_')
+                || effectId === 'ml_heal_all'
+            )
                 ? this.skillFxV2 : this.skillFx;
             if (!engine) {
                 resolve();
@@ -1174,7 +1183,12 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             }
             const resolveTarget = fxOpts.resolveTarget || (() => targetPos3D);
             const resolveCaster = fxOpts.resolveCaster || (() => casterPos3D);
-            const targetScreen = this.project3DToScreen(resolveTarget());
+            const useGroundTarget = !!fxOpts.projectGround
+                || (typeof effectId === 'string' && effectId.startsWith('capture_'));
+            const projectTargetPos = useGroundTarget
+                ? (pos) => this.project3DGroundToScreen(pos)
+                : (pos) => this.project3DToScreen(pos);
+            const targetScreen = projectTargetPos(resolveTarget());
             const caster3D = resolveCaster();
             const casterScreen = caster3D ? this.project3DToScreen(caster3D) : null;
             const useCasterCenter = !!fxOpts.gatherOnly;
@@ -1207,7 +1221,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
                 battleAnchor: {
                     target: resolveTarget,
                     caster: resolveCaster,
-                    project: (pos) => this.project3DToScreen(pos),
+                    project: projectTargetPos,
                     projectGround: (pos) => this.project3DGroundToScreen(pos),
                     projectCenter: (pos) => this.project3DCenterToScreen(pos),
                     casterProject: projectCasterPos,
@@ -2190,6 +2204,11 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
             cache.sprite.center.set(0.5, SPRITE_FEET_ANCHOR_Y);
             if (cache.sprite.material) cache.sprite.material.fog = false;
             cache.sprite.scale.set(baseScale, baseScale, 1);
+            if (u._captureVisualScale != null) {
+                cache.sprite.visible = Number(u._captureVisualScale) > 0.02;
+            } else {
+                cache.sprite.visible = u.alive !== false;
+            }
             cache.sprite.position.set(pos.x, pos.y, pos.z);
             cache.hitbox.position.set(pos.x, pos.y + 1.2, pos.z);
         });

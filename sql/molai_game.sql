@@ -79,7 +79,14 @@ CREATE TABLE `Player_Pets` (
   `bp` text DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 0,
   `ai_commands` text DEFAULT NULL,
-  `scale` decimal(3,2) NOT NULL DEFAULT 1.00
+  `scale` decimal(3,2) NOT NULL DEFAULT 1.00,
+  `skin` varchar(64) DEFAULT NULL,
+  `monster_attrs_json` text DEFAULT NULL,
+  `skills_json` text DEFAULT NULL,
+  `captured_level` int(11) NOT NULL DEFAULT 1,
+  `captured_hp` int(11) DEFAULT NULL,
+  `captured_mp` int(11) DEFAULT NULL,
+  `captured_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 --

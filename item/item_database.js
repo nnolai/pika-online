@@ -73,6 +73,106 @@ window.ITEM_DATABASE = {
         price: 50,
         effect: { mp: 30 }
     },
+    "34": {
+        name: "封印球 Lv1",
+        iconID: 327,
+        description: "只可對封印等級表內敵方使用。基礎成功率 = 5% + (目標已損失HP百分比 × 0.45%)；球等級相對封印對象等級：低則每級÷2，高則每級+10%。",
+        type: "capture_ball",
+        stackable: true,
+        maxStack: 20,
+        price: 200,
+        captureBallLevel: 1
+    },
+    "35": {
+        name: "封印球 Lv2",
+        iconID: 327,
+        description: "只可對封印等級表內敵方使用。基礎成功率 = 5% + (目標已損失HP百分比 × 0.45%)；球等級相對封印對象等級：低則每級÷2，高則每級+10%。",
+        type: "capture_ball",
+        stackable: true,
+        maxStack: 20,
+        price: 400,
+        captureBallLevel: 2
+    },
+    "36": {
+        name: "封印球 Lv3",
+        iconID: 327,
+        description: "只可對封印等級表內敵方使用。基礎成功率 = 5% + (目標已損失HP百分比 × 0.45%)；球等級相對封印對象等級：低則每級÷2，高則每級+10%。",
+        type: "capture_ball",
+        stackable: true,
+        maxStack: 20,
+        price: 800,
+        captureBallLevel: 3
+    },
+    "37": {
+        name: "封印球 Lv4",
+        iconID: 327,
+        description: "只可對封印等級表內敵方使用。基礎成功率 = 5% + (目標已損失HP百分比 × 0.45%)；球等級相對封印對象等級：低則每級÷2，高則每級+10%。",
+        type: "capture_ball",
+        stackable: true,
+        maxStack: 20,
+        price: 1600,
+        captureBallLevel: 4
+    },
+    "38": {
+        name: "封印球 Lv5",
+        iconID: 327,
+        description: "只可對封印等級表內敵方使用。基礎成功率 = 5% + (目標已損失HP百分比 × 0.45%)；球等級相對封印對象等級：低則每級÷2，高則每級+10%。",
+        type: "capture_ball",
+        stackable: true,
+        maxStack: 20,
+        price: 3200,
+        captureBallLevel: 5
+    },
+    "39": {
+        name: "封印球 Lv6",
+        iconID: 327,
+        description: "只可對封印等級表內敵方使用。基礎成功率 = 5% + (目標已損失HP百分比 × 0.45%)；球等級相對封印對象等級：低則每級÷2，高則每級+10%。",
+        type: "capture_ball",
+        stackable: true,
+        maxStack: 20,
+        price: 6400,
+        captureBallLevel: 6
+    },
+    "40": {
+        name: "封印球 Lv7",
+        iconID: 327,
+        description: "只可對封印等級表內敵方使用。基礎成功率 = 5% + (目標已損失HP百分比 × 0.45%)；球等級相對封印對象等級：低則每級÷2，高則每級+10%。",
+        type: "capture_ball",
+        stackable: true,
+        maxStack: 20,
+        price: 12800,
+        captureBallLevel: 7
+    },
+    "41": {
+        name: "封印球 Lv8",
+        iconID: 327,
+        description: "只可對封印等級表內敵方使用。基礎成功率 = 5% + (目標已損失HP百分比 × 0.45%)；球等級相對封印對象等級：低則每級÷2，高則每級+10%。",
+        type: "capture_ball",
+        stackable: true,
+        maxStack: 20,
+        price: 25600,
+        captureBallLevel: 8
+    },
+    "42": {
+        name: "封印球 Lv9",
+        iconID: 327,
+        description: "只可對封印等級表內敵方使用。基礎成功率 = 5% + (目標已損失HP百分比 × 0.45%)；球等級相對封印對象等級：低則每級÷2，高則每級+10%。",
+        type: "capture_ball",
+        stackable: true,
+        maxStack: 20,
+        price: 51200,
+        captureBallLevel: 9
+    },
+    "43": {
+        name: "封印球 Lv10",
+        iconID: 327,
+        description: "只可對封印等級表內敵方使用。基礎成功率 = 5% + (目標已損失HP百分比 × 0.45%)；球等級相對封印對象等級：低則每級÷2，高則每級+10%。",
+        type: "capture_ball",
+        stackable: true,
+        maxStack: 20,
+        price: 102400,
+        captureBallLevel: 10
+    },
     "100": {
         name: "國民木杖",
         iconID: 13, 

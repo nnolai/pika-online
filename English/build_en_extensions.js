@@ -145,7 +145,7 @@ const SKILL_DESC_EN = {
     ml_v2_combo: 'Melee combo. First hit on target, then random hits on foes. 70% damage per hit.',
     ml_v2_power_slash: 'Power slash. High single-target damage; accuracy drops at higher levels.',
     ml_v2_counter_stance: 'Counter stance. Boost counter rate and power for several turns.',
-    ml_v2_qi_bullet: 'Unarmed technique. Charge, then fire a large qi orb. Hits up to N foes at Lv N. 100% physical per hit.',
+    ml_v2_qi_bullet: 'Unarmed technique. Charge in place, then fire a large qi orb. Hits up to N foes at Lv N. 100% physical per hit.',
     ml_v2_magic_earth: 'Earth magic. Fixed damage scales with level; uses element chart.',
     ml_v2_magic_water: 'Water magic. Fixed damage scales with level; uses element chart.',
     ml_v2_magic_fire: 'Fire magic. Fixed damage scales with level; uses element chart.',

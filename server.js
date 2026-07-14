@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_12_7_2026_1';
+const CLIENT_BUILD = 'ver_13_7_2026_2';
 
 const express = require('express');
 const https = require('https'); 
@@ -757,17 +757,86 @@ function resolveBaseMonsterKey(monsterKey) {
     return key;
 }
 
-function generateMonsterPetAICommands(monsterId) {
-    if (resolveBaseMonsterKey(monsterId) === 'monster_056') {
-        return shuffleAiCommands([
-            ...Array(8).fill('attack'),
-            ...Array(4).fill('defense'),
-            ...Array(4).fill('skill_ml_v2_magic_earth_lv1'),
-            ...Array(2).fill('force_attack'),
-            ...Array(2).fill('force_defense'),
-        ]);
+/** combatTrait skill 條目 → skills_json */
+function extractCombatTraitSkills(monsterId) {
+    const template = MonsterDB[resolveBaseMonsterKey(monsterId)] || MonsterDB[monsterId];
+    const weights = template?.combatTrait?.actionWeights;
+    if (!Array.isArray(weights)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const w of weights) {
+        if (w?.type !== 'skill' || !w.skillKey) continue;
+        const level = Math.max(1, Number(w.level || 1));
+        const key = `${w.skillKey}@${level}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ skillKey: String(w.skillKey), level });
     }
-    return generateAndShuffleAICommands();
+    return out;
+}
+
+/**
+ * 由 combatTrait.actionWeights 建 20 格 AI（5% weight = 1 格）。
+ * 無 trait 時 fallback 預設表（含 monster_056 特例）。
+ */
+function buildPetAiCommandsFromCombatTrait(monsterId) {
+    const baseId = resolveBaseMonsterKey(monsterId);
+    const template = MonsterDB[baseId] || MonsterDB[monsterId];
+    const weights = template?.combatTrait?.actionWeights;
+    if (!Array.isArray(weights) || !weights.length) {
+        if (baseId === 'monster_056') {
+            return shuffleAiCommands([
+                ...Array(8).fill('attack'),
+                ...Array(4).fill('defense'),
+                ...Array(4).fill('skill_ml_v2_magic_earth_lv1'),
+                ...Array(2).fill('force_attack'),
+                ...Array(2).fill('force_defense'),
+            ]);
+        }
+        return generateAndShuffleAICommands();
+    }
+
+    const TOTAL = 20;
+    const allocated = [];
+    for (const w of weights) {
+        const n = Math.max(0, Math.round(Number(w.weight || 0) * TOTAL));
+        if (n <= 0) continue;
+        let cmd = null;
+        if (w.type === 'skill' && w.skillKey) {
+            const lv = Math.max(1, Number(w.level || 1));
+            cmd = `skill_${w.skillKey}_lv${lv}`;
+        } else if (w.type === 'attack') {
+            cmd = 'attack';
+        } else if (w.type === 'defense') {
+            cmd = 'defense';
+        } else if (w.type === 'skip') {
+            cmd = 'standby';
+        }
+        if (!cmd) continue;
+        for (let i = 0; i < n; i++) allocated.push(cmd);
+    }
+
+    while (allocated.length < TOTAL) allocated.push('attack');
+    if (allocated.length > TOTAL) allocated.length = TOTAL;
+
+    const patchForce = (kind, forceKind, count) => {
+        let left = count;
+        for (let i = 0; i < allocated.length && left > 0; i++) {
+            if (allocated[i] === kind) {
+                allocated[i] = forceKind;
+                left--;
+            }
+        }
+    };
+    patchForce('attack', 'force_attack', 2);
+    patchForce('defense', 'force_defense', 2);
+    patchForce('standby', 'force_standby', 2);
+
+    return shuffleAiCommands(allocated);
+}
+
+function generateMonsterPetAICommands(monsterId) {
+    return buildPetAiCommandsFromCombatTrait(monsterId);
 }
 
 // 🛠️ MySQL 查詢封裝（mysql2 pool，唔支援 SQLite）
@@ -917,6 +986,9 @@ const ITEM_SHOP_BUY_PRICES = {
     3: 5,
     32: 50,
     33: 50,
+    34: 200,
+    35: 400,
+    36: 800,
     4: 100,
     5: 100,
     6: 100,
@@ -962,6 +1034,55 @@ for (let pid = 501; pid <= 510; pid++) {
 }
 for (let pid = 511; pid <= 520; pid++) {
     ITEM_USE_EFFECTS[pid] = { mp: (pid - 510) * 50 };
+}
+
+const CAPTURE_BALL_LEVEL_MAP = {
+    34: 1, 35: 2, 36: 3, 37: 4, 38: 5,
+    39: 6, 40: 7, 41: 8, 42: 9, 43: 10,
+};
+
+/** 封印對象等級（對應封印球 Lv 加減成；未列入則不能封印） */
+const SEAL_TARGET_TIER = {
+    monster_051: 1,
+    monster_002: 1,
+    monster_017: 1,
+    monster_020: 1,
+    monster_001: 1,
+    monster_003: 1,
+    monster_016: 2,
+    monster_028: 2,
+    monster_027: 2,
+    monster_021: 2,
+    monster_019: 2,
+};
+
+function getCaptureBallLevel(itemId, itemDef = null) {
+    const id = Number(itemId);
+    if (CAPTURE_BALL_LEVEL_MAP[id]) return CAPTURE_BALL_LEVEL_MAP[id];
+    const lv = Number(itemDef?.captureBallLevel || 0);
+    return Number.isFinite(lv) && lv > 0 ? lv : 1;
+}
+
+function getSealTargetTier(monsterKey) {
+    const base = resolveBaseMonsterKey(monsterKey);
+    const tier = SEAL_TARGET_TIER[base];
+    return Number.isFinite(tier) && tier > 0 ? tier : null;
+}
+
+function computeCaptureRate(ballLv, sealTier, hp, maxHp) {
+    if (sealTier == null) return 0;
+    const safeMaxHp = Math.max(1, Number(maxHp || 1));
+    const safeHp = Math.max(0, Number(hp || 0));
+    const lostHpPct = ((safeMaxHp - safeHp) / safeMaxHp) * 100;
+    let rate = 5 + lostHpPct * 0.45;
+    const safeBallLv = Math.max(1, Number(ballLv || 1));
+    const safeSealTier = Math.max(1, Number(sealTier || 1));
+    if (safeBallLv < safeSealTier) {
+        rate = rate / (2 ** (safeSealTier - safeBallLv));
+    } else if (safeBallLv > safeSealTier) {
+        rate += (safeBallLv - safeSealTier) * 10;
+    }
+    return Math.max(1, Math.min(95, rate));
 }
 
 const DAILY_RESET_HOUR = 6;
@@ -1571,6 +1692,13 @@ function formatActivePet(petRow, { persistMissingAi = false } = {}) {
         mp: petRow.mp,
         exp: petRow.exp,
         bp: parseJsonField(petRow.bp, {}),
+        skin: petRow.skin ?? null,
+        monster_attrs: parseJsonField(petRow.monster_attrs_json, null),
+        skills: parseJsonField(petRow.skills_json, null),
+        captured_level: Number(petRow.captured_level || petRow.level || 1),
+        captured_hp: petRow.captured_hp != null ? Number(petRow.captured_hp) : null,
+        captured_mp: petRow.captured_mp != null ? Number(petRow.captured_mp) : null,
+        captured_at: petRow.captured_at || null,
         ai_commands: commands,
     };
 }
@@ -1595,6 +1723,13 @@ async function initializeDatabase() {
 await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_user_slot (username, slot_id)`);
 await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_user_item (username, item_id)`);
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS scale DECIMAL(3,2) NOT NULL DEFAULT 1.00`);
+        await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS skin VARCHAR(64) DEFAULT NULL`);
+        await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS monster_attrs_json TEXT DEFAULT NULL`);
+        await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS skills_json TEXT DEFAULT NULL`);
+        await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS captured_level INT NOT NULL DEFAULT 1`);
+        await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS captured_hp INT DEFAULT NULL`);
+        await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS captured_mp INT DEFAULT NULL`);
+        await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS captured_at DATETIME DEFAULT NULL`);
         console.log('--- 🐬 MariaDB Connected & Link OK ---');
         await ensureSkillSchema();
         await ensureSkillDefinitionsSeed();
@@ -1813,6 +1948,83 @@ async function givePetToPlayer(ownerId, monsterId, creatorName, petName = null) 
         console.log(`[PetSystem] Gave pet ${monsterId} to owner ${ownerId}. ID: ${result.petId}`);
     }
     return result;
+}
+
+async function giveCapturedPetToPlayerTx(ownerId, ownerName, enemyUnit, tx) {
+    let monsterId = String(enemyUnit?.monsterKey || enemyUnit?.petMonsterId || '');
+    let monsterTemplate = MonsterDB[monsterId];
+    if (!monsterTemplate) {
+        const baseKey = resolveBaseMonsterKey(monsterId);
+        monsterTemplate = MonsterDB[baseKey];
+        if (monsterTemplate) monsterId = baseKey;
+    }
+    if (!monsterTemplate) return { success: false, error: 'Invalid captured monster.' };
+
+    const baseGrowth = monsterTemplate.bp || {};
+    const fallbackBp = {
+        vit: Math.max(0, Number(baseGrowth.v || 0) - 5),
+        str: Math.max(0, Number(baseGrowth.s || 0) - 5),
+        tgh: Math.max(0, Number(baseGrowth.t || 0) - 5),
+        agi: Math.max(0, Number(baseGrowth.q || 0) - 5),
+        mag: Math.max(0, Number(baseGrowth.m || 0) - 5),
+    };
+    const bpJson = enemyUnit?.bp && typeof enemyUnit.bp === 'object' ? enemyUnit.bp : fallbackBp;
+    const aiCommands = buildPetAiCommandsFromCombatTrait(monsterId);
+    const traitSkills = extractCombatTraitSkills(monsterId);
+    const petName = enemyUnit?.name || monsterTemplate.name || `魔物(${monsterId})`;
+    const level = Math.max(1, Number(enemyUnit?.level || 1));
+    const maxHp = Math.max(1, Number(enemyUnit?.maxHp || 1));
+    const maxMp = Math.max(0, Number(enemyUnit?.maxMp || 0));
+    const hp = Math.max(1, Math.min(maxHp, Number(enemyUnit?.hp ?? maxHp)));
+    const mp = Math.max(0, Math.min(maxMp, Number(enemyUnit?.mp ?? maxMp)));
+    const scale = normalizePetScale(enemyUnit?.renderScale ?? enemyUnit?.scale, rollPetSpawnScale());
+    const attrs = enemyUnit?.attributes || monsterTemplate.attributes || null;
+    const skillJson = traitSkills.length
+        ? traitSkills
+        : (enemyUnit?.skills || null);
+    const skin = enemyUnit?.skin != null ? String(enemyUnit.skin) : null;
+
+    const sql = `INSERT INTO Player_Pets (
+        owner_id, monster_id, pet_name, creator_name, level, hp, mp, exp, bp, is_active, ai_commands, scale,
+        skin, monster_attrs_json, skills_json, captured_level, captured_hp, captured_mp, captured_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`;
+    try {
+        const result = await tx.run(sql, [
+            ownerId,
+            monsterId,
+            petName,
+            ownerName || '捕捉',
+            level,
+            hp,
+            mp,
+            0,
+            JSON.stringify(bpJson),
+            JSON.stringify(aiCommands),
+            scale,
+            skin,
+            attrs ? JSON.stringify(attrs) : null,
+            skillJson ? JSON.stringify(skillJson) : null,
+            level,
+            hp,
+            mp,
+        ]);
+        return {
+            success: true,
+            petId: result.lastID,
+            pet: {
+                pet_id: result.lastID,
+                monster_id: monsterId,
+                pet_name: petName,
+                level,
+                hp,
+                mp,
+                scale,
+            },
+        };
+    } catch (error) {
+        console.error('[PetSystem] Failed to capture pet:', error);
+        return { success: false, error: error.message };
+    }
 }
 
 app.use(cors());
@@ -2099,6 +2311,61 @@ app.post('/update-pet-battle-result', async (req, res) => {
         res.json(result);
     } catch (err) {
         res.status(500).json({ success: false, message: 'DB error' });
+    }
+});
+
+/** 單人戰鬥封印成功後寫入寵物 */
+app.post('/battle-capture-pet', async (req, res) => {
+    const {
+        charId, username, monsterKey, name, level, hp, mp, maxHp, maxMp, scale, skin, attributes, skills, bp,
+    } = req.body || {};
+    const ownerId = Number(charId);
+    if (!ownerId || !monsterKey) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    const sealTier = getSealTargetTier(monsterKey);
+    if (sealTier == null) {
+        return res.status(400).json({ success: false, message: '此魔物暫未能封印' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const petCount = await countPlayerPets(all, ownerId);
+            if (petCount >= 5) {
+                return { success: false, petFull: true, message: '玩家身上有5隻寵物，不能進行封印' };
+            }
+            const enemyUnit = {
+                monsterKey,
+                name,
+                level,
+                hp,
+                mp,
+                maxHp,
+                maxMp,
+                renderScale: scale,
+                skin,
+                attributes,
+                skills,
+                bp,
+            };
+            const insertRes = await giveCapturedPetToPlayerTx(
+                ownerId,
+                username || '捕捉',
+                enemyUnit,
+                { all, run },
+            );
+            if (!insertRes.success) {
+                return { success: false, message: insertRes.error || '封印寫入失敗' };
+            }
+            return { success: true, pet: insertRes.pet, sealTier };
+        });
+        if (!result.success) {
+            return res.status(result.petFull ? 400 : 500).json(result);
+        }
+        await broadcastPlayerUpdate(ownerId);
+        res.json(result);
+    } catch (err) {
+        console.error('[battle-capture-pet]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
     }
 });
 
@@ -5474,6 +5741,9 @@ async function simulateRound(battleId) {
             splashAxis: cmd.splashAxis ?? null,
             destSlot: cmd.destSlot,
             skillKey: cmd.skillKey || null,
+            itemId: cmd.itemId || null,
+            itemKind: cmd.itemKind || null,
+            captureBallLevel: cmd.captureBallLevel || null,
             effectId: cmd.effectId || null,
             isMagic: !!cmd.isMagic,
             level: cmd.level ?? null,
@@ -5650,6 +5920,215 @@ async function simulateRound(battleId) {
                 entry.swapPartnerId = partner.unitId;
             }
             timeline.push(entry);
+            continue;
+        }
+
+        if (act.type === 'item' && act.itemId) {
+            const partyMeta = partyUnits.find(u => u.unitId === act.attackerId);
+            const username = partyMeta?.username || null;
+            const ownerId = Number(partyMeta?.char_id || 0) || null;
+            if (!username || !ownerId) {
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'item',
+                    itemId: act.itemId,
+                    targetId: act.targetId || null,
+                    agi: act.agi,
+                    itemFailed: true,
+                    message: '道具使用失敗',
+                });
+                continue;
+            }
+            const target = act.targetId ? getSessionUnit(session, act.targetId) : null;
+            if (!target || !target.alive) {
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'item',
+                    itemId: act.itemId,
+                    targetId: act.targetId || null,
+                    agi: act.agi,
+                    itemFailed: true,
+                    message: '目標無效',
+                });
+                continue;
+            }
+            const itemId = Number(act.itemId);
+            const itemDef = getItemDef(itemId) || {};
+            const itemEffect = ITEM_USE_EFFECTS[itemId] || itemDef.effect || {};
+            const isCaptureBall = itemDef.type === 'capture_ball';
+            const isHpItem = Number(itemEffect.hp || 0) > 0 && !isCaptureBall;
+            const isMpItem = Number(itemEffect.mp || 0) > 0 && !isCaptureBall;
+            const itemLabel = itemDef.name || getItemDisplayName(itemId);
+            if (!isCaptureBall && !isHpItem && !isMpItem) {
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'item',
+                    itemId,
+                    targetId: target.unitId,
+                    agi: act.agi,
+                    itemFailed: true,
+                    message: '此道具不能在戰鬥中使用',
+                });
+                continue;
+            }
+            if ((isHpItem || isMpItem) && target.side !== attacker.side) {
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'item',
+                    itemId,
+                    targetId: target.unitId,
+                    agi: act.agi,
+                    itemFailed: true,
+                    message: '此道具只能對我方使用',
+                });
+                continue;
+            }
+            if (isCaptureBall && target.side === attacker.side) {
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'item',
+                    itemId,
+                    targetId: target.unitId,
+                    agi: act.agi,
+                    itemFailed: true,
+                    message: '封印球只能對敵方使用',
+                });
+                continue;
+            }
+
+            let itemResult = null;
+            await withTransaction(async ({ all, run }) => {
+                await lockBagItemRows(all, username, itemId);
+                if (isCaptureBall) {
+                    const sealTier = getSealTargetTier(target.monsterKey);
+                    if (sealTier == null) {
+                        itemResult = {
+                            ok: false,
+                            message: '此魔物暫未能封印',
+                        };
+                        return;
+                    }
+                    const petCount = await countPlayerPets(all, ownerId);
+                    if (petCount >= 5) {
+                        itemResult = {
+                            ok: false,
+                            petFull: true,
+                            message: '玩家身上有5隻寵物，不能進行封印',
+                        };
+                        return;
+                    }
+                }
+                const deduct = await deductBagItemsQty(all, run, username, itemId, 1, itemLabel);
+                if (!deduct.success) {
+                    itemResult = { ok: false, message: deduct.message || '道具不足' };
+                    return;
+                }
+
+                if (isHpItem) {
+                    const healAmount = Number(itemEffect.hp || 0);
+                    target.hp = Math.min(Number(target.maxHp || 0), Number(target.hp || 0) + healAmount);
+                    itemResult = {
+                        ok: true,
+                        kind: 'hp',
+                        healAmount,
+                        targetHpAfter: target.hp,
+                        targetAlive: target.alive,
+                    };
+                    return;
+                }
+                if (isMpItem) {
+                    const mpAmount = Number(itemEffect.mp || 0);
+                    const maxMp = Number(target.maxMp || target.mp || 0);
+                    target.mp = Math.min(maxMp, Number(target.mp || 0) + mpAmount);
+                    itemResult = {
+                        ok: true,
+                        kind: 'mp',
+                        mpAmount,
+                        targetMpAfter: target.mp,
+                        targetAlive: target.alive,
+                    };
+                    return;
+                }
+
+                const ballLv = getCaptureBallLevel(itemId, itemDef);
+                const sealTier = getSealTargetTier(target.monsterKey);
+                const captureRate = computeCaptureRate(ballLv, sealTier, target.hp, target.maxHp);
+                const captureRoll = rng() * 100;
+                const captureSuccess = captureRoll < captureRate;
+                let capturedPet = null;
+                let capturePersistFailed = false;
+                if (captureSuccess) {
+                    target.hp = 0;
+                    target.alive = false;
+                    session.kills.push({
+                        killerUnitId: attacker.unitId,
+                        victimUnitId: target.unitId,
+                        monsterKey: target.monsterKey,
+                    });
+                    const insertRes = await giveCapturedPetToPlayerTx(ownerId, partyMeta?.name || attacker.name, target, { all, run });
+                    if (insertRes.success) {
+                        capturedPet = insertRes.pet;
+                    } else {
+                        capturePersistFailed = true;
+                        console.error('[Capture] roll success but persist failed:', insertRes.error);
+                    }
+                }
+                itemResult = {
+                    ok: true,
+                    kind: 'capture',
+                    captureSuccess,
+                    capturePersistFailed,
+                    captureRate,
+                    captureRoll,
+                    captureBallLevel: ballLv,
+                    sealTier,
+                    targetHpAfter: target.hp,
+                    targetAlive: target.alive,
+                    newPetId: capturedPet?.pet_id ?? null,
+                };
+            });
+
+            if (!itemResult?.ok) {
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'item',
+                    itemId,
+                    targetId: target.unitId,
+                    agi: act.agi,
+                    itemFailed: true,
+                    petFull: !!itemResult?.petFull,
+                    message: itemResult?.message || '道具使用失敗',
+                });
+                continue;
+            }
+
+            timeline.push({
+                attackerId: act.attackerId,
+                attackerName: act.attackerName,
+                type: 'item',
+                itemId,
+                itemKind: itemResult.kind,
+                targetId: target.unitId,
+                agi: act.agi,
+                healAmount: itemResult.healAmount,
+                mpAmount: itemResult.mpAmount,
+                targetHpAfter: itemResult.targetHpAfter,
+                targetMpAfter: itemResult.targetMpAfter,
+                targetAlive: itemResult.targetAlive,
+                captureSuccess: itemResult.captureSuccess,
+                capturePersistFailed: !!itemResult.capturePersistFailed,
+                captureRate: itemResult.captureRate,
+                captureRoll: itemResult.captureRoll,
+                captureBallLevel: itemResult.captureBallLevel,
+                sealTier: itemResult.sealTier,
+                newPetId: itemResult.newPetId,
+            });
             continue;
         }
 

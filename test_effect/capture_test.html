@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>封印球捕捉特效試演 — Pika Online</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif;
+            background: #0a0a12;
+            color: #e0e4f0;
+            min-height: 100vh;
+        }
+
+        header {
+            padding: 16px 24px;
+            background: linear-gradient(180deg, #12121f 0%, transparent 100%);
+            border-bottom: 1px solid #2a2a44;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        header h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            background: linear-gradient(90deg, #cc88ff, #66ccff, #aa88ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        header p { font-size: 0.8rem; color: #667; margin-top: 4px; }
+
+        .btn {
+            padding: 8px 16px;
+            border: 1px solid #3a3a55;
+            background: #1a1a2e;
+            color: #ccd;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: all 0.15s;
+            text-decoration: none;
+            display: inline-block;
+        }
+
+        .btn:hover { background: #252540; border-color: #5588cc; color: #fff; }
+        .btn.primary { background: #5533aa; border-color: #7755cc; color: #fff; }
+        .btn.primary:hover { background: #6644bb; }
+        .btn.success { background: #1a4a2a; border-color: #3a8a55; }
+        .btn.fail { background: #4a1a1a; border-color: #8a3a3a; }
+        .btn.active { box-shadow: 0 0 12px rgba(136, 100, 255, 0.5); border-color: #aa88ff; }
+
+        main {
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            height: calc(100vh - 72px);
+        }
+
+        @media (max-width: 900px) {
+            main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; }
+            aside { max-height: 360px; }
+        }
+
+        aside {
+            background: #0e0e18;
+            border-right: 1px solid #222238;
+            overflow-y: auto;
+            padding: 16px;
+        }
+
+        aside h3 {
+            font-size: 0.78rem;
+            color: #889;
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        .control-group { margin-bottom: 18px; }
+
+        .control-row {
+            margin-bottom: 12px;
+        }
+
+        .control-row label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.82rem;
+            color: #aab;
+            margin-bottom: 4px;
+        }
+
+        .control-row input[type="range"] {
+            width: 100%;
+            accent-color: #aa66ff;
+        }
+
+        .toggle-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        .toggle-row .btn { flex: 1; text-align: center; }
+
+        .timeline-info {
+            font-size: 0.75rem;
+            color: #667;
+            line-height: 1.6;
+            padding: 10px;
+            background: #12121f;
+            border: 1px solid #2a2a44;
+            border-radius: 6px;
+        }
+
+        .timeline-info strong { color: #aa88ff; }
+
+        .stage-wrap {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: radial-gradient(ellipse at center, #151528 0%, #0a0a12 70%);
+        }
+
+        .stage-info { margin-bottom: 12px; text-align: center; }
+        .stage-info .name { font-size: 1.3rem; font-weight: 600; color: #fff; }
+        .stage-info .meta { font-size: 0.8rem; color: #667; margin-top: 4px; }
+
+        .canvas-frame {
+            position: relative;
+            border: 2px solid #2a2a44;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 0 40px rgba(100, 60, 180, 0.2);
+        }
+
+        #scene-canvas, #fx-canvas {
+            display: block;
+            background: #080810;
+        }
+
+        #fx-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+        }
+
+        .ground-line {
+            position: absolute;
+            bottom: 38%;
+            left: 0; right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(120,90,180,0.35), transparent);
+            pointer-events: none;
+        }
+
+        .unit-label {
+            position: absolute;
+            font-size: 0.65rem;
+            color: rgba(255,255,255,0.35);
+            pointer-events: none;
+        }
+
+        .unit-label.caster { left: 16%; bottom: 42%; }
+        .unit-label.target { left: 54%; bottom: 42%; }
+
+        .bottom-bar {
+            margin-top: 12px;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .hint {
+            margin-top: 10px;
+            font-size: 0.75rem;
+            color: #556;
+            text-align: center;
+            max-width: 640px;
+        }
+
+        .status-bar {
+            margin-top: 8px;
+            font-size: 0.8rem;
+            color: #88a;
+            min-height: 1.2em;
+        }
+
+        .error-box {
+            margin: 12px;
+            padding: 12px;
+            background: #3a1010;
+            border: 1px solid #aa4444;
+            border-radius: 6px;
+            color: #ffaaaa;
+            font-size: 0.82rem;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <h1>封印球捕捉特效試演</h1>
+            <p>拋球 → 吸入粒子 → 敵方縮放 → successful / fail（約 5 秒）</p>
+        </div>
+        <div>
+            <a class="btn" href="skills_v2.html">技能 V2</a>
+            <a class="btn" href="index.html">粒子全集</a>
+            <button class="btn primary" id="btn-play">▶ 播放</button>
+        </div>
+    </header>
+
+    <main>
+        <aside>
+            <h3>結果模式</h3>
+            <div class="toggle-row">
+                <button class="btn success active" id="btn-success" data-outcome="success">成功 successful</button>
+                <button class="btn fail" id="btn-fail" data-outcome="fail">失敗 fail</button>
+            </div>
+
+            <div class="control-group">
+                <h3>敵方外觀</h3>
+                <div class="control-row">
+                    <label><span>寵物 Skin Row</span><span id="val-skin">5</span></label>
+                    <input type="range" id="slider-skin" min="1" max="20" value="5">
+                </div>
+            </div>
+
+            <div class="control-group">
+                <h3>操作</h3>
+                <div class="toggle-row">
+                    <button class="btn" id="btn-replay">↻ 重播</button>
+                    <button class="btn" id="btn-reset">重置</button>
+                </div>
+            </div>
+
+            <div class="timeline-info">
+                <strong>時間軸</strong><br>
+                0–1.0s　拋球飛向敵方<br>
+                1.0–3.5s　粒子吸入封印球<br>
+                1.2–4.2s　敵方 sprite 縮放<br>
+                4.2–5.0s　頭頂顯示結果文字
+            </div>
+
+            <div class="status-bar" id="status">就緒 — 按播放開始</div>
+        </aside>
+
+        <div class="stage-wrap">
+            <div class="stage-info">
+                <div class="name" id="stage-name">封印球捕捉</div>
+                <div class="meta" id="stage-meta">選擇成功或失敗後按播放</div>
+            </div>
+
+            <div class="canvas-frame">
+                <canvas id="scene-canvas" width="640" height="480"></canvas>
+                <canvas id="fx-canvas" width="640" height="480"></canvas>
+                <div class="ground-line"></div>
+                <span class="unit-label caster">玩家</span>
+                <span class="unit-label target">敵方寵物</span>
+            </div>
+
+            <div class="bottom-bar">
+                <button class="btn primary" id="btn-play2">▶ 播放</button>
+                <button class="btn" id="btn-replay2">↻ 重播</button>
+            </div>
+            <p class="hint">請用 local server 從專案根目錄開啟：<code style="color:#aa88ff">npx serve .</code> → <code style="color:#aa88ff">/test_effect/capture_test.html</code><br>空白鍵重播 · S/F 切換成功/失敗</p>
+        </div>
+    </main>
+
+    <script type="module">
+        const $ = id => document.getElementById(id);
+
+        function showError(err) {
+            console.error(err);
+            const box = document.createElement('div');
+            box.className = 'error-box';
+            box.innerHTML = `<strong>載入失敗</strong><br>${String(err?.message || err)}<br><br>請從專案根目錄執行 <code>npx serve .</code>`;
+            document.querySelector('aside')?.prepend(box);
+        }
+
+        try {
+            const { CaptureEffectController, CAPTURE_TIMELINE } = await import('./capture_effect.js');
+
+            const sceneCanvas = $('scene-canvas');
+            const fxCanvas = $('fx-canvas');
+            const sceneCtx = sceneCanvas.getContext('2d');
+            const fxCtx = fxCanvas.getContext('2d');
+
+            let outcomeSuccess = true;
+            let playing = false;
+
+            const controller = new CaptureEffectController(sceneCtx, fxCtx, sceneCanvas.width, sceneCanvas.height, {
+                groundY: sceneCanvas.height * 0.62,
+                casterX: sceneCanvas.width * 0.22,
+                targetX: sceneCanvas.width * 0.62,
+                enemySkin: 5
+            });
+
+            function syncOutcomeUI() {
+                $('btn-success').classList.toggle('active', outcomeSuccess);
+                $('btn-fail').classList.toggle('active', !outcomeSuccess);
+                $('stage-meta').textContent = outcomeSuccess
+                    ? '模式：成功 — 敵方被吸入封印球'
+                    : '模式：失敗 — 敵方掙扎後彈回';
+            }
+
+            async function playCapture() {
+                controller.stop();
+                playing = true;
+                $('status').textContent = '播放中…';
+                $('stage-name').textContent = outcomeSuccess ? '封印成功' : '封印失敗';
+
+                controller.enemySkin = parseInt($('slider-skin').value, 10);
+                await controller.play(outcomeSuccess);
+
+                playing = false;
+                $('status').textContent = `完成（${CAPTURE_TIMELINE.TOTAL / 1000}s）— 按重播或空白鍵再播`;
+            }
+
+            function resetStage() {
+                controller.stop();
+                playing = false;
+                controller.enemySkin = parseInt($('slider-skin').value, 10);
+                controller.drawIdle();
+                $('status').textContent = '已重置';
+            }
+
+            $('btn-success').addEventListener('click', () => { outcomeSuccess = true; syncOutcomeUI(); });
+            $('btn-fail').addEventListener('click', () => { outcomeSuccess = false; syncOutcomeUI(); });
+            $('btn-play').addEventListener('click', playCapture);
+            $('btn-play2').addEventListener('click', playCapture);
+            $('btn-replay').addEventListener('click', playCapture);
+            $('btn-replay2').addEventListener('click', playCapture);
+            $('btn-reset').addEventListener('click', resetStage);
+
+            $('slider-skin').addEventListener('input', e => {
+                $('val-skin').textContent = e.target.value;
+                if (!playing) {
+                    controller.enemySkin = parseInt(e.target.value, 10);
+                    controller.drawIdle();
+                }
+            });
+
+            document.addEventListener('keydown', e => {
+                if (e.code === 'Space') { e.preventDefault(); playCapture(); }
+                if (e.key === 's' || e.key === 'S') { outcomeSuccess = true; syncOutcomeUI(); }
+                if (e.key === 'f' || e.key === 'F') { outcomeSuccess = false; syncOutcomeUI(); }
+            });
+
+            syncOutcomeUI();
+            controller.drawIdle();
+        } catch (err) {
+            showError(err);
+        }
+    </script>
+</body>
+</html>

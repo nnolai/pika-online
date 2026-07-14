@@ -452,6 +452,122 @@ regV2('ml_heal_all', (cx, cy, ctx) => {
     };
 });
 
+regV2('ml_item_heal_red', (cx, cy, ctx) => {
+    const m = mgCtx(cx, cy, ctx);
+    const release = MAGIC_CHARGE;
+    return {
+        particles: [
+            ...luxeCircle(cx, m.groundY, '#ff3355', 32, release + 0.02),
+            ...luxeCircle(cx, m.groundY, '#ff7777', 22, release + 0.08),
+            luxeNova(cx, cy - 16, m.groundY, '#ff4466', '#ffffff', 48, release + 0.2, 0.62),
+        ],
+        duration: Math.ceil((MAGIC_CHARGE + 0.8) * 1000),
+        shake: 4,
+        flash: 0.12,
+        tint: 0.1,
+        tintColor: 'rgba(255,80,80,0.18)',
+    };
+});
+
+regV2('ml_item_heal_blue', (cx, cy, ctx) => {
+    const m = mgCtx(cx, cy, ctx);
+    const release = MAGIC_CHARGE;
+    return {
+        particles: [
+            ...luxeCircle(cx, m.groundY, '#3399ff', 32, release + 0.02),
+            ...luxeCircle(cx, m.groundY, '#66d5ff', 22, release + 0.08),
+            luxeNova(cx, cy - 16, m.groundY, '#33aaff', '#ffffff', 48, release + 0.2, 0.62),
+        ],
+        duration: Math.ceil((MAGIC_CHARGE + 0.8) * 1000),
+        shake: 4,
+        flash: 0.12,
+        tint: 0.1,
+        tintColor: 'rgba(80,140,255,0.2)',
+    };
+});
+
+regV2('capture_throw', (cx, cy, ctx) => {
+    const m = mgCtx(cx, cy, ctx);
+    const by = m.groundY;
+    return {
+        particles: [
+            makeParticle({
+                type: 'projectile',
+                sx: m.casterX + 6,
+                sy: m.casterY - 48,
+                tx: cx,
+                ty: by - 6,
+                x: m.casterX + 6,
+                y: m.casterY - 48,
+                life: 0.9,
+                maxLife: 0.9,
+                size: 14,
+                color: '#aa66ff',
+                colorEnd: '#ffffff',
+                glow: 20,
+                blend: 'lighter',
+                zPeak: 72,
+                groundY: m.groundY,
+                trail: true,
+            }),
+            luxeNova(cx, by - 10, m.groundY, '#8844ff', '#ffffff', 44, 0.86, 0.65),
+        ],
+        duration: 1100,
+        shake: 4,
+        flash: 0.14,
+    };
+});
+
+regV2('capture_suction', (cx, cy, ctx) => {
+    const m = mgCtx(cx, cy, ctx);
+    const by = m.groundY;
+    const colors = ['#33dd66', '#33aaff', '#ff4444', '#ffdd33'];
+    const particles = [];
+    const topY = by - 160;
+    for (let w = 0; w < 10; w++) {
+        const delay = w * 0.12;
+        const ringR = 50 + w * 3;
+        for (let i = 0; i < 16; i++) {
+            const a = (i / 16) * TAU + w * 0.2;
+            const sx = cx + Math.cos(a) * ringR * rand(0.8, 1.04);
+            const sy = topY + (w % 4) * 10 + Math.sin(a * 1.3) * 8;
+            particles.push(makeParticle({
+                type: 'projectile',
+                sx,
+                sy,
+                tx: cx,
+                ty: by - 6,
+                x: sx,
+                y: sy,
+                life: 0.72,
+                maxLife: 0.9,
+                delay,
+                size: rand(1.8, 3.8),
+                sizeEnd: 0.5,
+                color: pick(colors),
+                glow: 10,
+                blend: 'lighter',
+                groundY: m.groundY,
+                trail: Math.random() > 0.7,
+            }));
+        }
+    }
+    particles.push(
+        ...luxeCircle(cx, m.groundY, '#33dd66', 24, 0),
+        ...luxeCircle(cx, m.groundY, '#33aaff', 30, 0.24),
+        ...luxeCircle(cx, m.groundY, '#ff4444', 34, 0.5),
+        ...luxeCircle(cx, m.groundY, '#ffdd33', 38, 0.76),
+    );
+    return {
+        particles,
+        duration: 2200,
+        shake: 3,
+        flash: 0.08,
+        tint: 0.08,
+        tintColor: 'rgba(70,120,255,0.14)',
+    };
+});
+
 /** V2 魔法爆點時刻（毫秒，由特效開始計） */
 export function getV2MagicImpactMs(effectId) {
     const base = MAGIC_CHARGE * 1000;
