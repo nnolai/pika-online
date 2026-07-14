@@ -11,6 +11,26 @@ const STAT_DB_MAP = {
 
 const DB_STAT_KEYS = Object.entries(STAT_DB_MAP).map(([stat, col]) => ({ stat, col }));
 
+/** 頭部／飾品：ext_tgh=HP上限、ext_mag=MP上限（同武器 hit/ctr 共用欄，讀取時要分開） */
+function lookupItemDef(itemId) {
+    if (itemId == null || itemId === '') return null;
+    try {
+        if (typeof window !== 'undefined' && typeof window.getItemInfo === 'function') {
+            return window.getItemInfo(String(itemId));
+        }
+    } catch (_) { /* ignore */ }
+    return null;
+}
+
+function usesHpMpExtColumns(def) {
+    if (!def) return false;
+    if (def.subType === 'head' || def.subType === 'mage_head') return true;
+    if (def.type === 'acc') return true;
+    const range = def.statsRange || {};
+    const fixed = def.stats || {};
+    return !!(range.hp || range.mp || fixed.hp || fixed.mp);
+}
+
 /** 伺服器用：精簡武器 meta（購買 roll / durability） */
 const WEAPON_ITEM_META = {
     2: { stackable: false, maxStack: 1, name: '新手劍', iconID: 84, price: 10, durability: 120, statsRange: { atk: [10, 22], attackerAgi: [1, 5] } },
@@ -62,16 +82,32 @@ function rollCraftWeaponStats(statsRange, skillLv, weaponTier) {
     return stats;
 }
 
-function statsFromDbRow(row) {
+function statsFromDbRow(row, itemDef) {
     if (!row) return {};
+    const def = itemDef || lookupItemDef(row.item_id ?? row.itemId ?? row.id);
     const stats = {};
+
+    const atk = Number(row.atk) || 0;
+    if (atk > 0) stats.atk = atk;
+    const defVal = Number(row.def) || 0;
+    if (defVal > 0) stats.def = defVal;
+
+    if (usesHpMpExtColumns(def)) {
+        const hp = Number(row.ext_tgh) || 0;
+        const mp = Number(row.ext_mag) || 0;
+        const agi = Number(row.ext_agi) || 0;
+        const evade = Number(row.ext_vit) || 0;
+        if (hp > 0) stats.hp = hp;
+        if (mp > 0) stats.mp = mp;
+        if (agi > 0) stats.agi = agi;
+        if (evade > 0) stats.evade = evade;
+        return stats;
+    }
+
     for (const { stat, col } of DB_STAT_KEYS) {
+        if (stat === 'atk') continue;
         const val = Number(row[col]) || 0;
         if (val > 0) stats[stat] = val;
-    }
-    if (stats.def === undefined && row.def) {
-        const def = Number(row.def) || 0;
-        if (def > 0) stats.def = def;
     }
     return stats;
 }
@@ -86,6 +122,24 @@ function statsToDbColumns(stats) {
     if (stats.hp != null) cols.ext_tgh = Number(stats.hp) || 0;
     if (stats.mp != null) cols.ext_mag = Number(stats.mp) || 0;
     return cols;
+}
+
+/** 顯示用：若舊客戶端錯把 HP/MP 讀成 ctr/hit，依 statsRange 糾正 */
+function coerceStatsForDisplay(stats, dbData) {
+    const s = Object.assign({}, stats || {});
+    const range = (dbData && dbData.statsRange) || {};
+    const fixed = (dbData && dbData.stats) || {};
+    const wantsHp = !!(range.hp || fixed.hp);
+    const wantsMp = !!(range.mp || fixed.mp);
+    if (wantsHp && !s.hp && s.ctr) {
+        s.hp = s.ctr;
+        delete s.ctr;
+    }
+    if (wantsMp && !s.mp && s.hit) {
+        s.mp = s.hit;
+        delete s.hit;
+    }
+    return s;
 }
 
 function sumWeaponBonuses(weaponRowOrStats) {
@@ -124,10 +178,13 @@ function sumFeetBonuses(feetRowOrStats) {
 function sumHeadBonuses(headRowOrStats) {
     if (!headRowOrStats) return { def: 0, hp: 0, mp: 0 };
     if (headRowOrStats.stats) {
+        const s = coerceStatsForDisplay(headRowOrStats.stats, lookupItemDef(
+            headRowOrStats.item_id ?? headRowOrStats.itemId ?? headRowOrStats.id
+        ));
         return {
-            def: Number(headRowOrStats.stats.def) || 0,
-            hp: Number(headRowOrStats.stats.hp) || 0,
-            mp: Number(headRowOrStats.stats.mp) || 0,
+            def: Number(s.def) || 0,
+            hp: Number(s.hp) || 0,
+            mp: Number(s.mp) || 0,
         };
     }
     return {
@@ -148,14 +205,14 @@ function formatStatsRangePreview(dbData) {
     if (range.crit) parts.push('暴擊 +' + range.crit[0] + '–' + range.crit[1] + '%');
     if (range.ctr) parts.push('反擊 +' + range.ctr[0] + '–' + range.ctr[1] + '%');
     if (range.agi) parts.push('敏捷 +' + range.agi[0] + '–' + range.agi[1]);
-    if (range.hp) parts.push('HP +' + range.hp[0] + '–' + range.hp[1]);
-    if (range.mp) parts.push('MP +' + range.mp[0] + '–' + range.mp[1]);
+    if (range.hp) parts.push('HP上限 +' + range.hp[0] + '–' + range.hp[1]);
+    if (range.mp) parts.push('MP上限 +' + range.mp[0] + '–' + range.mp[1]);
     return parts.join(' · ');
 }
 
 function formatRolledStats(stats, dbData) {
     const parts = [];
-    const s = stats || {};
+    const s = coerceStatsForDisplay(stats, dbData);
     const range = (dbData && dbData.statsRange) || {};
     const hasRolledAtk = (Number(s.atk) || 0) > 0;
     const hasRolledDef = (Number(s.def) || 0) > 0;
@@ -181,11 +238,11 @@ function formatRolledStats(stats, dbData) {
     if (s.agi) parts.push('敏捷 +' + s.agi);
     else if (!hasRolledAtk && range.agi) parts.push('敏捷 +' + range.agi[0] + '–' + range.agi[1]);
 
-    if (s.hp) parts.push('HP +' + s.hp);
-    else if (!hasRolledDef && range.hp) parts.push('HP +' + range.hp[0] + '–' + range.hp[1]);
+    if (s.hp) parts.push('HP上限 +' + s.hp);
+    else if (!hasRolledDef && range.hp) parts.push('HP上限 +' + range.hp[0] + '–' + range.hp[1]);
 
-    if (s.mp) parts.push('MP +' + s.mp);
-    else if (!hasRolledDef && range.mp) parts.push('MP +' + range.mp[0] + '–' + range.mp[1]);
+    if (s.mp) parts.push('MP上限 +' + s.mp);
+    else if (!hasRolledDef && range.mp) parts.push('MP上限 +' + range.mp[0] + '–' + range.mp[1]);
 
     return parts.join(' · ');
 }
@@ -241,6 +298,8 @@ const api = {
     rollCraftWeaponStats,
     statsFromDbRow,
     statsToDbColumns,
+    coerceStatsForDisplay,
+    usesHpMpExtColumns,
     sumWeaponBonuses,
     sumArmorBonuses,
     sumFeetBonuses,

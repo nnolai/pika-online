@@ -35,7 +35,7 @@ function setStatusMessage(text) {
 function validateShopRegistry(registry) {
     const uiShared = registry['shop_ui_shared.js'];
     const detailRev = uiShared && uiShared.SHOP_DETAIL_REVISION;
-    if (detailRev !== 3) {
+    if (detailRev !== 4) {
         console.error('[Pika] shop_ui_shared.js outdated (rev=' + detailRev + '). Re-upload shop/ folder.');
         setStatusMessage('商店模組版本過舊，請重新整理或聯絡管理員');
         return false;

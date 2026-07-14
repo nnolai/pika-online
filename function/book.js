@@ -1350,25 +1350,12 @@ function initBookSystem() {
                 window.playerEquipment = { head: null, weapon: null, body: null, feet: null, acc1: null, acc2: null, acc3: null, acc4: null };
                 dbItems.forEach(function(item) {
                     const slot = parseInt(item.slot_id, 10);
+                    const itemDef = typeof window.getItemInfo === 'function'
+                        ? window.getItemInfo(String(item.item_id))
+                        : null;
                     let stats = window.WeaponInstanceStats
-                        ? window.WeaponInstanceStats.statsFromDbRow(item)
+                        ? window.WeaponInstanceStats.statsFromDbRow(item, itemDef)
                         : { atk: item.atk, def: item.def };
-                    if (slot === 21) {
-                        const itemDef = typeof window.getItemInfo === 'function'
-                            ? window.getItemInfo(String(item.item_id))
-                            : null;
-                        if (itemDef && itemDef.statsRange && itemDef.statsRange.mp) {
-                            stats = {
-                                def: Number(item.def) || 0,
-                                mp: Number(item.ext_mag) || 0,
-                            };
-                        } else {
-                            stats = {
-                                def: Number(item.def) || 0,
-                                hp: Number(item.ext_tgh) || 0,
-                            };
-                        }
-                    }
                     if (slot >= 25 && slot <= 28) {
                         stats = {
                             atk: Number(item.atk) || 0,

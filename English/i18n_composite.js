@@ -50,8 +50,8 @@
         out = out.replace(/ · 回復 (\d+) HP/g, ' · Heal $1 HP');
         out = out.replace(/ · 回復 /g, ' · Heal ');
         out = out.replace(/ · 攻擊 \+(\d+)/g, ' · ATK +$1');
-        out = out.replace(/ · MP上限 \+(\d+)/g, ' · Max MP +$1');
-        out = out.replace(/ · HP上限 \+(\d+)/g, ' · Max HP +$1');
+        out = out.replace(/ · MP上限 \+(\d+(?:–\d+)?)/g, ' · Max MP +$1');
+        out = out.replace(/ · HP上限 \+(\d+(?:–\d+)?)/g, ' · Max HP +$1');
         out = out.replace(/ · 可鑑 Lv(\d+)/g, ' · Appraise Lv$1');
         out = out.replace(/ · 冥想 \+(\d+) MP · 冷卻10分/g, ' · Meditate +$1 MP · 10 min CD');
         out = out.replace(/ · 冥想 \+(\d+) MP/g, ' · Meditate +$1 MP');

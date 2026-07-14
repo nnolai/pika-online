@@ -29,7 +29,7 @@ export const SHOP_DETAIL_FONTS = {
     btn: 'bold 12px "Microsoft JhengHei"',
 };
 
-export const SHOP_DETAIL_REVISION = 3;
+export const SHOP_DETAIL_REVISION = 4;
 
 export const SHOP_STAT_COLORS = {
     atk: '#c0392b',
@@ -38,11 +38,14 @@ export const SHOP_STAT_COLORS = {
     ctr: '#8e44ad',
     agi: '#27ae60',
     def: '#5c3a21',
+    evade: '#27ae60',
+    hp: '#c0392b',
     mp: '#2980b9',
     muted: '#70543e',
 };
 
-const STAT_ROW_H = 22;
+const STAT_LINE_H = 18;
+const STAT_ROW_PAD = 4;
 const DETAIL_HEADER_H = 48;
 const DETAIL_FOOTER_H = 54;
 const DETAIL_META_LINE_H = 16;
@@ -186,6 +189,8 @@ export function buildShopItemStatSegments(info) {
     if (range.crit) push('crit', `暴擊 +${range.crit[0]}–${range.crit[1]}%`);
     if (range.ctr) push('ctr', `反擊 +${range.ctr[0]}–${range.ctr[1]}%`);
     if (range.agi) push('agi', `敏捷 +${range.agi[0]}–${range.agi[1]}`);
+    if (range.hp) push('hp', `HP上限 +${range.hp[0]}–${range.hp[1]}`);
+    if (range.mp) push('mp', `MP上限 +${range.mp[0]}–${range.mp[1]}`);
     if (info.def) push('def', `DEF ${info.def}`);
     return segments;
 }
@@ -199,27 +204,51 @@ export function buildShopSkillStatSegments(entry) {
     ];
 }
 
-/** 橫向繪製分色屬性，segment 間以 · 分隔 */
-export function drawShopStatSegments(ctx, segments, x, y, maxWidth, font) {
-    if (!segments?.length) return;
+/** 屬性 segments 自動換行測量 */
+export function layoutShopStatSegments(ctx, segments, maxWidth, font) {
+    if (!segments?.length) return { lines: [], height: 0 };
     ctx.font = font || '12px "Microsoft JhengHei"';
     const sep = ' · ';
-    let cx = x;
-    const startX = x;
-    segments.forEach((seg, i) => {
-        if (i > 0) {
-            ctx.fillStyle = SHOP_STAT_COLORS.muted;
-            const sepW = ctx.measureText(sep).width;
-            if (cx + sepW > startX + maxWidth) return;
-            ctx.fillText(sep, cx, y);
-            cx += sepW;
-        }
-        ctx.fillStyle = seg.color;
+    const lines = [];
+    let line = [];
+    let lineW = 0;
+    for (const seg of segments) {
+        const sepW = line.length ? ctx.measureText(sep).width : 0;
         const textW = ctx.measureText(seg.text).width;
-        if (cx + textW > startX + maxWidth) return;
-        ctx.fillText(seg.text, cx, y);
-        cx += textW;
+        if (line.length && lineW + sepW + textW > maxWidth) {
+            lines.push(line);
+            line = [seg];
+            lineW = textW;
+        } else {
+            line.push(seg);
+            lineW += sepW + textW;
+        }
+    }
+    if (line.length) lines.push(line);
+    return { lines, height: lines.length * STAT_LINE_H + STAT_ROW_PAD };
+}
+
+/** 橫向繪製分色屬性，segment 間以 · 分隔；過寬自動換行 */
+export function drawShopStatSegments(ctx, segments, x, y, maxWidth, font) {
+    const { lines } = layoutShopStatSegments(ctx, segments, maxWidth, font);
+    if (!lines.length) return 0;
+    ctx.font = font || '12px "Microsoft JhengHei"';
+    const sep = ' · ';
+    lines.forEach((line, li) => {
+        let cx = x;
+        const ly = y + li * STAT_LINE_H;
+        line.forEach((seg, i) => {
+            if (i > 0) {
+                ctx.fillStyle = SHOP_STAT_COLORS.muted;
+                ctx.fillText(sep, cx, ly);
+                cx += ctx.measureText(sep).width;
+            }
+            ctx.fillStyle = seg.color;
+            ctx.fillText(seg.text, cx, ly);
+            cx += ctx.measureText(seg.text).width;
+        });
     });
+    return lines.length * STAT_LINE_H + STAT_ROW_PAD;
 }
 
 /** 技能詳情：只返說明行（數值用 statSegments） */
@@ -358,7 +387,10 @@ export function drawShopDetailPanel(ctx, W, H, opts, drawParchmentRect, fonts) {
     } = opts;
 
     const df = resolveDetailFonts(fonts);
-    const statRowH = statSegments?.length ? STAT_ROW_H : 0;
+    const hasIcon = !!iconDraw;
+    const measureTextW = getShopDetailTextWidth(hasIcon);
+    const measured = layoutShopStatSegments(ctx, statSegments, measureTextW, df.stat);
+    const statRowH = measured.height;
     drawShopOverlay(ctx, W, H);
     const layout = layoutShopDetailPanel(W, H, lines.length, SHOP_DETAIL_LINE_HEIGHT, {
         statRowH,
@@ -430,13 +462,13 @@ export function drawShopDetailPanel(ctx, W, H, opts, drawParchmentRect, fonts) {
     ctx.restore();
 
     if (statSegments?.length) {
-        const statY = contentTop + contentH - 8;
+        const firstBaseline = contentTop + contentH - measured.height + STAT_LINE_H;
         ctx.strokeStyle = 'rgba(92, 58, 33, 0.2)';
         ctx.beginPath();
-        ctx.moveTo(descInset.x + 4, statY - 14);
-        ctx.lineTo(descInset.x + descInset.w - 4, statY - 14);
+        ctx.moveTo(descInset.x + 4, firstBaseline - 14);
+        ctx.lineTo(descInset.x + descInset.w - 4, firstBaseline - 14);
         ctx.stroke();
-        drawShopStatSegments(ctx, statSegments, textX, statY, textW, df.stat);
+        drawShopStatSegments(ctx, statSegments, textX, firstBaseline, textW, df.stat);
     }
 
     drawShopDetailScrollbar(ctx, { layout }, scrollOffset);
