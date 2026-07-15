@@ -13,6 +13,16 @@ import {
     formatExchangeCostLabel,
 } from './shop_ui_shared.js';
 import { createShopDetailController } from './shop_detail_helpers.js';
+import {
+    CONSIGN_MAX_SLOTS,
+    CONSIGN_API,
+    consignFee,
+    isConsignableItem,
+    consignRejectToast,
+    formatRemainingTime,
+    sortMarketListings,
+    listingRemainingMs,
+} from './consign_shared.js';
 
 export { isAnyShopBlocking, SHOP_MUTEX_FLAGS } from './trade_shop_mutex.js';
 
@@ -21,7 +31,10 @@ const W = 320;
 const H = 320;
 const ENTRY_ZOOM = 0.32;
 
-const VIEW = { MAIN: 'main', BUY: 'buy', SELL: 'sell', SKILL: 'skill', EXCHANGE: 'exchange' };
+const VIEW = {
+    MAIN: 'main', BUY: 'buy', SELL: 'sell', SKILL: 'skill', EXCHANGE: 'exchange',
+    MARKET: 'market', CONSIGN: 'consign',
+};
 
 const PARCH = {
     ink: '#2b1a0a',
@@ -67,6 +80,8 @@ const INV_SLOTS = 20;
 const DEFAULT_MAIN_OPTIONS = [
     { icon: '🛒', label: '買', action: 'buy' },
     { icon: '💰', label: '賣', action: 'sell' },
+    { icon: '🏪', label: '玩家自由買賣', action: 'market' },
+    { icon: '📦', label: '寄賣管理', action: 'consignManage' },
     { icon: '📖', label: '學習技能', action: 'skill' },
 ];
 
@@ -95,9 +110,27 @@ export function createTradeShop(config) {
         isInKey,
         lockKey,
         logTag = shopType,
+        customViews = {},
     } = config;
-    const mainOptions = config.mainOptions || DEFAULT_MAIN_OPTIONS;
+    const supportsConsignment = ['armor', 'item', 'grocery'].includes(shopType);
+    const mainOptions = (config.mainOptions || DEFAULT_MAIN_OPTIONS).map((opt) => (
+        (opt.action === 'market' || opt.action === 'consignManage') && !supportsConsignment
+            ? { ...opt, disabled: true }
+            : opt
+    ));
     const fullTitle = `${titleIcon} ${title}`;
+
+    function getCustomViewKey() {
+        if (typeof currentView === 'string' && currentView.startsWith('cv:')) {
+            return currentView.slice(3);
+        }
+        return null;
+    }
+
+    function getActiveCustomView() {
+        const key = getCustomViewKey();
+        return key ? (customViews[key] || null) : null;
+    }
 
 let canvas = null;
 let ctx = null;
@@ -142,8 +175,26 @@ let detailCtrl = null;
 let sellTapSlot = -1;
 let skillTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false };
 let buyTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false };
-let drag = { active: false, fromSlot: -1, ghostX: 0, ghostY: 0 };
+let marketTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false };
+let customTouchScroll = { active: false, pointerId: null };
+let drag = { active: false, fromSlot: -1, ghostX: 0, ghostY: 0, startX: 0, startY: 0 };
 let sellZoneHot = false;
+
+let marketListings = [];
+let marketScrollOffset = 0;
+let hoverMarketIndex = -1;
+let pendingMarketBuy = null;
+let myConsignments = [];
+let hoverConsignSlot = -1;
+let pendingConsignList = null; // { instanceId, itemId, price, qty, maxQty, stackable, fee, step }
+let pendingConsignAction = null; // { kind, listingId, itemId, price, step }
+let consignBusy = false;
+let marketBuyBusy = false;
+
+const MARKET_CONFIRM = { x: 36, y: 64, w: 248, h: 152, r: 10 };
+const CONSIGN_DIALOG = { x: 28, y: 42, w: 264, h: 204, r: 10 };
+const CONSIGN_BOARD = { x: 12, y: 8, w: 296, h: 118, r: 8 };
+const CONSIGN_SLOT_COLS = 5;
 
 // 賣物背包格 — 由 SELL_BAG 動態計算
 let bagSlotSize = 34;
@@ -336,6 +387,22 @@ function drawParchmentRect(x, y, w, h, radius, alpha) {
     ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
 }
 
+const shopBridge = {
+    get shopGold() { return shopGold; },
+    set shopGold(v) { shopGold = v; },
+    get canvas() { return canvas; },
+    FONT,
+    PARCH,
+    drawParchmentRect,
+    drawShadowText,
+    inRect,
+    showToast,
+    playCoinSound,
+    playDeclineSound,
+    getPlayerCharId,
+    setCurrentViewMain() { currentView = VIEW.MAIN; },
+};
+
 function drawInvSlot(x, y, size, highlighted) {
     ctx.fillStyle = highlighted ? 'rgba(92,58,33,0.15)' : 'rgba(245,230,196,0.5)';
     ctx.strokeStyle = 'rgba(92, 58, 33, 0.65)';
@@ -345,6 +412,7 @@ function drawInvSlot(x, y, size, highlighted) {
 }
 
 function drawItemIconInBox(itemId, bx, by, bw, bh) {
+    if (window.ScriptIcon?.drawScriptIconInBox?.(ctx, itemId, bx, by, bw, bh)) return;
     const info = window.getItemInfo?.(itemId);
     const iconID = info?.iconID ?? itemId;
     if (!window.getItemSpriteInfo) return;
@@ -489,7 +557,7 @@ function drawFooterHint() {
         pendingDetail: detailCtrl?.isOpen,
         detailScrollMax: detailCtrl?.getScrollMax() ?? 0,
         currentView,
-        hasList: currentView === VIEW.BUY || currentView === VIEW.SKILL || currentView === VIEW.EXCHANGE,
+        hasList: currentView === VIEW.BUY || currentView === VIEW.SKILL || currentView === VIEW.EXCHANGE || currentView === VIEW.MARKET,
     });
     drawShadowText(hint, W / 2, H - 10, FONT.hint, titleColor, 'center');
 }
@@ -1257,6 +1325,349 @@ function drawBuyView() {
     }
 }
 
+function isConsignableForShop(itemId) {
+    return supportsConsignment && isConsignableItem(shopType, itemId, (id) => window.getItemInfo?.(id));
+}
+
+function marketListMetrics() {
+    const p = BUY_PANEL;
+    const listY = p.y + BUY_LIST_TOP;
+    const listH = p.h - BUY_LIST_TOP - BUY_LIST_BOTTOM_PAD;
+    const contentH = marketListings.length * BUY_ROW_H;
+    const maxScroll = Math.max(0, contentH - listH);
+    if (marketScrollOffset > maxScroll) marketScrollOffset = maxScroll;
+    return { listY, listH, contentH, maxScroll };
+}
+
+function marketRowRect(index) {
+    const p = BUY_PANEL;
+    const { listY } = marketListMetrics();
+    return { x: p.x + BUY_LIST_PAD, y: listY + index * BUY_ROW_H - marketScrollOffset, w: p.w - BUY_LIST_PAD * 2 - 12, h: BUY_ROW_H - 4 };
+}
+
+function hitTestMarket(px, py) {
+    const { listY, listH } = marketListMetrics();
+    if (py < listY || py > listY + listH) return -1;
+    return marketListings.findIndex((_, index) => inRect(px, py, marketRowRect(index)));
+}
+
+function drawMarketView() {
+    const p = BUY_PANEL;
+    drawParchmentRect(p.x, p.y, p.w, p.h, p.r);
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.fillText('🏪 玩家自由買賣', p.x + 12, p.y + 22);
+    ctx.strokeStyle = 'rgba(92, 58, 33, 0.5)';
+    ctx.beginPath();
+    ctx.moveTo(p.x + 12, p.y + 28);
+    ctx.lineTo(p.x + p.w - 12, p.y + 28);
+    ctx.stroke();
+
+    const { listY, listH, contentH, maxScroll } = marketListMetrics();
+    if (!marketListings.length) {
+        ctx.fillStyle = PARCH.inkMuted;
+        ctx.font = FONT.body;
+        ctx.textAlign = 'center';
+        ctx.fillText('暫時未有玩家寄賣', p.x + p.w / 2, listY + 40);
+        ctx.textAlign = 'left';
+        return;
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(p.x + 4, listY, p.w - 8, listH);
+    ctx.clip();
+    marketListings.forEach((entry, index) => {
+        const row = marketRowRect(index);
+        if (row.y + row.h < listY || row.y > listY + listH) return;
+        const info = window.getItemInfo?.(entry.itemId);
+        if (hoverMarketIndex === index) {
+            ctx.fillStyle = PARCH.hover;
+            ctx.fillRect(row.x, row.y, row.w, row.h);
+            ctx.strokeStyle = PARCH.select;
+            ctx.lineWidth = 1.5;
+        } else {
+            ctx.strokeStyle = 'rgba(92, 58, 33, 0.15)';
+            ctx.lineWidth = 1;
+        }
+        ctx.strokeRect(row.x, row.y, row.w, row.h);
+        const iconX = row.x + 6;
+        const iconY = row.y + (row.h - BUY_ICON_BOX) / 2;
+        drawInvSlot(iconX, iconY, BUY_ICON_BOX, false);
+        drawItemIconInBox(entry.itemId, iconX, iconY, BUY_ICON_BOX, BUY_ICON_BOX);
+        const qty = Math.max(1, Number(entry.quantity) || 1);
+        const textX = iconX + BUY_ICON_BOX + 8;
+        ctx.fillStyle = PARCH.ink;
+        ctx.font = FONT.menu;
+        const nameBase = info?.name || entry.name || `物品${entry.itemId}`;
+        ctx.fillText(`${truncateShopText(nameBase, 14)} ×${qty}`, textX, row.y + 16);
+        ctx.fillStyle = PARCH.inkMuted;
+        ctx.font = FONT.hint;
+        ctx.fillText(`賣家：${truncateShopText(entry.sellerCharName || '？', 10)}`, textX, row.y + 32);
+        ctx.fillStyle = '#6a4a28';
+        ctx.fillText(formatRemainingTime(listingRemainingMs(entry)), textX + 118, row.y + 32);
+        ctx.fillStyle = PARCH.gold;
+        ctx.font = FONT.gold;
+        ctx.textAlign = 'right';
+        ctx.fillText(`${entry.price}G  ›`, row.x + row.w - 8, row.y + row.h / 2 + 5);
+        ctx.textAlign = 'left';
+    });
+    ctx.restore();
+    drawListScrollbar(listY, listH, contentH, maxScroll, marketScrollOffset);
+}
+
+function getMarketConfirmButtons() {
+    const d = MARKET_CONFIRM;
+    return {
+        confirm: { x: d.x + 28, y: d.y + 108, w: 92, h: 28 },
+        cancel: { x: d.x + 132, y: d.y + 108, w: 92, h: 28 },
+        iconBox: { x: d.x + 20, y: d.y + 36, w: 48, h: 48 },
+    };
+}
+
+function drawMarketConfirmDialog() {
+    if (!pendingMarketBuy) return;
+    const entry = marketListings.find((listing) => listing.id === pendingMarketBuy.listingId) || pendingMarketBuy.entry;
+    if (!entry) return;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(0, 0, W, H);
+    const d = MARKET_CONFIRM;
+    const btns = getMarketConfirmButtons();
+    const info = window.getItemInfo?.(entry.itemId);
+    drawParchmentRect(d.x, d.y, d.w, d.h, d.r, 0.9);
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.textAlign = 'center';
+    ctx.fillText('確定購買玩家寄賣？', d.x + d.w / 2, d.y + 22);
+    ctx.textAlign = 'left';
+    drawInvSlot(btns.iconBox.x, btns.iconBox.y, btns.iconBox.w, false);
+    drawItemIconInBox(entry.itemId, btns.iconBox.x, btns.iconBox.y, btns.iconBox.w, btns.iconBox.h);
+    const tx = btns.iconBox.x + btns.iconBox.w + 12;
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.fillText(info?.name || entry.name || `物品${entry.itemId}`, tx, d.y + 48);
+    ctx.fillStyle = PARCH.inkMuted;
+    ctx.font = FONT.body;
+    const qty = Math.max(1, Number(entry.quantity) || 1);
+    ctx.fillText(`賣家：${entry.sellerCharName || '？'}  ·  數量 ×${qty}`, tx, d.y + 68);
+    ctx.fillStyle = PARCH.gold;
+    ctx.font = FONT.gold;
+    ctx.fillText(`售價 ${entry.price}G`, tx, d.y + 88);
+    drawDialogButtons(btns, 'mconfirm', 'mcancel', '確認購買', '取消');
+}
+
+function computeConsignLayout() {
+    const pad = 12;
+    sellBagLayout = { x: SELL_COUNTER_X, y: CONSIGN_BOARD.y + CONSIGN_BOARD.h + 8, w: SELL_COUNTER_W, h: BACK_BTN.y - (CONSIGN_BOARD.y + CONSIGN_BOARD.h + 8) - 6, r: 8 };
+    bagOriginX = sellBagLayout.x + pad;
+    bagOriginY = sellBagLayout.y + pad + 22;
+    const innerW = sellBagLayout.w - pad * 2;
+    const innerH = sellBagLayout.y + sellBagLayout.h - pad - bagOriginY;
+    bagGap = 5;
+    bagSlotSize = Math.min(Math.floor((innerW - bagGap * 4) / 5), Math.floor((innerH - bagGap * 3) / 4), 34);
+}
+
+function consignSlotRect(index) {
+    const gap = 6;
+    const size = 40;
+    const col = index % CONSIGN_SLOT_COLS;
+    const row = Math.floor(index / CONSIGN_SLOT_COLS);
+    const totalW = size * CONSIGN_SLOT_COLS + gap * (CONSIGN_SLOT_COLS - 1);
+    return { x: CONSIGN_BOARD.x + (CONSIGN_BOARD.w - totalW) / 2 + col * (size + gap), y: CONSIGN_BOARD.y + 26 + row * (size + gap), w: size, h: size };
+}
+
+function hitConsignSlot(px, py) {
+    for (let i = 0; i < CONSIGN_MAX_SLOTS; i++) if (inRect(px, py, consignSlotRect(i))) return i;
+    return -1;
+}
+
+function drawConsignView() {
+    computeConsignLayout();
+    const board = CONSIGN_BOARD;
+    drawParchmentRect(board.x, board.y, board.w, board.h, board.r);
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.fillText(`📦 寄賣管理（${myConsignments.length}/${CONSIGN_MAX_SLOTS}）`, board.x + 12, board.y + 18);
+    for (let i = 0; i < CONSIGN_MAX_SLOTS; i++) {
+        const r = consignSlotRect(i);
+        const listing = myConsignments[i];
+        drawInvSlot(r.x, r.y, r.w, hoverConsignSlot === i);
+        if (!listing) continue;
+        drawItemIconInBox(listing.itemId, r.x, r.y, r.w, r.h);
+        const qty = Math.max(1, Number(listing.quantity) || 1);
+        ctx.fillStyle = PARCH.ink;
+        ctx.font = 'bold 10px Arial';
+        ctx.textAlign = 'right';
+        ctx.fillText(`×${qty}`, r.x + r.w - 2, r.y + 11);
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 9px "Microsoft JhengHei"';
+        if (listing.status === 'sold') {
+            ctx.fillStyle = 'rgba(160, 40, 40, 0.72)';
+            ctx.fillRect(r.x, r.y + r.h - 14, r.w, 14);
+            ctx.fillStyle = '#fff';
+            ctx.textAlign = 'center';
+            ctx.fillText('SOLD', r.x + r.w / 2, r.y + r.h - 4);
+        } else if (listing.expired) {
+            ctx.fillStyle = 'rgba(80, 80, 80, 0.65)';
+            ctx.fillRect(r.x, r.y + r.h - 14, r.w, 14);
+            ctx.fillStyle = '#fff';
+            ctx.textAlign = 'center';
+            ctx.fillText('過期', r.x + r.w / 2, r.y + r.h - 4);
+        } else {
+            ctx.fillStyle = PARCH.gold;
+            ctx.textAlign = 'right';
+            ctx.fillText(`${listing.price}G`, r.x + r.w - 2, r.y + r.h - 3);
+        }
+        ctx.textAlign = 'left';
+    }
+    const bag = sellBagLayout;
+    drawParchmentRect(bag.x, bag.y, bag.w, bag.h, bag.r);
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    const bagLabels = { armor: '防具', item: '藥水／封印球', grocery: '材料' };
+    ctx.fillText(`🎒 背包（拖${bagLabels[shopType] || '物品'}上架）`, bag.x + 12, bag.y + 20);
+    for (let i = 0; i < INV_SLOTS; i++) {
+        const r = slotRect(i);
+        const item = shopInventory[i];
+        drawInvSlot(r.x, r.y, r.w, hoverInvSlot === i || drag.fromSlot === i);
+        if (!item) continue;
+        drawItemIconInBox(item.id, r.x, r.y, r.w, r.h);
+        if (!isConsignableForShop(item.id)) {
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.fillRect(r.x, r.y, r.w, r.h);
+        }
+        if (item.count > 1) {
+            ctx.fillStyle = PARCH.ink;
+            ctx.font = 'bold 11px Arial';
+            ctx.textAlign = 'right';
+            ctx.fillText(String(item.count), r.x + r.w - 3, r.y + r.h - 3);
+            ctx.textAlign = 'left';
+        }
+    }
+    if (drag.active && drag.fromSlot >= 0 && shopInventory[drag.fromSlot]) {
+        ctx.save();
+        ctx.globalAlpha = 0.8;
+        drawItemIconInBox(shopInventory[drag.fromSlot].id, drag.ghostX - bagSlotSize / 2, drag.ghostY - bagSlotSize / 2, bagSlotSize, bagSlotSize);
+        ctx.restore();
+    }
+}
+
+function drawDialogButtons(btns, confirmKey, cancelKey, confirmLabel, cancelLabel) {
+    ctx.fillStyle = hoverBtn === confirmKey ? '#8a6f48' : '#5c3a21';
+    ctx.fillRect(btns.confirm.x, btns.confirm.y, btns.confirm.w, btns.confirm.h);
+    ctx.fillStyle = '#f5e6c4';
+    ctx.font = FONT.btn;
+    ctx.textAlign = 'center';
+    ctx.fillText(confirmLabel, btns.confirm.x + btns.confirm.w / 2, btns.confirm.y + 19);
+    ctx.fillStyle = hoverBtn === cancelKey ? 'rgba(92,58,33,0.25)' : 'rgba(92,58,33,0.1)';
+    ctx.fillRect(btns.cancel.x, btns.cancel.y, btns.cancel.w, btns.cancel.h);
+    ctx.strokeStyle = PARCH.inkSoft;
+    ctx.strokeRect(btns.cancel.x, btns.cancel.y, btns.cancel.w, btns.cancel.h);
+    ctx.fillStyle = PARCH.ink;
+    ctx.fillText(cancelLabel, btns.cancel.x + btns.cancel.w / 2, btns.cancel.y + 19);
+    ctx.textAlign = 'left';
+}
+
+function getConsignDialogButtons() {
+    const d = CONSIGN_DIALOG;
+    return {
+        priceMinus: { x: d.x + 38, y: d.y + 82, w: 30, h: 24 },
+        pricePlus: { x: d.x + 146, y: d.y + 82, w: 30, h: 24 },
+        priceHit: { x: d.x + 72, y: d.y + 80, w: 70, h: 28 },
+        qtyMinus: { x: d.x + 38, y: d.y + 112, w: 30, h: 24 },
+        qtyPlus: { x: d.x + 146, y: d.y + 112, w: 30, h: 24 },
+        qtyHit: { x: d.x + 72, y: d.y + 110, w: 70, h: 28 },
+        confirm: { x: d.x + 28, y: d.y + 164, w: 92, h: 28 },
+        cancel: { x: d.x + 144, y: d.y + 164, w: 92, h: 28 },
+    };
+}
+
+function drawConsignListDialog() {
+    if (!pendingConsignList) return;
+    const ps = pendingConsignList;
+    const info = window.getItemInfo?.(ps.itemId);
+    const d = CONSIGN_DIALOG;
+    const btns = getConsignDialogButtons();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(0, 0, W, H);
+    drawParchmentRect(d.x, d.y, d.w, d.h, d.r, 0.92);
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.textAlign = 'center';
+    ctx.fillText(ps.step === 1 ? '設定寄賣售價' : '再次確認寄賣', d.x + d.w / 2, d.y + 24);
+    ctx.fillText(info?.name || `物品${ps.itemId}`, d.x + d.w / 2, d.y + 48);
+    ctx.fillStyle = PARCH.inkMuted;
+    ctx.font = FONT.body;
+    if (ps.step === 1) {
+        ctx.fillText('手續費為總售價的 10%', d.x + d.w / 2, d.y + 68);
+        const drawAdjust = (minus, plus, hit, value, label, keyPrefix) => {
+            ctx.textAlign = 'left';
+            ctx.fillStyle = PARCH.inkSoft;
+            ctx.font = FONT.body;
+            ctx.fillText(label, d.x + 18, minus.y + 17);
+            for (const [r, labelText, key] of [[minus, '-', `${keyPrefix}minus`], [plus, '+', `${keyPrefix}plus`]]) {
+                ctx.fillStyle = hoverBtn === key ? 'rgba(92,58,33,0.28)' : 'rgba(92,58,33,0.12)';
+                ctx.fillRect(r.x, r.y, r.w, r.h);
+                ctx.strokeStyle = PARCH.inkSoft;
+                ctx.strokeRect(r.x, r.y, r.w, r.h);
+                ctx.fillStyle = PARCH.ink;
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(labelText, r.x + r.w / 2, r.y + 17);
+            }
+            if (hoverBtn === `${keyPrefix}value`) {
+                ctx.fillStyle = PARCH.hover;
+                ctx.fillRect(hit.x, hit.y, hit.w, hit.h);
+            }
+            ctx.fillStyle = PARCH.ink;
+            ctx.font = FONT.gold;
+            ctx.fillText(String(value), hit.x + hit.w / 2, minus.y + 17);
+        };
+        drawAdjust(btns.priceMinus, btns.pricePlus, btns.priceHit, ps.price, '總價', 'cprice');
+        if (ps.stackable) drawAdjust(btns.qtyMinus, btns.qtyPlus, btns.qtyHit, ps.qty, '數量', 'cqty');
+        ctx.fillStyle = PARCH.gold;
+        ctx.font = FONT.body;
+        ctx.fillText(`手續費 ${ps.fee}G（持有 ${shopGold}G）`, d.x + d.w / 2, d.y + 154);
+    } else {
+        ctx.fillText(`數量 ×${ps.qty} · 總價 ${ps.price}G · 手續費 ${ps.fee}G`, d.x + d.w / 2, d.y + 84);
+        ctx.fillText('手續費即時扣除且不可退還', d.x + d.w / 2, d.y + 108);
+        ctx.fillText('確定寄賣？', d.x + d.w / 2, d.y + 132);
+    }
+    drawDialogButtons(btns, 'cconfirm', 'ccancel', ps.step === 1 ? '下一步' : '確認寄賣', ps.step === 1 ? '取消' : '返回');
+}
+
+function getConsignActionButtons() {
+    const d = LEARN_DIALOG;
+    return {
+        confirm: { x: d.x + 28, y: d.y + 108, w: 92, h: 28 },
+        cancel: { x: d.x + 132, y: d.y + 108, w: 92, h: 28 },
+    };
+}
+
+function drawConsignActionDialog() {
+    if (!pendingConsignAction) return;
+    const pa = pendingConsignAction;
+    const info = window.getItemInfo?.(pa.itemId);
+    const d = LEARN_DIALOG;
+    const isClaim = pa.kind === 'claim';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(0, 0, W, H);
+    drawParchmentRect(d.x, d.y, d.w, d.h, d.r, 0.9);
+    ctx.fillStyle = PARCH.ink;
+    ctx.font = FONT.menu;
+    ctx.textAlign = 'center';
+    ctx.fillText(isClaim ? (pa.step === 1 ? '領取售價？' : '再次確認領取') : (pa.step === 1 ? '收回寄賣物品？' : '再次確認收回'), d.x + d.w / 2, d.y + 26);
+    ctx.fillText(info?.name || `物品${pa.itemId}`, d.x + d.w / 2, d.y + 52);
+    ctx.fillStyle = isClaim ? PARCH.gold : PARCH.inkMuted;
+    ctx.font = isClaim ? FONT.gold : FONT.body;
+    ctx.fillText(isClaim ? `可領取 ${pa.price}G` : '手續費不會退還', d.x + d.w / 2, d.y + 78);
+    if (pa.step === 2) {
+        ctx.fillStyle = PARCH.inkMuted;
+        ctx.font = FONT.body;
+        ctx.fillText(isClaim ? '確定領取寄賣售價？' : '物品會回到背包，手續費不退', d.x + d.w / 2, d.y + 98);
+    }
+    drawDialogButtons(getConsignActionButtons(), 'aconfirm', 'acancel', pa.step === 1 ? '下一步' : (isClaim ? '確認領取' : '確認收回'), pa.step === 1 ? '取消' : '返回');
+}
+
 function drawSellView() {
     computeSellLayout();
     const counter = sellCounterLayout;
@@ -1529,10 +1940,18 @@ function renderFrame() {
     else if (currentView === VIEW.SELL) drawSellView();
     else if (currentView === VIEW.SKILL) drawSkillView();
     else if (currentView === VIEW.EXCHANGE) drawExchangeView();
+    else if (currentView === VIEW.MARKET) drawMarketView();
+    else if (currentView === VIEW.CONSIGN) drawConsignView();
+    else if (getActiveCustomView()) {
+        getActiveCustomView().draw?.(ctx, shopBridge, W, H);
+    }
     drawBackButton();
     drawFooterHint();
     if (pendingBuy) drawBuyConfirmDialog();
     if (pendingExchange) drawExchangeConfirmDialog();
+    if (pendingMarketBuy) drawMarketConfirmDialog();
+    if (pendingConsignList) drawConsignListDialog();
+    if (pendingConsignAction) drawConsignActionDialog();
     if (pendingLearn) drawLearnConfirmDialog();
     if (detailCtrl?.isOpen) drawPendingDetail();
     drawToast();
@@ -1583,7 +2002,192 @@ async function loadShopInventory() {
 
 async function loadShopData() {
     await loadShopGold();
-    if (currentView === VIEW.SELL) await loadShopInventory();
+    if (currentView === VIEW.SELL || currentView === VIEW.CONSIGN) await loadShopInventory();
+    if (currentView === VIEW.MARKET) await loadMarketListings();
+    if (currentView === VIEW.CONSIGN) await loadMyConsignments();
+}
+
+async function loadMarketListings() {
+    if (!supportsConsignment) return;
+    marketListings = [];
+    try {
+        const res = await fetch(`${API_BASE}${CONSIGN_API}/market?shopType=${encodeURIComponent(shopType)}`);
+        const data = await res.json();
+        if (data.success && Array.isArray(data.listings)) marketListings = sortMarketListings(data.listings);
+    } catch (e) {
+        console.warn(`[${logTag}] load market failed`, e);
+    }
+}
+
+async function loadMyConsignments() {
+    if (!supportsConsignment) return;
+    myConsignments = [];
+    if (!username) username = getUsername();
+    if (!username) return;
+    try {
+        const res = await fetch(`${API_BASE}${CONSIGN_API}/mine?username=${encodeURIComponent(username)}&shopType=${encodeURIComponent(shopType)}`);
+        const data = await res.json();
+        if (data.success && Array.isArray(data.listings)) myConsignments = data.listings.slice(0, CONSIGN_MAX_SLOTS);
+    } catch (e) {
+        console.warn(`[${logTag}] load consignments failed`, e);
+    }
+}
+
+function openMarketConfirm(index) {
+    const entry = marketListings[index];
+    if (!entry) return;
+    if (entry.sellerUsername && entry.sellerUsername === getUsername()) {
+        playDeclineSound();
+        showToast('❌ 不可購買自己的寄賣');
+        return;
+    }
+    if (shopGold < entry.price) {
+        playDeclineSound();
+        showToast(`❌ 金幣不足 ${entry.price}G`);
+        return;
+    }
+    pendingMarketBuy = { listingId: entry.id, entry };
+}
+
+function syncConsignFee() {
+    if (pendingConsignList) pendingConsignList.fee = consignFee(pendingConsignList.price);
+}
+
+function openConsignListDialog(slotIndex) {
+    if (consignBusy || pendingConsignList || pendingConsignAction) return;
+    const item = shopInventory[slotIndex];
+    if (!item) return;
+    if (!isConsignableForShop(item.id)) {
+        playDeclineSound();
+        showToast(consignRejectToast(shopType));
+        return;
+    }
+    if (myConsignments.length >= CONSIGN_MAX_SLOTS) {
+        playDeclineSound();
+        showToast(`❌ 寄賣欄已滿（最多 ${CONSIGN_MAX_SLOTS} 格）`);
+        return;
+    }
+    const info = window.getItemInfo?.(item.id);
+    const stackable = shopType === 'item' || shopType === 'grocery';
+    const price = Math.max(1, Number(info?.price) || 100);
+    pendingConsignList = {
+        instanceId: item.instanceId,
+        itemId: item.id,
+        price,
+        qty: 1,
+        maxQty: stackable ? Math.max(1, item.count || 1) : 1,
+        stackable,
+        fee: consignFee(price),
+        step: 1,
+    };
+}
+
+function openConsignSlotAction(slotIndex) {
+    if (consignBusy || pendingConsignList || pendingConsignAction) return;
+    const listing = myConsignments[slotIndex];
+    if (!listing) return;
+    if (listing.status === 'sold') {
+        pendingConsignAction = { kind: 'claim', listingId: listing.id, itemId: listing.itemId, price: listing.price, step: 1 };
+    } else if (listing.status === 'active' || listing.expired) {
+        pendingConsignAction = { kind: 'reclaim', listingId: listing.id, itemId: listing.itemId, step: 1 };
+    }
+}
+
+async function executeMarketBuy() {
+    if (!pendingMarketBuy || marketBuyBusy) return;
+    if (!username) username = getUsername();
+    if (!username) return showToast('❌ 未登入');
+    const listingId = pendingMarketBuy.listingId;
+    marketBuyBusy = true;
+    pendingMarketBuy = null;
+    try {
+        const res = await fetch(`${API_BASE}${CONSIGN_API}/buy`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, listingId, shopType }),
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.message || '購買失敗');
+        shopGold = data.gold;
+        playCoinSound();
+        createEffectParticles(W / 2, H * 0.45);
+        showToast(`✅ 購入 ${data.itemName || '物品'}`);
+        await loadMarketListings();
+    } catch (e) {
+        playDeclineSound();
+        showToast(`❌ ${e.message || '連線失敗'}`);
+    } finally {
+        marketBuyBusy = false;
+    }
+}
+
+async function executeConsignList() {
+    commitShopQtyInput();
+    if (!pendingConsignList || consignBusy) return;
+    if (!username) username = getUsername();
+    if (!username) return showToast('❌ 未登入');
+    if (shopGold < pendingConsignList.fee) {
+        playDeclineSound();
+        showToast(`❌ 金幣不足，需手續費 ${pendingConsignList.fee}G`);
+        return;
+    }
+    const payload = {
+        username,
+        shopType,
+        instanceId: pendingConsignList.instanceId,
+        price: pendingConsignList.price,
+        quantity: pendingConsignList.qty,
+    };
+    consignBusy = true;
+    hideShopQtyInput();
+    pendingConsignList = null;
+    try {
+        const res = await fetch(`${API_BASE}${CONSIGN_API}/list`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.message || '寄賣失敗');
+        shopGold = data.gold;
+        playCoinSound();
+        createEffectParticles(W / 2, H * 0.35);
+        showToast(`✅ 已寄賣（手續費 ${data.fee}G）`);
+        await Promise.all([loadShopInventory(), loadMyConsignments()]);
+    } catch (e) {
+        playDeclineSound();
+        showToast(`❌ ${e.message || '連線失敗'}`);
+    } finally {
+        consignBusy = false;
+    }
+}
+
+async function executeConsignAction() {
+    if (!pendingConsignAction || consignBusy) return;
+    if (!username) username = getUsername();
+    if (!username) return showToast('❌ 未登入');
+    const action = pendingConsignAction;
+    consignBusy = true;
+    pendingConsignAction = null;
+    try {
+        const res = await fetch(`${API_BASE}${CONSIGN_API}/${action.kind === 'claim' ? 'claim' : 'reclaim'}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, listingId: action.listingId, shopType }),
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.message || '操作失敗');
+        if (action.kind === 'claim') {
+            shopGold = data.gold;
+            showToast(`✅ 領取 +${data.earned}G`);
+        } else {
+            showToast(`✅ 已收回 ${data.itemName || '物品'}`);
+        }
+        playCoinSound();
+        await Promise.all([loadShopInventory(), loadMyConsignments(), loadShopGold()]);
+    } catch (e) {
+        playDeclineSound();
+        showToast(`❌ ${e.message || '連線失敗'}`);
+    } finally {
+        consignBusy = false;
+    }
 }
 
 function getBuyMaxQty(entry) {
@@ -1658,9 +2262,11 @@ function hitTestBuy(px, py) {
 function updateHover(px, py) {
     hoverIndex = -1;
     hoverBuyIndex = -1;
+    hoverMarketIndex = -1;
     hoverSkillIndex = -1;
     hoverExchangeIndex = -1;
     hoverInvSlot = -1;
+    hoverConsignSlot = -1;
     hoverBtn = null;
     sellZoneHot = false;
 
@@ -1681,6 +2287,35 @@ function updateHover(px, py) {
         else if (inRect(px, py, btns.qtyHit)) hoverBtn = 'xqty';
         else if (inRect(px, py, btns.confirm)) hoverBtn = 'xconfirm';
         else if (inRect(px, py, btns.cancel)) hoverBtn = 'xcancel';
+        return;
+    }
+
+    if (pendingMarketBuy) {
+        const btns = getMarketConfirmButtons();
+        if (inRect(px, py, btns.confirm)) hoverBtn = 'mconfirm';
+        else if (inRect(px, py, btns.cancel)) hoverBtn = 'mcancel';
+        return;
+    }
+
+    if (pendingConsignList) {
+        const btns = getConsignDialogButtons();
+        if (pendingConsignList.step === 1) {
+            if (inRect(px, py, btns.priceMinus)) hoverBtn = 'cpriceminus';
+            else if (inRect(px, py, btns.pricePlus)) hoverBtn = 'cpriceplus';
+            else if (inRect(px, py, btns.priceHit)) hoverBtn = 'cpricevalue';
+            else if (pendingConsignList.stackable && inRect(px, py, btns.qtyMinus)) hoverBtn = 'cqtyminus';
+            else if (pendingConsignList.stackable && inRect(px, py, btns.qtyPlus)) hoverBtn = 'cqtyplus';
+            else if (pendingConsignList.stackable && inRect(px, py, btns.qtyHit)) hoverBtn = 'cqtyvalue';
+        }
+        if (inRect(px, py, btns.confirm)) hoverBtn = 'cconfirm';
+        else if (inRect(px, py, btns.cancel)) hoverBtn = 'ccancel';
+        return;
+    }
+
+    if (pendingConsignAction) {
+        const btns = getConsignActionButtons();
+        if (inRect(px, py, btns.confirm)) hoverBtn = 'aconfirm';
+        else if (inRect(px, py, btns.cancel)) hoverBtn = 'acancel';
         return;
     }
 
@@ -1708,6 +2343,8 @@ function updateHover(px, py) {
         hoverIndex = hitTestMain(px, py);
     } else if (currentView === VIEW.BUY) {
         hoverBuyIndex = hitTestBuy(px, py);
+    } else if (currentView === VIEW.MARKET) {
+        hoverMarketIndex = hitTestMarket(px, py);
     } else if (currentView === VIEW.EXCHANGE) {
         hoverExchangeIndex = hitTestExchange(px, py);
     } else if (currentView === VIEW.SKILL) {
@@ -1723,6 +2360,12 @@ function updateHover(px, py) {
             else if (inRect(px, py, sellBtnConfirm)) hoverBtn = 'sconfirm';
         }
         sellZoneHot = inSellZone(px, py);
+    } else if (currentView === VIEW.CONSIGN) {
+        computeConsignLayout();
+        hoverInvSlot = hitInvSlot(px, py);
+        hoverConsignSlot = hitConsignSlot(px, py);
+    } else if (getActiveCustomView()) {
+        getActiveCustomView().updateHover?.(px, py, shopBridge, W, H);
     }
 }
 
@@ -1830,6 +2473,20 @@ function handleMainClick(index) {
         pendingSell = null;
         loadShopGold();
         loadShopInventory();
+    } else if (opt.action === 'market' && supportsConsignment) {
+        currentView = VIEW.MARKET;
+        hoverIndex = -1;
+        pendingMarketBuy = null;
+        marketScrollOffset = 0;
+        loadShopGold();
+        loadMarketListings();
+    } else if (opt.action === 'consignManage' && supportsConsignment) {
+        currentView = VIEW.CONSIGN;
+        hoverIndex = -1;
+        pendingConsignList = null;
+        pendingConsignAction = null;
+        loadShopGold();
+        Promise.all([loadShopInventory(), loadMyConsignments()]);
     } else if (opt.action === 'exchange') {
         currentView = VIEW.EXCHANGE;
         exchangeSectionFilter = opt.exchangeSection || null;
@@ -1844,6 +2501,13 @@ function handleMainClick(index) {
         pendingLearn = null;
         loadShopGold();
         loadSkillCatalog();
+    } else if (customViews[opt.action]) {
+        const cv = customViews[opt.action];
+        Promise.resolve(cv.open?.(shopBridge)).then((ok) => {
+            if (ok === false) return;
+            currentView = `cv:${opt.action}`;
+            hoverIndex = -1;
+        });
     }
 }
 
@@ -1920,6 +2584,85 @@ function onPointerDown(clientX, clientY) {
         return;
     }
 
+    if (pendingMarketBuy) {
+        if (marketBuyBusy) return;
+        const btns = getMarketConfirmButtons();
+        if (inRect(px, py, btns.confirm)) {
+            executeMarketBuy();
+            return;
+        }
+        if (inRect(px, py, btns.cancel) || !inRect(px, py, MARKET_CONFIRM)) {
+            pendingMarketBuy = null;
+            return;
+        }
+        return;
+    }
+
+    if (pendingConsignList) {
+        if (consignBusy) return;
+        const btns = getConsignDialogButtons();
+        if (pendingConsignList.step === 1) {
+            const priceControl = {
+                canvas, minus: btns.priceMinus, plus: btns.pricePlus, qtyHit: btns.priceHit,
+                getQty: () => pendingConsignList.price,
+                setQty: (price) => { pendingConsignList.price = price; syncConsignFee(); },
+                getMaxQty: () => 99999999,
+            };
+            if (handleQtyPointerDown(px, py, inRect, priceControl)) return;
+            if (pendingConsignList.stackable && handleQtyPointerDown(px, py, inRect, {
+                canvas, minus: btns.qtyMinus, plus: btns.qtyPlus, qtyHit: btns.qtyHit,
+                getQty: () => pendingConsignList.qty,
+                setQty: (qty) => { pendingConsignList.qty = qty; },
+                getMaxQty: () => pendingConsignList.maxQty,
+            })) return;
+        }
+        if (inRect(px, py, btns.confirm)) {
+            if (pendingConsignList.step === 1) {
+                if (shopGold < pendingConsignList.fee) {
+                    playDeclineSound();
+                    showToast(`❌ 金幣不足，需手續費 ${pendingConsignList.fee}G`);
+                } else {
+                    pendingConsignList.step = 2;
+                }
+            } else {
+                executeConsignList();
+            }
+            return;
+        }
+        if (inRect(px, py, btns.cancel)) {
+            if (pendingConsignList.step === 2) pendingConsignList.step = 1;
+            else {
+                hideShopQtyInput();
+                pendingConsignList = null;
+            }
+            return;
+        }
+        if (!inRect(px, py, CONSIGN_DIALOG)) {
+            hideShopQtyInput();
+            pendingConsignList = null;
+        }
+        return;
+    }
+
+    if (pendingConsignAction) {
+        if (consignBusy) return;
+        const btns = getConsignActionButtons();
+        if (inRect(px, py, btns.confirm)) {
+            if (pendingConsignAction.step === 1) pendingConsignAction.step = 2;
+            else executeConsignAction();
+            return;
+        }
+        if (inRect(px, py, btns.cancel)) {
+            if (pendingConsignAction.step === 2) pendingConsignAction.step = 1;
+            else pendingConsignAction = null;
+            return;
+        }
+        if (!inRect(px, py, LEARN_DIALOG)) {
+            pendingConsignAction = null;
+        }
+        return;
+    }
+
     if (detailCtrl?.isOpen) {
         if (detailCtrl.handleClick(px, py)) return;
     }
@@ -1951,6 +2694,16 @@ function onPointerDown(clientX, clientY) {
     }
 
     if (currentView !== VIEW.MAIN && inRect(px, py, BACK_BTN)) {
+        const cv = getActiveCustomView();
+        if (cv?.isOverlayOpen?.() || cv?.isZoomOpen?.()) {
+            cv.closeZoom?.();
+            cv.closeOverlay?.();
+            hoverBtn = null;
+            return;
+        }
+        if (cv) {
+            cv.reset?.();
+        }
         hideShopQtyInput();
         currentView = VIEW.MAIN;
         pendingSell = null;
@@ -1958,7 +2711,15 @@ function onPointerDown(clientX, clientY) {
         pendingExchange = null;
         exchangeSectionFilter = null;
         pendingLearn = null;
+        pendingMarketBuy = null;
+        pendingConsignList = null;
+        pendingConsignAction = null;
         hoverBtn = null;
+        return;
+    }
+
+    if (getActiveCustomView()) {
+        getActiveCustomView().pointerDown?.(px, py, shopBridge, W, H);
         return;
     }
 
@@ -1971,6 +2732,12 @@ function onPointerDown(clientX, clientY) {
     if (currentView === VIEW.BUY) {
         const idx = hitTestBuy(px, py);
         if (idx >= 0) openBuyDetail(idx);
+        return;
+    }
+
+    if (currentView === VIEW.MARKET) {
+        const idx = hitTestMarket(px, py);
+        if (idx >= 0) openMarketConfirm(idx);
         return;
     }
 
@@ -1987,6 +2754,24 @@ function onPointerDown(clientX, clientY) {
     if (currentView === VIEW.SKILL) {
         const idx = hitTestSkill(px, py);
         if (idx >= 0) openSkillDetail(idx);
+        return;
+    }
+
+    if (currentView === VIEW.CONSIGN) {
+        if (consignBusy) return;
+        computeConsignLayout();
+        const consignSlot = hitConsignSlot(px, py);
+        if (consignSlot >= 0 && myConsignments[consignSlot]) {
+            openConsignSlotAction(consignSlot);
+            return;
+        }
+        const slot = hitInvSlot(px, py);
+        if (slot >= 0 && shopInventory[slot]) {
+            drag.active = true;
+            drag.fromSlot = slot;
+            drag.ghostX = drag.startX = px;
+            drag.ghostY = drag.startY = py;
+        }
         return;
     }
 
@@ -2013,8 +2798,8 @@ function onPointerDown(clientX, clientY) {
             sellTapSlot = slot;
             drag.active = true;
             drag.fromSlot = slot;
-            drag.ghostX = px;
-            drag.ghostY = py;
+            drag.ghostX = drag.startX = px;
+            drag.ghostY = drag.startY = py;
         }
     }
 }
@@ -2022,7 +2807,17 @@ function onPointerDown(clientX, clientY) {
 function onPointerUp(clientX, clientY) {
     const { px, py } = canvasPoint(clientX, clientY);
     if (drag.active) {
-        const moved = Math.hypot(px - drag.ghostX, py - drag.ghostY) > 8;
+        const moved = Math.hypot(px - drag.startX, py - drag.startY) > 8;
+        if (currentView === VIEW.CONSIGN) {
+            const fromSlot = drag.fromSlot;
+            const overBoard = inRect(px, py, CONSIGN_BOARD) || hitConsignSlot(px, py) >= 0;
+            if (fromSlot >= 0 && shopInventory[fromSlot] && (!moved || overBoard)) {
+                openConsignListDialog(fromSlot);
+            }
+            drag.active = false;
+            drag.fromSlot = -1;
+            return;
+        }
         computeSellLayout();
         if (!moved && drag.fromSlot >= 0 && shopInventory[drag.fromSlot]) {
             openSellDetail(drag.fromSlot);
@@ -2055,19 +2850,28 @@ function hideOverlay() {
     currentView = VIEW.MAIN;
     hoverIndex = -1;
     hoverBuyIndex = -1;
+    hoverMarketIndex = -1;
     hoverExchangeIndex = -1;
     hoverInvSlot = -1;
+    hoverConsignSlot = -1;
     pendingSell = null;
     pendingBuy = null;
     pendingExchange = null;
     exchangeSectionFilter = null;
     pendingLearn = null;
+    pendingMarketBuy = null;
+    pendingConsignList = null;
+    pendingConsignAction = null;
     closeShopDetail();
     skillScrollOffset = 0;
     buyScrollOffset = 0;
+    marketScrollOffset = 0;
     exchangeScrollOffset = 0;
     drag.active = false;
     particles = [];
+    const cv = getActiveCustomView();
+    if (cv) cv.reset?.();
+    Object.keys(customViews).forEach((k) => customViews[k]?.reset?.());
 }
 
 function init() {
@@ -2101,10 +2905,24 @@ function init() {
             onPointerMove(e.clientX, e.clientY);
             return;
         }
+        if (currentView === VIEW.MARKET && !pendingMarketBuy) {
+            marketTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: marketScrollOffset, moved: false };
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
         if (currentView === VIEW.EXCHANGE && !pendingExchange && !detailCtrl?.isOpen) {
             exchangeTouchScroll = { active: true, pointerId: e.pointerId, startY: e.clientY, startOffset: exchangeScrollOffset, moved: false };
             onPointerMove(e.clientX, e.clientY);
             return;
+        }
+        if (getActiveCustomView()) {
+            const { px, py } = canvasPoint(e.clientX, e.clientY);
+            const cv = getActiveCustomView();
+            if (cv.pointerDownScroll?.(px, py, W)) {
+                customTouchScroll = { active: true, pointerId: e.pointerId };
+                onPointerMove(e.clientX, e.clientY);
+                return;
+            }
         }
         onPointerMove(e.clientX, e.clientY);
         onPointerDown(e.clientX, e.clientY);
@@ -2142,11 +2960,25 @@ function init() {
             onPointerMove(e.clientX, e.clientY);
             return;
         }
+        if (marketTouchScroll.active && e.pointerId === marketTouchScroll.pointerId) {
+            const dy = marketTouchScroll.startY - e.clientY;
+            if (Math.abs(dy) > 6) marketTouchScroll.moved = true;
+            const { maxScroll } = marketListMetrics();
+            marketScrollOffset = Math.max(0, Math.min(maxScroll, marketTouchScroll.startOffset + dy));
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
         if (exchangeTouchScroll.active && e.pointerId === exchangeTouchScroll.pointerId) {
             const dy = exchangeTouchScroll.startY - e.clientY;
             if (Math.abs(dy) > 6) exchangeTouchScroll.moved = true;
             const { maxScroll } = exchangeListMetrics();
             exchangeScrollOffset = Math.max(0, Math.min(maxScroll, exchangeTouchScroll.startOffset + dy));
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
+        if (customTouchScroll.active && e.pointerId === customTouchScroll.pointerId) {
+            const { px } = canvasPoint(e.clientX, e.clientY);
+            getActiveCustomView()?.pointerMoveScroll?.(px, W);
             onPointerMove(e.clientX, e.clientY);
             return;
         }
@@ -2176,6 +3008,15 @@ function init() {
             try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
             return;
         }
+        if (marketTouchScroll.active && e.pointerId === marketTouchScroll.pointerId) {
+            if (!marketTouchScroll.moved && !pendingMarketBuy) {
+                onPointerMove(e.clientX, e.clientY);
+                onPointerDown(e.clientX, e.clientY);
+            }
+            marketTouchScroll.active = false;
+            try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+            return;
+        }
         if (exchangeTouchScroll.active && e.pointerId === exchangeTouchScroll.pointerId) {
             if (!exchangeTouchScroll.moved && !pendingExchange) {
                 onPointerMove(e.clientX, e.clientY);
@@ -2185,13 +3026,25 @@ function init() {
             try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
             return;
         }
+        if (customTouchScroll.active && e.pointerId === customTouchScroll.pointerId) {
+            const moved = getActiveCustomView()?.pointerUpScroll?.() || false;
+            customTouchScroll.active = false;
+            if (!moved) {
+                onPointerMove(e.clientX, e.clientY);
+                onPointerDown(e.clientX, e.clientY);
+            }
+            try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+            return;
+        }
         onPointerUp(e.clientX, e.clientY);
         try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
     });
     canvas.addEventListener('pointercancel', (e) => {
         skillTouchScroll.active = false;
         buyTouchScroll.active = false;
+        marketTouchScroll.active = false;
         exchangeTouchScroll.active = false;
+        customTouchScroll.active = false;
         drag.active = false;
         drag.fromSlot = -1;
         sellZoneHot = false;
@@ -2218,10 +3071,23 @@ function init() {
             e.preventDefault();
             return;
         }
+        if (currentView === VIEW.MARKET && !pendingMarketBuy) {
+            const { maxScroll } = marketListMetrics();
+            if (maxScroll <= 0) return;
+            marketScrollOffset = Math.max(0, Math.min(maxScroll, marketScrollOffset + e.deltaY * 0.6));
+            e.preventDefault();
+            return;
+        }
         if (currentView === VIEW.EXCHANGE && !pendingExchange && !detailCtrl?.isOpen) {
             const { maxScroll } = exchangeListMetrics();
             if (maxScroll <= 0) return;
             exchangeScrollOffset = Math.max(0, Math.min(maxScroll, exchangeScrollOffset + e.deltaY * 0.6));
+            e.preventDefault();
+            return;
+        }
+        if (getActiveCustomView()) {
+            const { py } = canvasPoint(e.clientX, e.clientY);
+            getActiveCustomView().wheel?.(e.deltaY, W, py);
             e.preventDefault();
         }
     }, { passive: false });
@@ -2243,6 +3109,9 @@ function startEntry(gridX, gridY) {
     pendingBuy = null;
     pendingExchange = null;
     exchangeSectionFilter = null;
+    pendingMarketBuy = null;
+    pendingConsignList = null;
+    pendingConsignAction = null;
 
     animateMode7Zoom(savedZoom, ENTRY_ZOOM, 2000, async () => {
         await loadShopData();

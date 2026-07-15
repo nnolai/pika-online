@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <base href="../">
+  <title>Fur / Thread ScriptIcon Demo</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 16px;
+      font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: #0c0f1a; color: #e8ebff;
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    .desc { margin: 0 0 14px; font-size: 13px; color: #adb6e4; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(160px, 1fr));
+      gap: 10px;
+    }
+    .card {
+      border: 1px solid #2e365b; border-radius: 8px; padding: 8px;
+      background: linear-gradient(180deg, #192241 0%, #0f162b 100%);
+    }
+    .name { font-size: 12px; color: #fff; margin-bottom: 2px; }
+    .meta { font-size: 11px; color: #a0abde; margin-bottom: 8px; }
+    .icon-slot {
+      width: 48px; height: 48px; border: 1px dashed #7b86bd; border-radius: 6px;
+      overflow: hidden; background: rgba(0,0,0,0.2);
+    }
+    .icon-slot canvas { width: 48px; height: 48px; image-rendering: pixelated; }
+    .badge {
+      margin-top: 6px; display: inline-block; font-size: 10px;
+      border: 1px solid #5a69a8; border-radius: 999px; padding: 2px 6px; color: #d5ddff;
+    }
+  </style>
+</head>
+<body>
+  <h1>毛皮／線材 ScriptIcon（321–340）</h1>
+  <p class="desc">深灰底 + scriptIconId 2001–2010（fur）／2101–2110（thread）。左 atlas ｜ 右 ScriptIcon。</p>
+  <div id="grid" class="grid"></div>
+  <script src="item/item_database.js"></script>
+  <script src="item/item_icon.js"></script>
+  <script src="item/script_icon.js"></script>
+  <script>
+    const db = window.ITEM_DATABASE || {};
+    const records = Object.entries(db)
+      .map(([id, item]) => ({ itemId: Number(id), ...item }))
+      .filter((i) => i.itemId >= 321 && i.itemId <= 340)
+      .sort((a, b) => a.itemId - b.itemId);
+
+    function drawOrig(ctx, iconId) {
+      const sp = window.getItemSpriteInfo?.(iconId);
+      if (!sp?.sheet?.complete) return;
+      const scale = Math.min(48 / sp.sw, 48 / sp.sh);
+      const w = sp.sw * scale, h = sp.sh * scale;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(sp.sheet, sp.sx, sp.sy, sp.sw, sp.sh, (48 - w) / 2, (48 - h) / 2, w, h);
+    }
+
+    function render() {
+      const grid = document.getElementById('grid');
+      grid.innerHTML = '';
+      records.forEach((rec) => {
+        const card = document.createElement('article');
+        card.className = 'card';
+        card.innerHTML = `
+          <div class="name">${rec.name}</div>
+          <div class="meta">id ${rec.itemId} · scriptIconId ${rec.scriptIconId} · ${rec.subType}</div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <div class="icon-slot"><canvas width="48" height="48" data-k="o"></canvas></div>
+            <div class="icon-slot"><canvas width="48" height="48" data-k="n"></canvas></div>
+          </div>
+          <span class="badge">${String(rec.subType).toUpperCase()} · LV${rec.materialTier}</span>
+        `;
+        grid.appendChild(card);
+        const o = card.querySelector('canvas[data-k="o"]').getContext('2d');
+        const n = card.querySelector('canvas[data-k="n"]').getContext('2d');
+        o.clearRect(0, 0, 48, 48);
+        n.clearRect(0, 0, 48, 48);
+        drawOrig(o, rec.iconID);
+        window.ScriptIcon?.drawScriptIconInBox?.(n, rec.itemId, 0, 0, 48, 48);
+      });
+    }
+    window.addEventListener('load', () => setTimeout(render, 80));
+  </script>
+</body>
+</html>

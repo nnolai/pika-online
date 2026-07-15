@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_15_7_2026_12';
+const CLIENT_BUILD = 'ver_16_7_2026_3';
 
 const express = require('express');
 const https = require('https'); 
@@ -990,6 +990,388 @@ function isItemTradable(itemId) {
     return def?.tradable !== false;
 }
 
+const SHOP_CONSIGN_TYPES = new Set(['weapon', 'armor', 'item', 'grocery']);
+const SHOP_CONSIGN_MAX = 10;
+const SHOP_CONSIGN_DAYS = 7;
+const SHOP_CONSIGN_FEE_RATE = 0.1;
+
+const PET_CONSIGN_MAX = 3;
+const PET_CONSIGN_DAYS = 7;
+const PET_OWN_MAX = 5;
+
+const BANK_ITEM_SLOTS = 40;
+const BANK_PET_SLOTS = 10;
+const BANK_DEPOSIT_FEE = 1;
+const BANK_UNLOCK_FEE = 500;
+
+const COMMISSION_MAX_SLOTS = 3;
+const COMMISSION_DAYS = 7;
+const COMMISSION_MAX_QTY = 100;
+
+function commissionFeeForEscrow(escrowTotal) {
+    return Math.ceil(Math.max(1, Number(escrowTotal) || 1) * SHOP_CONSIGN_FEE_RATE);
+}
+
+function formatPlayerCommission(row, extras = {}) {
+    const expiresAt = row.expires_at ? new Date(row.expires_at) : null;
+    const now = Date.now();
+    const remainingMs = expiresAt ? Math.max(0, expiresAt.getTime() - now) : 0;
+    const targetQty = Math.max(1, Number(row.target_qty) || 1);
+    const filledQty = Math.max(0, Number(row.filled_qty) || 0);
+    const unitPrice = Math.max(1, Number(row.unit_price) || 1);
+    const requiredRank = Math.max(0, Number(row.required_rank) || 0);
+    const rankLetter = requiredRank >= 1 ? (ADVENTURE_RANK_LABELS[requiredRank - 1] || '') : '';
+    return {
+        id: Number(row.id),
+        itemId: Number(row.item_id),
+        itemName: getItemDisplayName(row.item_id),
+        iconId: getItemDisplayIconId(row.item_id),
+        targetQty,
+        filledQty,
+        remainingQty: Math.max(0, targetQty - filledQty),
+        unitPrice,
+        escrowRemaining: Math.max(0, Number(row.escrow_remaining) || 0),
+        feePaid: Number(row.fee_paid) || 0,
+        requiredRank,
+        requiredRankLabel: requiredRank >= 1 ? `${rankLetter}級` : '無限制',
+        status: row.status,
+        publisherUsername: row.publisher_username,
+        publisherCharName: row.publisher_char_name || row.publisher_username,
+        publisherCharId: Number(row.publisher_char_id) || 0,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+        remainingMs,
+        ...extras,
+    };
+}
+
+async function settleExpiredCommissionRow(row, { all, run }) {
+    if (!row || row.status !== 'active') return null;
+    const expiresAt = row.expires_at ? new Date(row.expires_at).getTime() : 0;
+    if (expiresAt >= Date.now()) return null;
+
+    const username = row.publisher_username;
+    const escrow = Math.max(0, Number(row.escrow_remaining) || 0);
+    const filledQty = Math.max(0, Number(row.filled_qty) || 0);
+    const itemId = Number(row.item_id);
+
+    if (escrow > 0) {
+        const userRows = await all('SELECT gold FROM users WHERE username = ? FOR UPDATE', [username]);
+        if (userRows.length) {
+            const gold = (userRows[0].gold ?? 0) + escrow;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+        }
+    }
+    if (filledQty > 0) {
+        await grantShopItem(username, itemId, filledQty, { all, run });
+    }
+    await run(
+        `UPDATE Player_Commissions
+         SET status = 'expired', escrow_remaining = 0
+         WHERE id = ?`,
+        [row.id]
+    );
+    return true;
+}
+
+function formatBankItemRow(row) {
+    if (!row) return null;
+    return {
+        bankSlot: Number(row.slot_id),
+        itemId: Number(row.item_id),
+        quantity: Math.max(1, Number(row.quantity) || 1),
+        current_dur: row.current_dur ?? null,
+        max_dur: row.max_dur ?? null,
+        atk: Number(row.atk) || 0,
+        def: Number(row.def) || 0,
+        ext_mag: Number(row.ext_mag) || 0,
+        ext_str: Number(row.ext_str) || 0,
+        ext_tgh: Number(row.ext_tgh) || 0,
+        ext_agi: Number(row.ext_agi) || 0,
+        ext_vit: Number(row.ext_vit) || 0,
+        creator_name: row.creator_name || null,
+        name: getItemDisplayName(row.item_id),
+        iconId: getItemDisplayIconId(row.item_id),
+    };
+}
+
+function formatBankPetRow(pet) {
+    if (!pet) return null;
+    const monsterBase = MonsterDB && MonsterDB[pet.monster_id] ? MonsterDB[pet.monster_id] : null;
+    const finalPetName = pet.pet_name || (monsterBase ? monsterBase.name : null) || `神秘魔物(ID:${pet.monster_id})`;
+    let parsedBp = {};
+    try {
+        if (pet.bp) parsedBp = typeof pet.bp === 'string' ? JSON.parse(pet.bp) : pet.bp;
+    } catch (e) {}
+    return {
+        pet_id: pet.pet_id,
+        monster_id: pet.monster_id,
+        pet_name: finalPetName,
+        level: pet.level,
+        hp: pet.hp,
+        mp: pet.mp,
+        is_active: Number(pet.is_active) || 0,
+        in_bank: Number(pet.in_bank) || 0,
+        bank_slot: pet.bank_slot != null ? Number(pet.bank_slot) : null,
+        scale: normalizePetScale(pet.scale, 1),
+        bp: parsedBp,
+        attributes: monsterBase?.attributes || null,
+        race: monsterBase?.race || null,
+    };
+}
+
+async function findEmptyBankItemSlot(all, username) {
+    const rows = await all('SELECT slot_id FROM Player_Bank_Items WHERE username = ?', [username]);
+    const used = new Set(rows.map((r) => Number(r.slot_id)));
+    for (let s = 0; s < BANK_ITEM_SLOTS; s++) {
+        if (!used.has(s)) return s;
+    }
+    return null;
+}
+
+async function findEmptyBankPetSlot(all, ownerId) {
+    const rows = await all(
+        'SELECT bank_slot FROM Player_Pets WHERE owner_id = ? AND COALESCE(in_bank, 0) = 1',
+        [ownerId]
+    );
+    const used = new Set(rows.map((r) => Number(r.bank_slot)).filter((s) => Number.isFinite(s)));
+    for (let s = 0; s < BANK_PET_SLOTS; s++) {
+        if (!used.has(s)) return s;
+    }
+    return null;
+}
+
+async function ensureBankUnlocked(all, username) {
+    const rows = await all('SELECT bank_unlocked, gold, id, char_name FROM users WHERE username = ?', [username]);
+    if (!rows.length) return { ok: false, message: '找不到角色' };
+    const user = rows[0];
+    if (Number(user.bank_unlocked) !== 1) return { ok: false, message: '請先開通銀行服務' };
+    return { ok: true, user };
+}
+
+function normalizeConsignShopType(shopType) {
+    const t = String(shopType || 'weapon').toLowerCase();
+    return SHOP_CONSIGN_TYPES.has(t) ? t : null;
+}
+
+function isConsignableForShop(shopType, itemId) {
+    const def = getItemDef(itemId);
+    if (!def || !isItemTradable(itemId)) return false;
+    if (shopType === 'weapon') return def.type === 'weapon';
+    if (shopType === 'armor') return def.type === 'armor';
+    if (shopType === 'grocery') return def.type === 'material';
+    if (shopType === 'item') {
+        if (def.type === 'capture_ball') return true;
+        if (def.type === 'consumable') {
+            const eff = def.effect || {};
+            return eff.hp != null || eff.mp != null;
+        }
+        return false;
+    }
+    return false;
+}
+
+function consignRejectMessage(shopType) {
+    if (shopType === 'weapon') return '只可寄賣武器';
+    if (shopType === 'armor') return '只可寄賣防具';
+    if (shopType === 'grocery') return '只可寄賣材料';
+    if (shopType === 'item') return '只可寄賣藥水或封印球';
+    return '此物品不可寄賣';
+}
+
+function consignFeeForPrice(price) {
+    return Math.ceil(Math.max(1, price) * SHOP_CONSIGN_FEE_RATE);
+}
+
+function parsePetJsonField(value, fallback) {
+    if (value == null || value === '') return fallback;
+    if (typeof value === 'object') return value;
+    try {
+        return JSON.parse(value);
+    } catch (_) {
+        return fallback;
+    }
+}
+
+function formatPetConsignment(row, extras = {}) {
+    const expiresAt = row.expires_at ? new Date(row.expires_at) : null;
+    const now = Date.now();
+    const remainingMs = expiresAt ? Math.max(0, expiresAt.getTime() - now) : 0;
+    const expired = expiresAt ? expiresAt.getTime() < now : false;
+    const bp = parsePetJsonField(row.bp, {});
+    const aiCommands = parsePetJsonField(row.ai_commands, []);
+    const monsterAttrs = parsePetJsonField(row.monster_attrs_json, null);
+    const skills = parsePetJsonField(row.skills_json, null);
+    const monsterBase = MonsterDB && MonsterDB[row.monster_id] ? MonsterDB[row.monster_id] : null;
+    const petName = row.pet_name || monsterBase?.name || `神秘魔物(ID:${row.monster_id})`;
+    return {
+        id: Number(row.id),
+        sourcePetId: row.source_pet_id != null ? Number(row.source_pet_id) : null,
+        monsterId: row.monster_id,
+        petName,
+        level: Number(row.level) || 1,
+        hp: Number(row.hp) || 0,
+        mp: Number(row.mp) || 0,
+        exp: Number(row.exp) || 0,
+        bp,
+        aiCommands: Array.isArray(aiCommands) ? aiCommands : [],
+        scale: normalizePetScale(row.scale, 1),
+        skin: row.skin || null,
+        attributes: monsterAttrs || monsterBase?.attributes || null,
+        skills,
+        creatorName: row.creator_name || null,
+        price: Number(row.price),
+        feePaid: Number(row.fee_paid),
+        status: row.status,
+        sellerUsername: row.seller_username,
+        sellerCharName: row.seller_char_name || row.seller_username,
+        sellerCharId: Number(row.seller_char_id) || 0,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+        soldAt: row.sold_at || null,
+        remainingMs,
+        expired: expired && row.status === 'active',
+        race: monsterBase?.race || null,
+        ...extras,
+    };
+}
+
+async function insertPetFromConsignRow(row, ownerId, { run }) {
+    const bpJson = typeof row.bp === 'string' ? row.bp : JSON.stringify(parsePetJsonField(row.bp, {}));
+    const cmdsJson = typeof row.ai_commands === 'string'
+        ? row.ai_commands
+        : JSON.stringify(parsePetJsonField(row.ai_commands, []));
+    const attrsJson = row.monster_attrs_json == null
+        ? null
+        : (typeof row.monster_attrs_json === 'string'
+            ? row.monster_attrs_json
+            : JSON.stringify(row.monster_attrs_json));
+    const skillsJson = row.skills_json == null
+        ? null
+        : (typeof row.skills_json === 'string'
+            ? row.skills_json
+            : JSON.stringify(row.skills_json));
+    const ins = await run(
+        `INSERT INTO Player_Pets (
+            owner_id, monster_id, pet_name, creator_name, level, hp, mp, exp, bp,
+            is_active, ai_commands, scale, skin, monster_attrs_json, skills_json,
+            captured_level, captured_hp, captured_mp, captured_at, in_bank, bank_slot
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)`,
+        [
+            ownerId,
+            row.monster_id,
+            row.pet_name,
+            row.creator_name || null,
+            Number(row.level) || 1,
+            Number(row.hp) || 1,
+            Number(row.mp) || 0,
+            Number(row.exp) || 0,
+            bpJson,
+            cmdsJson,
+            normalizePetScale(row.scale, 1),
+            row.skin || null,
+            attrsJson,
+            skillsJson,
+            row.captured_level != null ? Number(row.captured_level) : (Number(row.level) || 1),
+            row.captured_hp != null ? Number(row.captured_hp) : null,
+            row.captured_mp != null ? Number(row.captured_mp) : null,
+            row.captured_at || null,
+        ]
+    );
+    return ins.lastID;
+}
+
+async function softExpirePetConsignments({ all, run }, limit = 20) {
+    const expired = await all(
+        `SELECT * FROM Pet_Consignments
+         WHERE status = 'active' AND expires_at < NOW()
+         ORDER BY id ASC LIMIT ?`,
+        [limit]
+    );
+    for (const row of expired) {
+        try {
+            await insertPetFromConsignRow(row, row.seller_char_id, { run });
+            await run(`UPDATE Pet_Consignments SET status = 'expired' WHERE id = ?`, [row.id]);
+        } catch (e) {
+            console.warn('[pet-consign] soft-expire failed', row.id, e.message);
+        }
+    }
+}
+
+function formatConsignmentListing(row, { includeExpiredFlag = false } = {}) {
+    const expiresAt = row.expires_at ? new Date(row.expires_at) : null;
+    const now = Date.now();
+    const expired = expiresAt ? expiresAt.getTime() < now : false;
+    const remainingMs = expiresAt ? Math.max(0, expiresAt.getTime() - now) : 0;
+    const out = {
+        id: Number(row.id),
+        shopType: row.shop_type || 'weapon',
+        itemId: Number(row.item_id),
+        quantity: Number(row.quantity) || 1,
+        price: Number(row.price),
+        feePaid: Number(row.fee_paid),
+        status: row.status,
+        sellerUsername: row.seller_username,
+        sellerCharName: row.seller_char_name || row.seller_username,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+        soldAt: row.sold_at || null,
+        remainingMs,
+        name: getItemDisplayName(row.item_id),
+        iconID: getItemDisplayIconId(row.item_id),
+        stats: {
+            currentDur: row.current_dur,
+            maxDur: row.max_dur,
+            atk: row.atk,
+            def: row.def,
+            ext_mag: row.ext_mag,
+            ext_str: row.ext_str,
+            ext_tgh: row.ext_tgh,
+            ext_agi: row.ext_agi,
+            ext_vit: row.ext_vit,
+            creator_name: row.creator_name,
+        },
+    };
+    if (includeExpiredFlag) out.expired = expired && row.status === 'active';
+    return out;
+}
+
+async function grantInventorySnapshot(username, snap, tx) {
+    const { all, run } = tx;
+    const itemId = Number(snap.item_id);
+    const qty = Math.max(1, Number(snap.quantity) || 1);
+    const meta = getItemStackMeta(itemId);
+    if (meta.stackable !== false) {
+        return grantShopItem(username, itemId, qty, tx);
+    }
+    const slot = await findEmptyBagSlot(all, username);
+    if (slot == null) throw new Error('背包已滿');
+    await run(
+        `INSERT INTO Player_Inventory (
+            username, item_id, slot_id, quantity,
+            current_dur, max_dur, atk, def,
+            ext_mag, ext_str, ext_tgh, ext_agi, ext_vit, creator_name
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+            username,
+            itemId,
+            slot,
+            1,
+            snap.current_dur ?? null,
+            snap.max_dur ?? null,
+            snap.atk ?? 0,
+            snap.def ?? 0,
+            snap.ext_mag ?? 0,
+            snap.ext_str ?? 0,
+            snap.ext_tgh ?? 0,
+            snap.ext_agi ?? 0,
+            snap.ext_vit ?? 0,
+            snap.creator_name || null,
+        ]
+    );
+    return { itemId, slotId: slot, quantity: 1 };
+}
+
 function getItemDisplayName(itemId) {
     const id = parseInt(itemId, 10);
     const db = loadItemDatabase();
@@ -1051,6 +1433,15 @@ const ITEM_SHOP_BUY_PRICES = {
     322: 40,
     331: 20,
     332: 40,
+    741: 10000,
+    742: 10000,
+    743: 10000,
+    744: 10000,
+    800: 5000,
+    801: 3000,
+    802: 3000,
+    803: 3000,
+    804: 3000,
 };
 
 const ITEM_USE_EFFECTS = {
@@ -1348,7 +1739,10 @@ async function countEmptyBagSlots(all, username) {
 }
 
 async function countPlayerPets(all, charId) {
-    const rows = await all('SELECT COUNT(*) AS cnt FROM Player_Pets WHERE owner_id = ?', [charId]);
+    const rows = await all(
+        'SELECT COUNT(*) AS cnt FROM Player_Pets WHERE owner_id = ? AND COALESCE(in_bank, 0) = 0',
+        [charId]
+    );
     return Number(rows[0]?.cnt) || 0;
 }
 
@@ -1749,6 +2143,41 @@ async function initializeDatabase() {
                 KEY idx_char_period (char_id, period_key)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         `);
+        await dbPromise.query(`
+            CREATE TABLE IF NOT EXISTS Weapon_Consignments (
+                id INT NOT NULL AUTO_INCREMENT,
+                seller_username VARCHAR(64) NOT NULL,
+                seller_char_name VARCHAR(64) NOT NULL,
+                shop_type VARCHAR(16) NOT NULL DEFAULT 'weapon',
+                item_id INT NOT NULL,
+                quantity INT NOT NULL DEFAULT 1,
+                current_dur INT DEFAULT NULL,
+                max_dur INT DEFAULT NULL,
+                atk INT DEFAULT 0,
+                def INT DEFAULT 0,
+                ext_mag INT DEFAULT 0,
+                ext_str INT DEFAULT 0,
+                ext_tgh INT DEFAULT 0,
+                ext_agi INT DEFAULT 0,
+                ext_vit INT DEFAULT 0,
+                creator_name VARCHAR(64) DEFAULT NULL,
+                price INT NOT NULL,
+                fee_paid INT NOT NULL,
+                status ENUM('active','sold','reclaimed','claimed') NOT NULL DEFAULT 'active',
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                expires_at DATETIME NOT NULL,
+                sold_at DATETIME DEFAULT NULL,
+                PRIMARY KEY (id),
+                KEY idx_status_expires (status, expires_at),
+                KEY idx_seller_status (seller_username, status)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        `);
+        await dbPromise.query(
+            `ALTER TABLE Weapon_Consignments ADD COLUMN IF NOT EXISTS shop_type VARCHAR(16) NOT NULL DEFAULT 'weapon'`
+        );
+        await dbPromise.query(
+            `ALTER TABLE Weapon_Consignments ADD INDEX IF NOT EXISTS idx_shop_status_expires (shop_type, status, expires_at)`
+        );
         await dbPromise.query(`ALTER TABLE Player_Skills ADD INDEX IF NOT EXISTS idx_char_skill (char_id, skill_id)`);
 await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_user_slot (username, slot_id)`);
 await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_user_item (username, item_id)`);
@@ -1760,6 +2189,94 @@ await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS captured_hp INT DEFAULT NULL`);
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS captured_mp INT DEFAULT NULL`);
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS captured_at DATETIME DEFAULT NULL`);
+        await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS in_bank TINYINT(1) NOT NULL DEFAULT 0`);
+        await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS bank_slot INT DEFAULT NULL`);
+        try {
+            await dbPromise.query(
+                'ALTER TABLE users ADD COLUMN bank_unlocked tinyint(1) NOT NULL DEFAULT 0'
+            );
+        } catch (err) {
+            if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+        }
+        await dbPromise.query(`
+            CREATE TABLE IF NOT EXISTS Player_Bank_Items (
+                id INT NOT NULL AUTO_INCREMENT,
+                username VARCHAR(64) NOT NULL,
+                slot_id INT NOT NULL,
+                item_id INT NOT NULL,
+                quantity INT NOT NULL DEFAULT 1,
+                current_dur INT DEFAULT NULL,
+                max_dur INT DEFAULT NULL,
+                atk INT DEFAULT 0,
+                def INT DEFAULT 0,
+                ext_mag INT DEFAULT 0,
+                ext_str INT DEFAULT 0,
+                ext_tgh INT DEFAULT 0,
+                ext_agi INT DEFAULT 0,
+                ext_vit INT DEFAULT 0,
+                creator_name VARCHAR(64) DEFAULT NULL,
+                deposited_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_user_bank_slot (username, slot_id),
+                KEY idx_bank_user (username)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        `);
+        await dbPromise.query(`
+            CREATE TABLE IF NOT EXISTS Player_Commissions (
+                id INT NOT NULL AUTO_INCREMENT,
+                publisher_username VARCHAR(64) NOT NULL,
+                publisher_char_name VARCHAR(64) NOT NULL,
+                publisher_char_id INT NOT NULL,
+                item_id INT NOT NULL,
+                target_qty INT NOT NULL,
+                filled_qty INT NOT NULL DEFAULT 0,
+                unit_price INT NOT NULL,
+                escrow_remaining INT NOT NULL,
+                fee_paid INT NOT NULL,
+                required_rank INT NOT NULL DEFAULT 0,
+                status ENUM('active','filled','cancelled','expired','claimed') NOT NULL DEFAULT 'active',
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                expires_at DATETIME NOT NULL,
+                PRIMARY KEY (id),
+                KEY idx_pc_status_expires (status, expires_at),
+                KEY idx_pc_publisher_status (publisher_username, status)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        `);
+        await dbPromise.query(`
+            CREATE TABLE IF NOT EXISTS Pet_Consignments (
+                id INT NOT NULL AUTO_INCREMENT,
+                seller_username VARCHAR(64) NOT NULL,
+                seller_char_name VARCHAR(64) NOT NULL,
+                seller_char_id INT NOT NULL,
+                source_pet_id INT DEFAULT NULL,
+                monster_id VARCHAR(64) NOT NULL,
+                pet_name VARCHAR(64) DEFAULT NULL,
+                creator_name VARCHAR(64) DEFAULT NULL,
+                level INT NOT NULL DEFAULT 1,
+                hp INT NOT NULL DEFAULT 1,
+                mp INT NOT NULL DEFAULT 0,
+                exp INT NOT NULL DEFAULT 0,
+                bp TEXT DEFAULT NULL,
+                ai_commands TEXT DEFAULT NULL,
+                scale DECIMAL(3,2) NOT NULL DEFAULT 1.00,
+                skin VARCHAR(64) DEFAULT NULL,
+                monster_attrs_json TEXT DEFAULT NULL,
+                skills_json TEXT DEFAULT NULL,
+                captured_level INT DEFAULT NULL,
+                captured_hp INT DEFAULT NULL,
+                captured_mp INT DEFAULT NULL,
+                captured_at DATETIME DEFAULT NULL,
+                price INT NOT NULL,
+                fee_paid INT NOT NULL,
+                status ENUM('active','sold','reclaimed','claimed','expired') NOT NULL DEFAULT 'active',
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                expires_at DATETIME NOT NULL,
+                sold_at DATETIME DEFAULT NULL,
+                PRIMARY KEY (id),
+                KEY idx_petc_status_expires (status, expires_at),
+                KEY idx_petc_seller_status (seller_username, status)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        `);
         console.log('--- 🐬 MariaDB Connected & Link OK ---');
         await ensureSkillSchema();
         await ensureSkillDefinitionsSeed();
@@ -3114,6 +3631,1393 @@ app.post('/shop-sell', async (req, res) => {
     }
 });
 
+app.get(['/shop-consign/market', '/weapon-consign/market'], async (req, res) => {
+    const shopType = normalizeConsignShopType(req.query.shopType || req.query.shop || 'weapon');
+    if (!shopType) {
+        return res.status(400).json({ success: false, message: '無效的商店類型' });
+    }
+    try {
+        const rows = await dbAll(
+            `SELECT * FROM Weapon_Consignments
+             WHERE status = 'active' AND expires_at > NOW() AND shop_type = ?
+             ORDER BY expires_at ASC
+             LIMIT 200`,
+            [shopType]
+        );
+        res.json({
+            success: true,
+            shopType,
+            listings: rows.map((r) => formatConsignmentListing(r)),
+        });
+    } catch (err) {
+        console.error('[API /shop-consign/market]', err);
+        res.status(500).json({ success: false, message: 'DB error' });
+    }
+});
+
+app.get(['/shop-consign/mine', '/weapon-consign/mine'], async (req, res) => {
+    const username = req.query.username;
+    const shopType = normalizeConsignShopType(req.query.shopType || req.query.shop || 'weapon');
+    if (!username || !shopType) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const rows = await dbAll(
+            `SELECT * FROM Weapon_Consignments
+             WHERE seller_username = ?
+               AND shop_type = ?
+               AND status IN ('active', 'sold')
+             ORDER BY
+               CASE status WHEN 'sold' THEN 0 ELSE 1 END,
+               expires_at ASC
+             LIMIT 50`,
+            [username, shopType]
+        );
+        res.json({
+            success: true,
+            shopType,
+            listings: rows.map((r) => formatConsignmentListing(r, { includeExpiredFlag: true })),
+            maxSlots: SHOP_CONSIGN_MAX,
+        });
+    } catch (err) {
+        console.error('[API /shop-consign/mine]', err);
+        res.status(500).json({ success: false, message: 'DB error' });
+    }
+});
+
+app.post(['/shop-consign/list', '/weapon-consign/list'], async (req, res) => {
+    const { username, instanceId, price, quantity, shopType: rawShopType } = req.body;
+    const shopType = normalizeConsignShopType(rawShopType || 'weapon');
+    const instId = parseInt(instanceId, 10);
+    const askPrice = parseInt(price, 10);
+    const askQty = Math.max(1, parseInt(quantity, 10) || 1);
+    if (!username || !instId || !askPrice || askPrice < 1 || !shopType) {
+        return res.status(400).json({ success: false, message: '參數不全或售價無效' });
+    }
+    if (askPrice > 99999999) {
+        return res.status(400).json({ success: false, message: '售價過高' });
+    }
+    const fee = consignFeeForPrice(askPrice);
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const activeRows = await all(
+                `SELECT COUNT(*) AS cnt FROM Weapon_Consignments
+                 WHERE seller_username = ? AND shop_type = ? AND status IN ('active', 'sold')`,
+                [username, shopType]
+            );
+            const activeCnt = Number(activeRows[0]?.cnt) || 0;
+            if (activeCnt >= SHOP_CONSIGN_MAX) {
+                return { success: false, message: `寄賣欄已滿（最多 ${SHOP_CONSIGN_MAX} 格）` };
+            }
+
+            const invRows = await all(
+                'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ? FOR UPDATE',
+                [instId, username]
+            );
+            if (invRows.length === 0) return { success: false, message: '找不到物品' };
+            const inv = invRows[0];
+            const slot = Number(inv.slot_id);
+            if (slot < 0 || slot > 19) return { success: false, message: '請先卸下裝備再寄賣' };
+            const itemId = Number(inv.item_id);
+            if (!isConsignableForShop(shopType, itemId)) {
+                return { success: false, message: consignRejectMessage(shopType) };
+            }
+            const have = Number(inv.quantity) || 1;
+            const meta = getItemStackMeta(itemId);
+            let qty = askQty;
+            if (meta.stackable === false) {
+                if (askQty !== 1) return { success: false, message: '此物品只能整件寄賣' };
+                qty = 1;
+            } else if (qty > have) {
+                return { success: false, message: '數量不足' };
+            }
+
+            const userRows = await all(
+                'SELECT gold, char_name FROM users WHERE username = ? FOR UPDATE',
+                [username]
+            );
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            let gold = userRows[0].gold ?? 0;
+            if (gold < fee) {
+                return { success: false, message: `金幣不足，需先付手續費 ${fee}G` };
+            }
+            gold -= fee;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+
+            if (qty >= have) {
+                await run(
+                    'DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                    [instId, username]
+                );
+            } else {
+                await run(
+                    'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
+                    [qty, instId, username]
+                );
+            }
+
+            const charName = userRows[0].char_name || username;
+            const ins = await run(
+                `INSERT INTO Weapon_Consignments (
+                    seller_username, seller_char_name, shop_type,
+                    item_id, quantity, current_dur, max_dur,
+                    atk, def, ext_mag, ext_str, ext_tgh, ext_agi, ext_vit, creator_name,
+                    price, fee_paid, status, expires_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', DATE_ADD(NOW(), INTERVAL ${SHOP_CONSIGN_DAYS} DAY))`,
+                [
+                    username,
+                    charName,
+                    shopType,
+                    itemId,
+                    qty,
+                    inv.current_dur ?? null,
+                    inv.max_dur ?? null,
+                    inv.atk ?? 0,
+                    inv.def ?? 0,
+                    inv.ext_mag ?? 0,
+                    inv.ext_str ?? 0,
+                    inv.ext_tgh ?? 0,
+                    inv.ext_agi ?? 0,
+                    inv.ext_vit ?? 0,
+                    inv.creator_name || null,
+                    askPrice,
+                    fee,
+                ]
+            );
+
+            const listingRows = await all('SELECT * FROM Weapon_Consignments WHERE id = ?', [ins.lastID]);
+            return {
+                success: true,
+                gold,
+                fee,
+                listing: listingRows[0]
+                    ? formatConsignmentListing(listingRows[0], { includeExpiredFlag: true })
+                    : null,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /shop-consign/list]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post(['/shop-consign/buy', '/weapon-consign/buy'], async (req, res) => {
+    const { username, listingId } = req.body;
+    const lid = parseInt(listingId, 10);
+    if (!username || !lid) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const listRows = await all(
+                'SELECT * FROM Weapon_Consignments WHERE id = ? FOR UPDATE',
+                [lid]
+            );
+            if (listRows.length === 0) return { success: false, message: '找不到寄賣物' };
+            const listing = listRows[0];
+            if (listing.status !== 'active') {
+                return { success: false, message: '此寄賣已不可購買' };
+            }
+            if (new Date(listing.expires_at).getTime() < Date.now()) {
+                return { success: false, message: '此寄賣已過期' };
+            }
+            if (listing.seller_username === username) {
+                return { success: false, message: '不可購買自己的寄賣' };
+            }
+
+            const price = Number(listing.price);
+            const userRows = await all(
+                'SELECT gold FROM users WHERE username = ? FOR UPDATE',
+                [username]
+            );
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            let gold = userRows[0].gold ?? 0;
+            if (gold < price) {
+                return { success: false, message: `金幣不足 ${price}G` };
+            }
+            gold -= price;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+
+            await grantInventorySnapshot(username, listing, { all, run });
+            await run(
+                `UPDATE Weapon_Consignments
+                 SET status = 'sold', sold_at = NOW()
+                 WHERE id = ?`,
+                [lid]
+            );
+
+            return {
+                success: true,
+                gold,
+                price,
+                itemId: Number(listing.item_id),
+                itemName: getItemDisplayName(listing.item_id),
+                quantity: Number(listing.quantity) || 1,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /shop-consign/buy]', err);
+        const msg = err.message === '背包已滿' ? '背包已滿' : (err.message || 'DB error');
+        res.status(err.message === '背包已滿' ? 400 : 500).json({ success: false, message: msg });
+    }
+});
+
+app.post(['/shop-consign/reclaim', '/weapon-consign/reclaim'], async (req, res) => {
+    const { username, listingId } = req.body;
+    const lid = parseInt(listingId, 10);
+    if (!username || !lid) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const listRows = await all(
+                'SELECT * FROM Weapon_Consignments WHERE id = ? FOR UPDATE',
+                [lid]
+            );
+            if (listRows.length === 0) return { success: false, message: '找不到寄賣物' };
+            const listing = listRows[0];
+            if (listing.seller_username !== username) {
+                return { success: false, message: '無權操作' };
+            }
+            if (listing.status !== 'active') {
+                return { success: false, message: '此寄賣無法收回' };
+            }
+
+            await grantInventorySnapshot(username, listing, { all, run });
+            await run(
+                `UPDATE Weapon_Consignments SET status = 'reclaimed' WHERE id = ?`,
+                [lid]
+            );
+            return {
+                success: true,
+                itemId: Number(listing.item_id),
+                itemName: getItemDisplayName(listing.item_id),
+                quantity: Number(listing.quantity) || 1,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /shop-consign/reclaim]', err);
+        const msg = err.message === '背包已滿' ? '背包已滿' : (err.message || 'DB error');
+        res.status(err.message === '背包已滿' ? 400 : 500).json({ success: false, message: msg });
+    }
+});
+
+app.post(['/shop-consign/claim', '/weapon-consign/claim'], async (req, res) => {
+    const { username, listingId } = req.body;
+    const lid = parseInt(listingId, 10);
+    if (!username || !lid) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const listRows = await all(
+                'SELECT * FROM Weapon_Consignments WHERE id = ? FOR UPDATE',
+                [lid]
+            );
+            if (listRows.length === 0) return { success: false, message: '找不到寄賣物' };
+            const listing = listRows[0];
+            if (listing.seller_username !== username) {
+                return { success: false, message: '無權操作' };
+            }
+            if (listing.status !== 'sold') {
+                return { success: false, message: '尚未售出或已領取' };
+            }
+            const payout = Number(listing.price);
+            const userRows = await all(
+                'SELECT gold FROM users WHERE username = ? FOR UPDATE',
+                [username]
+            );
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            let gold = (userRows[0].gold ?? 0) + payout;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+            await run(
+                `UPDATE Weapon_Consignments SET status = 'claimed' WHERE id = ?`,
+                [lid]
+            );
+            return { success: true, gold, earned: payout };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /shop-consign/claim]', err);
+        res.status(500).json({ success: false, message: 'DB error' });
+    }
+});
+
+app.get('/pet-consign/market', async (req, res) => {
+    const username = String(req.query.username || '').trim();
+    try {
+        await withTransaction(async ({ all, run }) => {
+            await softExpirePetConsignments({ all, run });
+        });
+        const rows = await dbAll(
+            `SELECT * FROM Pet_Consignments
+             WHERE status = 'active' AND expires_at > NOW()
+             ORDER BY expires_at ASC
+             LIMIT 200`
+        );
+        const formatted = rows.map((r) => formatPetConsignment(r, {
+            isOwn: username ? r.seller_username === username : false,
+        }));
+        const byExpiring = [...formatted];
+        const byNewest = [...formatted].sort((a, b) => {
+            const at = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const bt = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return bt - at;
+        });
+        res.json({ success: true, byExpiring, byNewest });
+    } catch (err) {
+        console.error('[API /pet-consign/market]', err);
+        res.status(500).json({ success: false, message: 'DB error' });
+    }
+});
+
+app.get('/pet-consign/mine', async (req, res) => {
+    const username = String(req.query.username || '').trim();
+    const charId = parseInt(req.query.charId, 10);
+    if (!username || !charId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        await withTransaction(async ({ all, run }) => {
+            await softExpirePetConsignments({ all, run });
+        });
+        const rows = await dbAll(
+            `SELECT * FROM Pet_Consignments
+             WHERE seller_username = ?
+               AND status IN ('active', 'sold')
+             ORDER BY
+               CASE status WHEN 'sold' THEN 0 ELSE 1 END,
+               expires_at ASC
+             LIMIT 20`,
+            [username]
+        );
+        const ownedRows = await dbAll(
+            `SELECT * FROM Player_Pets
+             WHERE owner_id = ? AND COALESCE(in_bank, 0) = 0
+             ORDER BY pet_id ASC`,
+            [charId]
+        );
+        const pets = ownedRows.map((pet) => {
+            const fmt = formatBankPetRow(pet);
+            let commands = [];
+            try {
+                commands = parsePetJsonField(pet.ai_commands, []);
+            } catch (_) {}
+            return { ...fmt, ai_commands: Array.isArray(commands) ? commands : [] };
+        });
+        const userRows = await dbAll('SELECT gold FROM users WHERE username = ?', [username]);
+        res.json({
+            success: true,
+            listings: rows.map((r) => formatPetConsignment(r)),
+            pets,
+            maxSlots: PET_CONSIGN_MAX,
+            gold: userRows[0]?.gold ?? 0,
+        });
+    } catch (err) {
+        console.error('[API /pet-consign/mine]', err);
+        res.status(500).json({ success: false, message: 'DB error' });
+    }
+});
+
+app.post('/pet-consign/list', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const charId = parseInt(req.body?.charId, 10);
+    const petId = parseInt(req.body?.petId, 10);
+    const askPrice = parseInt(req.body?.price, 10);
+    if (!username || !charId || !petId || !askPrice || askPrice < 1) {
+        return res.status(400).json({ success: false, message: '參數不全或售價無效' });
+    }
+    if (askPrice > 99999999) {
+        return res.status(400).json({ success: false, message: '售價過高' });
+    }
+    const fee = consignFeeForPrice(askPrice);
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all(
+                'SELECT id, gold, char_name FROM users WHERE username = ? AND id = ? FOR UPDATE',
+                [username, charId]
+            );
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            const user = userRows[0];
+
+            const activeRows = await all(
+                `SELECT COUNT(*) AS cnt FROM Pet_Consignments
+                 WHERE seller_username = ? AND status IN ('active', 'sold')`,
+                [username]
+            );
+            if ((Number(activeRows[0]?.cnt) || 0) >= PET_CONSIGN_MAX) {
+                return { success: false, message: `寄賣欄已滿（最多 ${PET_CONSIGN_MAX} 格）` };
+            }
+
+            const petRows = await all(
+                'SELECT * FROM Player_Pets WHERE pet_id = ? AND owner_id = ? FOR UPDATE',
+                [petId, charId]
+            );
+            if (!petRows.length) return { success: false, message: '找不到寵物' };
+            const pet = petRows[0];
+            if (Number(pet.is_active) === 1) {
+                return { success: false, message: '出戰中寵物不可寄賣，請先收回' };
+            }
+            if (Number(pet.in_bank) === 1) {
+                return { success: false, message: '銀行中寵物不可寄賣' };
+            }
+
+            let gold = user.gold ?? 0;
+            if (gold < fee) {
+                return { success: false, message: `金幣不足，需先付手續費 ${fee}G` };
+            }
+            gold -= fee;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+
+            const bpJson = typeof pet.bp === 'string' ? pet.bp : JSON.stringify(parsePetJsonField(pet.bp, {}));
+            let cmds = pet.ai_commands;
+            if (!cmds || cmds === '[]' || cmds === '') {
+                cmds = JSON.stringify(generateAndShuffleAICommands());
+            } else if (typeof cmds !== 'string') {
+                cmds = JSON.stringify(cmds);
+            }
+
+            const ins = await run(
+                `INSERT INTO Pet_Consignments (
+                    seller_username, seller_char_name, seller_char_id, source_pet_id,
+                    monster_id, pet_name, creator_name, level, hp, mp, exp, bp, ai_commands,
+                    scale, skin, monster_attrs_json, skills_json,
+                    captured_level, captured_hp, captured_mp, captured_at,
+                    price, fee_paid, status, expires_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active',
+                    DATE_ADD(NOW(), INTERVAL ${PET_CONSIGN_DAYS} DAY))`,
+                [
+                    username,
+                    user.char_name || username,
+                    charId,
+                    pet.pet_id,
+                    pet.monster_id,
+                    pet.pet_name,
+                    pet.creator_name || null,
+                    Number(pet.level) || 1,
+                    Number(pet.hp) || 1,
+                    Number(pet.mp) || 0,
+                    Number(pet.exp) || 0,
+                    bpJson,
+                    cmds,
+                    normalizePetScale(pet.scale, 1),
+                    pet.skin || null,
+                    pet.monster_attrs_json || null,
+                    pet.skills_json || null,
+                    pet.captured_level != null ? Number(pet.captured_level) : null,
+                    pet.captured_hp != null ? Number(pet.captured_hp) : null,
+                    pet.captured_mp != null ? Number(pet.captured_mp) : null,
+                    pet.captured_at || null,
+                    askPrice,
+                    fee,
+                ]
+            );
+
+            await run('DELETE FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+
+            const listingRows = await all('SELECT * FROM Pet_Consignments WHERE id = ?', [ins.lastID]);
+            return {
+                success: true,
+                gold,
+                fee,
+                listing: listingRows[0] ? formatPetConsignment(listingRows[0]) : null,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /pet-consign/list]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/pet-consign/buy', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const charId = parseInt(req.body?.charId, 10);
+    const listingId = parseInt(req.body?.listingId, 10);
+    if (!username || !charId || !listingId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const listRows = await all(
+                'SELECT * FROM Pet_Consignments WHERE id = ? FOR UPDATE',
+                [listingId]
+            );
+            if (!listRows.length) return { success: false, message: '找不到寄賣寵物' };
+            const listing = listRows[0];
+            if (listing.status !== 'active') {
+                return { success: false, message: '此寄賣已不可購買' };
+            }
+            if (new Date(listing.expires_at).getTime() < Date.now()) {
+                return { success: false, message: '此寄賣已過期' };
+            }
+            if (listing.seller_username === username) {
+                return { success: false, message: '不可購買自己的寄賣' };
+            }
+
+            const petCount = await countPlayerPets(all, charId);
+            if (petCount >= PET_OWN_MAX) {
+                return { success: false, message: `寵物欄已滿（最多 ${PET_OWN_MAX} 隻）` };
+            }
+
+            const price = Number(listing.price);
+            const userRows = await all(
+                'SELECT gold FROM users WHERE username = ? AND id = ? FOR UPDATE',
+                [username, charId]
+            );
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            let gold = userRows[0].gold ?? 0;
+            if (gold < price) {
+                return { success: false, message: `金幣不足 ${price}G` };
+            }
+            gold -= price;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+
+            const newPetId = await insertPetFromConsignRow(listing, charId, { run });
+            await run(
+                `UPDATE Pet_Consignments SET status = 'sold', sold_at = NOW() WHERE id = ?`,
+                [listingId]
+            );
+
+            return {
+                success: true,
+                gold,
+                price,
+                petId: newPetId,
+                petName: listing.pet_name || listing.monster_id,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /pet-consign/buy]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/pet-consign/reclaim', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const charId = parseInt(req.body?.charId, 10);
+    const listingId = parseInt(req.body?.listingId, 10);
+    if (!username || !charId || !listingId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const listRows = await all(
+                'SELECT * FROM Pet_Consignments WHERE id = ? FOR UPDATE',
+                [listingId]
+            );
+            if (!listRows.length) return { success: false, message: '找不到寄賣寵物' };
+            const listing = listRows[0];
+            if (listing.seller_username !== username || Number(listing.seller_char_id) !== charId) {
+                return { success: false, message: '無權操作' };
+            }
+            if (listing.status !== 'active') {
+                return { success: false, message: '此寄賣無法收回' };
+            }
+
+            const petCount = await countPlayerPets(all, charId);
+            if (petCount >= PET_OWN_MAX) {
+                return { success: false, message: `寵物欄已滿（最多 ${PET_OWN_MAX} 隻）` };
+            }
+
+            const newPetId = await insertPetFromConsignRow(listing, charId, { run });
+            await run(`UPDATE Pet_Consignments SET status = 'reclaimed' WHERE id = ?`, [listingId]);
+            return {
+                success: true,
+                petId: newPetId,
+                petName: listing.pet_name || listing.monster_id,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /pet-consign/reclaim]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/pet-consign/claim', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const listingId = parseInt(req.body?.listingId, 10);
+    if (!username || !listingId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const listRows = await all(
+                'SELECT * FROM Pet_Consignments WHERE id = ? FOR UPDATE',
+                [listingId]
+            );
+            if (!listRows.length) return { success: false, message: '找不到寄賣物' };
+            const listing = listRows[0];
+            if (listing.seller_username !== username) {
+                return { success: false, message: '無權操作' };
+            }
+            if (listing.status !== 'sold') {
+                return { success: false, message: '尚未售出或已領取' };
+            }
+            const payout = Number(listing.price);
+            const userRows = await all(
+                'SELECT gold FROM users WHERE username = ? FOR UPDATE',
+                [username]
+            );
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            let gold = (userRows[0].gold ?? 0) + payout;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+            await run(`UPDATE Pet_Consignments SET status = 'claimed' WHERE id = ?`, [listingId]);
+            return { success: true, gold, earned: payout };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /pet-consign/claim]', err);
+        res.status(500).json({ success: false, message: 'DB error' });
+    }
+});
+
+app.get('/bank/status', async (req, res) => {
+    const username = String(req.query.username || '').trim();
+    const charId = parseInt(req.query.charId, 10);
+    if (!username || !charId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const users = await dbAll(
+            'SELECT id, gold, bank_unlocked, char_name FROM users WHERE username = ? AND id = ?',
+            [username, charId]
+        );
+        if (!users.length) return res.status(404).json({ success: false, message: '找不到角色' });
+        const user = users[0];
+        const bankUnlocked = Number(user.bank_unlocked) === 1;
+        let items = [];
+        let petsOwned = [];
+        let petsBanked = [];
+        if (bankUnlocked) {
+            const itemRows = await dbAll(
+                'SELECT * FROM Player_Bank_Items WHERE username = ? ORDER BY slot_id ASC',
+                [username]
+            );
+            items = itemRows.map(formatBankItemRow);
+            const ownedRows = await dbAll(
+                'SELECT * FROM Player_Pets WHERE owner_id = ? AND COALESCE(in_bank, 0) = 0 ORDER BY pet_id ASC',
+                [charId]
+            );
+            petsOwned = ownedRows.map(formatBankPetRow);
+            const bankedRows = await dbAll(
+                'SELECT * FROM Player_Pets WHERE owner_id = ? AND COALESCE(in_bank, 0) = 1 ORDER BY bank_slot ASC',
+                [charId]
+            );
+            petsBanked = bankedRows.map(formatBankPetRow);
+        }
+        res.json({
+            success: true,
+            bankUnlocked,
+            gold: user.gold ?? 0,
+            itemSlots: BANK_ITEM_SLOTS,
+            petSlots: BANK_PET_SLOTS,
+            depositFee: BANK_DEPOSIT_FEE,
+            unlockFee: BANK_UNLOCK_FEE,
+            items,
+            petsOwned,
+            petsBanked,
+        });
+    } catch (err) {
+        console.error('[API /bank/status]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/bank/unlock', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const charId = parseInt(req.body?.charId, 10);
+    if (!username || !charId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const users = await all(
+                'SELECT id, gold, bank_unlocked FROM users WHERE username = ? AND id = ? FOR UPDATE',
+                [username, charId]
+            );
+            if (!users.length) return { success: false, message: '找不到角色' };
+            const user = users[0];
+            if (Number(user.bank_unlocked) === 1) {
+                return { success: true, bankUnlocked: true, gold: user.gold ?? 0, message: '已開通' };
+            }
+            let gold = user.gold ?? 0;
+            if (gold < BANK_UNLOCK_FEE) {
+                return { success: false, message: `金幣不足，開通需 ${BANK_UNLOCK_FEE}G` };
+            }
+            gold -= BANK_UNLOCK_FEE;
+            await run(
+                'UPDATE users SET gold = ?, bank_unlocked = 1 WHERE id = ? AND username = ?',
+                [gold, charId, username]
+            );
+            return {
+                success: true,
+                bankUnlocked: true,
+                gold,
+                fee: BANK_UNLOCK_FEE,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /bank/unlock]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/bank/deposit-item', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const charId = parseInt(req.body?.charId, 10);
+    const instId = parseInt(req.body?.instanceId, 10);
+    if (!username || !charId || !instId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const unlocked = await ensureBankUnlocked(all, username);
+            if (!unlocked.ok) return { success: false, message: unlocked.message };
+            if (Number(unlocked.user.id) !== charId) return { success: false, message: '角色不符' };
+
+            const bankSlot = await findEmptyBankItemSlot(all, username);
+            if (bankSlot == null) {
+                return { success: false, message: `銀行物品欄已滿（最多 ${BANK_ITEM_SLOTS} 格）` };
+            }
+
+            const invRows = await all(
+                'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ? FOR UPDATE',
+                [instId, username]
+            );
+            if (!invRows.length) return { success: false, message: '找不到物品' };
+            const inv = invRows[0];
+            const slot = Number(inv.slot_id);
+            if (slot < 0 || slot > 19) return { success: false, message: '請先卸下裝備再寄存' };
+
+            const userRows = await all(
+                'SELECT gold FROM users WHERE username = ? FOR UPDATE',
+                [username]
+            );
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            let gold = userRows[0].gold ?? 0;
+            if (gold < BANK_DEPOSIT_FEE) {
+                return { success: false, message: `金幣不足，需手續費 ${BANK_DEPOSIT_FEE}G` };
+            }
+            gold -= BANK_DEPOSIT_FEE;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+
+            await run(
+                `INSERT INTO Player_Bank_Items (
+                    username, slot_id, item_id, quantity,
+                    current_dur, max_dur, atk, def,
+                    ext_mag, ext_str, ext_tgh, ext_agi, ext_vit, creator_name
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    username,
+                    bankSlot,
+                    Number(inv.item_id),
+                    Math.max(1, Number(inv.quantity) || 1),
+                    inv.current_dur ?? null,
+                    inv.max_dur ?? null,
+                    inv.atk ?? 0,
+                    inv.def ?? 0,
+                    inv.ext_mag ?? 0,
+                    inv.ext_str ?? 0,
+                    inv.ext_tgh ?? 0,
+                    inv.ext_agi ?? 0,
+                    inv.ext_vit ?? 0,
+                    inv.creator_name || null,
+                ]
+            );
+            await run(
+                'DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                [instId, username]
+            );
+
+            const bankRows = await all(
+                'SELECT * FROM Player_Bank_Items WHERE username = ? AND slot_id = ?',
+                [username, bankSlot]
+            );
+            return {
+                success: true,
+                gold,
+                fee: BANK_DEPOSIT_FEE,
+                item: formatBankItemRow(bankRows[0]),
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /bank/deposit-item]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/bank/withdraw-item', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const charId = parseInt(req.body?.charId, 10);
+    const bankSlot = parseInt(req.body?.bankSlot, 10);
+    if (!username || !charId || !Number.isFinite(bankSlot) || bankSlot < 0 || bankSlot >= BANK_ITEM_SLOTS) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const unlocked = await ensureBankUnlocked(all, username);
+            if (!unlocked.ok) return { success: false, message: unlocked.message };
+            if (Number(unlocked.user.id) !== charId) return { success: false, message: '角色不符' };
+
+            const rows = await all(
+                'SELECT * FROM Player_Bank_Items WHERE username = ? AND slot_id = ? FOR UPDATE',
+                [username, bankSlot]
+            );
+            if (!rows.length) return { success: false, message: '銀行格是空的' };
+            const row = rows[0];
+            await grantInventorySnapshot(username, row, { all, run });
+            await run(
+                'DELETE FROM Player_Bank_Items WHERE username = ? AND slot_id = ?',
+                [username, bankSlot]
+            );
+            return {
+                success: true,
+                itemId: Number(row.item_id),
+                itemName: getItemDisplayName(row.item_id),
+                quantity: Math.max(1, Number(row.quantity) || 1),
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /bank/withdraw-item]', err);
+        const msg = err.message === '背包已滿' ? '背包已滿' : (err.message || 'DB error');
+        res.status(err.message === '背包已滿' ? 400 : 500).json({ success: false, message: msg });
+    }
+});
+
+app.post('/bank/deposit-pet', async (req, res) => {
+    const charId = parseInt(req.body?.charId, 10);
+    const petId = parseInt(req.body?.petId, 10);
+    const username = String(req.body?.username || '').trim();
+    if (!charId || !petId || !username) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const unlocked = await ensureBankUnlocked(all, username);
+            if (!unlocked.ok) return { success: false, message: unlocked.message };
+            if (Number(unlocked.user.id) !== charId) return { success: false, message: '角色不符' };
+
+            const bankSlot = await findEmptyBankPetSlot(all, charId);
+            if (bankSlot == null) {
+                return { success: false, message: `銀行寵物欄已滿（最多 ${BANK_PET_SLOTS} 格）` };
+            }
+
+            const petRows = await all(
+                'SELECT * FROM Player_Pets WHERE pet_id = ? AND owner_id = ? FOR UPDATE',
+                [petId, charId]
+            );
+            if (!petRows.length) return { success: false, message: '找不到寵物' };
+            const pet = petRows[0];
+            if (Number(pet.in_bank) === 1) return { success: false, message: '此寵物已在銀行' };
+            if (Number(pet.is_active) === 1) {
+                return { success: false, message: '請先收回出戰寵物再寄存' };
+            }
+
+            const userRows = await all(
+                'SELECT gold FROM users WHERE username = ? FOR UPDATE',
+                [username]
+            );
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            let gold = userRows[0].gold ?? 0;
+            if (gold < BANK_DEPOSIT_FEE) {
+                return { success: false, message: `金幣不足，需手續費 ${BANK_DEPOSIT_FEE}G` };
+            }
+            gold -= BANK_DEPOSIT_FEE;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+            await run(
+                'UPDATE Player_Pets SET is_active = 0, in_bank = 1, bank_slot = ? WHERE pet_id = ? AND owner_id = ?',
+                [bankSlot, petId, charId]
+            );
+
+            const updated = await all(
+                'SELECT * FROM Player_Pets WHERE pet_id = ? AND owner_id = ?',
+                [petId, charId]
+            );
+            return {
+                success: true,
+                gold,
+                fee: BANK_DEPOSIT_FEE,
+                pet: formatBankPetRow(updated[0]),
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /bank/deposit-pet]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/bank/withdraw-pet', async (req, res) => {
+    const charId = parseInt(req.body?.charId, 10);
+    const bankSlot = parseInt(req.body?.bankSlot, 10);
+    const username = String(req.body?.username || '').trim();
+    if (!charId || !username || !Number.isFinite(bankSlot) || bankSlot < 0 || bankSlot >= BANK_PET_SLOTS) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const unlocked = await ensureBankUnlocked(all, username);
+            if (!unlocked.ok) return { success: false, message: unlocked.message };
+            if (Number(unlocked.user.id) !== charId) return { success: false, message: '角色不符' };
+
+            const ownedCount = await countPlayerPets(all, charId);
+            if (ownedCount >= VILLAGE_CHIEF_MAX_PETS) {
+                return { success: false, message: `寵物欄已滿（最多 ${VILLAGE_CHIEF_MAX_PETS} 隻）` };
+            }
+
+            const petRows = await all(
+                'SELECT * FROM Player_Pets WHERE owner_id = ? AND COALESCE(in_bank, 0) = 1 AND bank_slot = ? FOR UPDATE',
+                [charId, bankSlot]
+            );
+            if (!petRows.length) return { success: false, message: '銀行格是空的' };
+            const pet = petRows[0];
+            await run(
+                'UPDATE Player_Pets SET in_bank = 0, bank_slot = NULL, is_active = 0 WHERE pet_id = ? AND owner_id = ?',
+                [pet.pet_id, charId]
+            );
+            const updated = await all(
+                'SELECT * FROM Player_Pets WHERE pet_id = ? AND owner_id = ?',
+                [pet.pet_id, charId]
+            );
+            return {
+                success: true,
+                pet: formatBankPetRow(updated[0]),
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /bank/withdraw-pet]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.get('/player-commission/market', async (req, res) => {
+    const charId = parseInt(req.query.charId, 10);
+    const username = String(req.query.username || '').trim();
+    if (!charId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const userRows = await dbAll(
+            'SELECT id, username, is_adventurer, reputation FROM users WHERE id = ?',
+            [charId]
+        );
+        if (!userRows.length) return res.status(404).json({ success: false, message: '找不到角色' });
+        const user = userRows[0];
+        const isAdventurer = user.is_adventurer === 1;
+        if (!isAdventurer) {
+            return res.json({
+                success: true,
+                isAdventurer: false,
+                advRank: 0,
+                byExpiring: [],
+                byNewest: [],
+            });
+        }
+        const advRank = computeAdvRank(user.reputation || 0, true).rank;
+        const uname = username || user.username;
+
+        await withTransaction(async ({ all, run }) => {
+            const expired = await all(
+                `SELECT * FROM Player_Commissions
+                 WHERE status = 'active' AND expires_at < NOW()
+                 ORDER BY id ASC LIMIT 20`
+            );
+            for (const row of expired) {
+                try {
+                    await settleExpiredCommissionRow(row, { all, run });
+                } catch (e) {
+                    console.warn('[player-commission] soft-expire failed', row.id, e.message);
+                }
+            }
+        });
+
+        const rows = await dbAll(
+            `SELECT * FROM Player_Commissions
+             WHERE status = 'active' AND expires_at > NOW()
+             ORDER BY expires_at ASC`
+        );
+        const formatted = [];
+        for (const row of rows) {
+            const ownedQty = await countBagItemQty(
+                (sql, params) => dbAll(sql, params),
+                uname,
+                row.item_id
+            );
+            const requiredRank = Math.max(0, Number(row.required_rank) || 0);
+            const locked = requiredRank > 0 && advRank < requiredRank;
+            formatted.push(formatPlayerCommission(row, {
+                ownedQty,
+                locked,
+                isOwn: row.publisher_username === uname,
+            }));
+        }
+        const byExpiring = [...formatted].sort((a, b) => a.remainingMs - b.remainingMs);
+        const byNewest = [...formatted].sort((a, b) => {
+            const ta = new Date(a.createdAt).getTime();
+            const tb = new Date(b.createdAt).getTime();
+            return tb - ta;
+        });
+        res.json({
+            success: true,
+            isAdventurer: true,
+            advRank,
+            byExpiring,
+            byNewest,
+        });
+    } catch (err) {
+        console.error('[API /player-commission/market]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.get('/player-commission/mine', async (req, res) => {
+    const username = String(req.query.username || '').trim();
+    const charId = parseInt(req.query.charId, 10);
+    if (!username || !charId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        await withTransaction(async ({ all, run }) => {
+            const expired = await all(
+                `SELECT * FROM Player_Commissions
+                 WHERE publisher_username = ? AND status = 'active' AND expires_at < NOW()`,
+                [username]
+            );
+            for (const row of expired) {
+                await settleExpiredCommissionRow(row, { all, run });
+            }
+        });
+        const rows = await dbAll(
+            `SELECT * FROM Player_Commissions
+             WHERE publisher_username = ? AND status IN ('active', 'filled')
+             ORDER BY FIELD(status, 'filled', 'active'), created_at DESC`,
+            [username]
+        );
+        const listings = rows.map((r) => formatPlayerCommission(r));
+        res.json({
+            success: true,
+            listings,
+            maxSlots: COMMISSION_MAX_SLOTS,
+        });
+    } catch (err) {
+        console.error('[API /player-commission/mine]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/player-commission/publish', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const charId = parseInt(req.body?.charId, 10);
+    const itemId = parseInt(req.body?.itemId, 10);
+    const targetQty = Math.max(1, parseInt(req.body?.targetQty, 10) || 1);
+    const unitPrice = Math.max(1, parseInt(req.body?.unitPrice, 10) || 1);
+    const requiredRank = Math.max(0, Math.min(8, parseInt(req.body?.requiredRank, 10) || 0));
+    if (!username || !charId || !itemId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    if (targetQty > COMMISSION_MAX_QTY) {
+        return res.status(400).json({ success: false, message: `收集數量最多 ${COMMISSION_MAX_QTY}` });
+    }
+    if (unitPrice > 99999999) {
+        return res.status(400).json({ success: false, message: '單價過高' });
+    }
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all(
+                'SELECT id, username, char_name, gold, is_adventurer FROM users WHERE id = ? AND username = ? FOR UPDATE',
+                [charId, username]
+            );
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            const user = userRows[0];
+            if (user.is_adventurer !== 1) return { success: false, message: '請先註冊成為冒險者' };
+
+            const openRows = await all(
+                `SELECT COUNT(*) AS cnt FROM Player_Commissions
+                 WHERE publisher_username = ? AND status IN ('active', 'filled')`,
+                [username]
+            );
+            if ((Number(openRows[0]?.cnt) || 0) >= COMMISSION_MAX_SLOTS) {
+                return { success: false, message: `委託欄已滿（最多 ${COMMISSION_MAX_SLOTS} 項）` };
+            }
+
+            const have = await countBagItemQty(all, username, itemId);
+            if (have < 1) return { success: false, message: '背包沒有該物品，無法作為樣板發佈' };
+
+            const escrowTotal = targetQty * unitPrice;
+            const fee = commissionFeeForEscrow(escrowTotal);
+            const debit = escrowTotal + fee;
+            let gold = user.gold ?? 0;
+            if (gold < debit) {
+                return { success: false, message: `金幣不足，需按金 ${escrowTotal}G + 手續費 ${fee}G` };
+            }
+            gold -= debit;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+
+            const ins = await run(
+                `INSERT INTO Player_Commissions (
+                    publisher_username, publisher_char_name, publisher_char_id,
+                    item_id, target_qty, filled_qty, unit_price, escrow_remaining, fee_paid,
+                    required_rank, status, expires_at
+                ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'active', DATE_ADD(NOW(), INTERVAL ${COMMISSION_DAYS} DAY))`,
+                [
+                    username,
+                    user.char_name || username,
+                    charId,
+                    itemId,
+                    targetQty,
+                    unitPrice,
+                    escrowTotal,
+                    fee,
+                    requiredRank,
+                ]
+            );
+            const listingRows = await all('SELECT * FROM Player_Commissions WHERE id = ?', [ins.lastID]);
+            return {
+                success: true,
+                gold,
+                fee,
+                escrow: escrowTotal,
+                listing: listingRows[0] ? formatPlayerCommission(listingRows[0]) : null,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /player-commission/publish]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/player-commission/contribute', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const charId = parseInt(req.body?.charId, 10);
+    const commissionId = parseInt(req.body?.commissionId, 10);
+    const qty = Math.max(1, parseInt(req.body?.qty, 10) || 1);
+    if (!username || !charId || !commissionId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all(
+                'SELECT id, username, gold, is_adventurer, reputation FROM users WHERE id = ? AND username = ? FOR UPDATE',
+                [charId, username]
+            );
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            const user = userRows[0];
+            if (user.is_adventurer !== 1) return { success: false, message: '請先註冊成為冒險者' };
+            const advRank = computeAdvRank(user.reputation || 0, true).rank;
+
+            const listRows = await all(
+                'SELECT * FROM Player_Commissions WHERE id = ? FOR UPDATE',
+                [commissionId]
+            );
+            if (!listRows.length) return { success: false, message: '找不到委託' };
+            const listing = listRows[0];
+            if (listing.status !== 'active') return { success: false, message: '此委託已不可繳交' };
+            if (new Date(listing.expires_at).getTime() < Date.now()) {
+                await settleExpiredCommissionRow(listing, { all, run });
+                return { success: false, message: '此委託已過期' };
+            }
+            if (listing.publisher_username === username) {
+                return { success: false, message: '不可繳交自己的委託' };
+            }
+            const requiredRank = Math.max(0, Number(listing.required_rank) || 0);
+            if (requiredRank > 0 && advRank < requiredRank) {
+                return { success: false, message: `需要 ${ADVENTURE_RANK_LABELS[requiredRank - 1] || ''}級以上冒險者` };
+            }
+
+            const targetQty = Number(listing.target_qty);
+            const filledQty = Number(listing.filled_qty) || 0;
+            const remaining = targetQty - filledQty;
+            if (remaining <= 0) return { success: false, message: '此委託已收齊' };
+            const take = Math.min(qty, remaining);
+            if (take < 1) return { success: false, message: '數量無效' };
+
+            const itemId = Number(listing.item_id);
+            await lockBagItemRows(all, username, itemId);
+            const owned = await countBagItemQty(all, username, itemId);
+            if (owned < take) {
+                return { success: false, message: `物品數量不足（需要 ${take}）` };
+            }
+            const unitPrice = Number(listing.unit_price);
+            const payout = take * unitPrice;
+            const escrow = Number(listing.escrow_remaining) || 0;
+            if (escrow < payout) return { success: false, message: '按金異常，無法發放報酬' };
+
+            const deduct = await deductBagItemsQty(
+                all, run, username, itemId, take, getItemDisplayName(itemId)
+            );
+            if (!deduct.success) return deduct;
+
+            const contributorGold = (user.gold ?? 0) + payout;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [contributorGold, username]);
+
+            const newFilled = filledQty + take;
+            const newEscrow = escrow - payout;
+            const newStatus = newFilled >= targetQty ? 'filled' : 'active';
+            await run(
+                `UPDATE Player_Commissions
+                 SET filled_qty = ?, escrow_remaining = ?, status = ?
+                 WHERE id = ?`,
+                [newFilled, newEscrow, newStatus, commissionId]
+            );
+
+            const updated = await all('SELECT * FROM Player_Commissions WHERE id = ?', [commissionId]);
+            return {
+                success: true,
+                gold: contributorGold,
+                payout,
+                qty: take,
+                listing: updated[0] ? formatPlayerCommission(updated[0]) : null,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /player-commission/contribute]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/player-commission/cancel', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const charId = parseInt(req.body?.charId, 10);
+    const commissionId = parseInt(req.body?.commissionId, 10);
+    if (!username || !charId || !commissionId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const listRows = await all(
+                'SELECT * FROM Player_Commissions WHERE id = ? FOR UPDATE',
+                [commissionId]
+            );
+            if (!listRows.length) return { success: false, message: '找不到委託' };
+            const listing = listRows[0];
+            if (listing.publisher_username !== username || Number(listing.publisher_char_id) !== charId) {
+                return { success: false, message: '無權操作' };
+            }
+            if (listing.status !== 'active') {
+                return { success: false, message: '只能取消進行中的委託' };
+            }
+
+            const escrow = Math.max(0, Number(listing.escrow_remaining) || 0);
+            const filledQty = Math.max(0, Number(listing.filled_qty) || 0);
+            const itemId = Number(listing.item_id);
+
+            const userRows = await all(
+                'SELECT gold FROM users WHERE username = ? FOR UPDATE',
+                [username]
+            );
+            if (!userRows.length) return { success: false, message: '找不到角色' };
+            let gold = userRows[0].gold ?? 0;
+            if (escrow > 0) gold += escrow;
+            await run('UPDATE users SET gold = ? WHERE username = ?', [gold, username]);
+
+            if (filledQty > 0) {
+                await grantShopItem(username, itemId, filledQty, { all, run });
+            }
+
+            await run(
+                `UPDATE Player_Commissions
+                 SET status = 'cancelled', escrow_remaining = 0
+                 WHERE id = ?`,
+                [commissionId]
+            );
+            return {
+                success: true,
+                gold,
+                refundEscrow: escrow,
+                returnedItems: filledQty,
+                feeNotRefunded: Number(listing.fee_paid) || 0,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /player-commission/cancel]', err);
+        const msg = err.message === '背包已滿' ? '背包已滿，無法取回已收集物品' : (err.message || 'DB error');
+        res.status(err.message === '背包已滿' ? 400 : 500).json({ success: false, message: msg });
+    }
+});
+
+app.post('/player-commission/claim', async (req, res) => {
+    const username = String(req.body?.username || '').trim();
+    const charId = parseInt(req.body?.charId, 10);
+    const commissionId = parseInt(req.body?.commissionId, 10);
+    if (!username || !charId || !commissionId) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(charId, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const listRows = await all(
+                'SELECT * FROM Player_Commissions WHERE id = ? FOR UPDATE',
+                [commissionId]
+            );
+            if (!listRows.length) return { success: false, message: '找不到委託' };
+            const listing = listRows[0];
+            if (listing.publisher_username !== username || Number(listing.publisher_char_id) !== charId) {
+                return { success: false, message: '無權操作' };
+            }
+            if (listing.status !== 'filled') {
+                return { success: false, message: '委託尚未收齊或已領取' };
+            }
+            const filledQty = Math.max(0, Number(listing.filled_qty) || 0);
+            if (filledQty < 1) return { success: false, message: '沒有可領取的物品' };
+
+            await grantShopItem(username, Number(listing.item_id), filledQty, { all, run });
+            await run(
+                `UPDATE Player_Commissions SET status = 'claimed' WHERE id = ?`,
+                [commissionId]
+            );
+            return {
+                success: true,
+                itemId: Number(listing.item_id),
+                itemName: getItemDisplayName(listing.item_id),
+                quantity: filledQty,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /player-commission/claim]', err);
+        const msg = err.message === '背包已滿' ? '背包已滿' : (err.message || 'DB error');
+        res.status(err.message === '背包已滿' ? 400 : 500).json({ success: false, message: msg });
+    }
+});
+
 app.post('/shop-exchange', async (req, res) => {
     const { charId, username, recipeId, quantity } = req.body;
     const cid = parseInt(charId, 10);
@@ -4020,24 +5924,35 @@ app.post('/use-item', async (req, res) => {
             const itemDef = getItemDef(itemId);
             const effect = ITEM_USE_EFFECTS[itemId];
             const jumpTo = itemDef?.jumpTo;
-            if (!effect && !jumpTo) return { success: false, message: '此物品無法使用' };
+            const skillSlotBonus = Number(itemDef?.skillSlotBonus) || 0;
+            const setElement = itemDef?.setElement;
+            const grantMonsterKey = itemDef?.grantMonsterKey;
+            const isSpecialUse = skillSlotBonus > 0 || !!setElement || !!grantMonsterKey;
+            if (!effect && !jumpTo && !isSpecialUse) {
+                return { success: false, message: '此物品無法使用' };
+            }
 
             const have = Number(row.quantity) || 1;
             if (qty > have) return { success: false, message: '數量不足' };
+
+            async function consumeItem() {
+                const remainingQty = have - qty;
+                if (remainingQty <= 0) {
+                    await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
+                    return 0;
+                }
+                await run(
+                    'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
+                    [qty, instId, username]
+                );
+                return remainingQty;
+            }
 
             if (jumpTo) {
                 const consumeOnUse = itemDef.consumeOnUse !== false;
                 let remainingQty = have;
                 if (consumeOnUse) {
-                    remainingQty = have - qty;
-                    if (remainingQty <= 0) {
-                        await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
-                    } else {
-                        await run(
-                            'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
-                            [qty, instId, username]
-                        );
-                    }
+                    remainingQty = await consumeItem();
                 }
                 return {
                     success: true,
@@ -4049,6 +5964,83 @@ app.post('/use-item', async (req, res) => {
                     },
                     consumed: consumeOnUse,
                     remainingQty: Math.max(0, remainingQty),
+                    itemId,
+                    quantity: qty,
+                };
+            }
+
+            if (skillSlotBonus > 0) {
+                if (qty !== 1) return { success: false, message: '此物品一次只能使用 1 個' };
+                const userRows = await all(
+                    'SELECT skill_slot_max, char_name FROM users WHERE id = ? AND username = ?',
+                    [cid, username]
+                );
+                if (userRows.length === 0) return { success: false, message: '找不到角色' };
+                const cur = Number(userRows[0].skill_slot_max) || 10;
+                const SKILL_SLOT_CAP = 30;
+                if (cur >= SKILL_SLOT_CAP) {
+                    return { success: false, message: `技能位已達上限（${SKILL_SLOT_CAP}）` };
+                }
+                const next = Math.min(SKILL_SLOT_CAP, cur + skillSlotBonus);
+                await run('UPDATE users SET skill_slot_max = ? WHERE id = ?', [next, cid]);
+                const remainingQty = await consumeItem();
+                return {
+                    success: true,
+                    skillSlotMax: next,
+                    remainingQty,
+                    itemId,
+                    quantity: qty,
+                };
+            }
+
+            if (setElement) {
+                if (qty !== 1) return { success: false, message: '此物品一次只能使用 1 個' };
+                const eleKey = String(setElement);
+                if (!['earth', 'water', 'fire', 'wind'].includes(eleKey)) {
+                    return { success: false, message: '無效的屬性設定' };
+                }
+                const userRows = await all('SELECT id FROM users WHERE id = ? AND username = ?', [cid, username]);
+                if (userRows.length === 0) return { success: false, message: '找不到角色' };
+                const ele = { earth: 0, water: 0, fire: 0, wind: 0 };
+                ele[eleKey] = 10;
+                await run('UPDATE users SET ele_data = ? WHERE id = ?', [JSON.stringify(ele), cid]);
+                const remainingQty = await consumeItem();
+                return {
+                    success: true,
+                    ele,
+                    remainingQty,
+                    itemId,
+                    quantity: qty,
+                };
+            }
+
+            if (grantMonsterKey) {
+                if (qty !== 1) return { success: false, message: '此物品一次只能使用 1 個' };
+                const monKey = String(grantMonsterKey);
+                const userRows = await all(
+                    'SELECT id, char_name FROM users WHERE id = ? AND username = ?',
+                    [cid, username]
+                );
+                if (userRows.length === 0) return { success: false, message: '找不到角色' };
+                const petCount = await countPlayerPets(all, cid);
+                if (petCount >= PET_OWN_MAX) {
+                    return { success: false, message: `寵物欄已滿（最多 ${PET_OWN_MAX} 隻）` };
+                }
+                const grant = await givePetToPlayerTx(
+                    cid,
+                    monKey,
+                    userRows[0].char_name || username,
+                    { all, run }
+                );
+                if (!grant?.success) {
+                    return { success: false, message: grant?.error || grant?.message || '獲得寵物失敗' };
+                }
+                const remainingQty = await consumeItem();
+                return {
+                    success: true,
+                    pet: grant.pet,
+                    petId: grant.petId,
+                    remainingQty,
                     itemId,
                     quantity: qty,
                 };
@@ -4067,15 +6059,7 @@ app.post('/use-item', async (req, res) => {
 
             await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
 
-            const remainingQty = have - qty;
-            if (remainingQty <= 0) {
-                await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
-            } else {
-                await run(
-                    'UPDATE Player_Inventory SET quantity = quantity - ? WHERE instance_id = ? AND username = ?',
-                    [qty, instId, username]
-                );
-            }
+            const remainingQty = await consumeItem();
 
             return {
                 success: true,
@@ -4476,7 +6460,10 @@ app.get('/get-pets/:charId', async (req, res) => {
     if (!charId) return res.status(400).json({ success: false, message: "Character ID required." });
     
     try {
-        const playerPets = await dbAll("SELECT * FROM Player_Pets WHERE owner_id = ?", [charId]);
+        const playerPets = await dbAll(
+            "SELECT * FROM Player_Pets WHERE owner_id = ? AND COALESCE(in_bank, 0) = 0",
+            [charId]
+        );
         const fullPetData = await Promise.all(playerPets.map(async (pet) => {
             let commands = [];
             
@@ -7387,7 +9374,10 @@ function endTradeSession(tradeId, reason, initiatorSocketId) {
 }
 
 async function countPlayerPets(all, ownerId) {
-    const rows = await all('SELECT COUNT(*) AS cnt FROM Player_Pets WHERE owner_id = ?', [ownerId]);
+    const rows = await all(
+        'SELECT COUNT(*) AS cnt FROM Player_Pets WHERE owner_id = ? AND COALESCE(in_bank, 0) = 0',
+        [ownerId]
+    );
     return Number(rows[0]?.cnt || 0);
 }
 

@@ -58,6 +58,13 @@ export const SHOP_BG_PRESETS = {
         vignette: 0.38,
         fallback: '#141a0c',
     },
+    bank: {
+        focusX: 0.52,
+        focusY: 0.42,
+        tint: 'rgba(180, 150, 80, 0.05)',
+        vignette: 0.42,
+        fallback: '#1a160c',
+    },
 };
 
 /**

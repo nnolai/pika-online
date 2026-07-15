@@ -16,7 +16,7 @@ import { GameController } from '../battle/main.js';
 import { MonsterDB } from '../battle/MonsterDB.js';
 import { resolveBeastKingDeployPets } from '../battle/BattleEngine.js';
 import { BattleTransitionEffects } from '../battle/battle_transition_effects.js';
-import { initHospital, startHospitalEntry, exitHospital, initWeaponShop, startWeaponShopEntry, exitWeaponShop, initMagicShop, startMagicShopEntry, exitMagicShop, initAdventureShop, startAdventureShopEntry, exitAdventureShop, initWellShop, openWellShop, exitWellShop, initItemShop, startItemShopEntry, exitItemShop, initPetShop, startPetShopEntry, exitPetShop, initArmorShop, startArmorShopEntry, exitArmorShop, initGroceryShop, startGroceryShopEntry, exitGroceryShop } from './shop_registry.js';
+import { initHospital, startHospitalEntry, exitHospital, initWeaponShop, startWeaponShopEntry, exitWeaponShop, initMagicShop, startMagicShopEntry, exitMagicShop, initAdventureShop, startAdventureShopEntry, exitAdventureShop, initWellShop, openWellShop, exitWellShop, initItemShop, startItemShopEntry, exitItemShop, initPetShop, startPetShopEntry, exitPetShop, initArmorShop, startArmorShopEntry, exitArmorShop, initGroceryShop, startGroceryShopEntry, exitGroceryShop, initBankShop, startBankShopEntry, exitBankShop } from './shop_registry.js';
 import { initGuardQuest } from './guard_quest.js';
 import { getAdvTitleLabel } from './adventure_rank.js';
 import { returnToGameplay, playReloginFadeIn } from './relogin.js';
@@ -514,6 +514,9 @@ async function initGame() {
         initGroceryShop();
         window.startGroceryShopEntry = startGroceryShopEntry;
         window.exitGroceryShop = exitGroceryShop;
+        initBankShop();
+        window.startBankShopEntry = startBankShopEntry;
+        window.exitBankShop = exitBankShop;
         initGuardQuest();
         setMapTransitionCallback(executeMapTransition);
         initPlayerCounter();

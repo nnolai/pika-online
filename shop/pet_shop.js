@@ -1,5 +1,40 @@
 import { createTradeShop } from './trade_shop_core.js';
 import { PET_SHOP_EXCHANGE_RECIPES } from '../item/pet_shop_exchange.js';
+import {
+    tryOpenPetMarket,
+    tryOpenPetConsignManage,
+    drawPetConsignView,
+    updatePetConsignHover,
+    handlePetConsignPointerDown,
+    petConsignWheel,
+    petConsignPointerDownScroll,
+    petConsignPointerMoveScroll,
+    petConsignPointerUpScroll,
+    resetPetConsignState,
+    closePetConsignZoom,
+    isPetConsignZoomOpen,
+    isPetConsignOverlayOpen,
+} from './pet_consign.js';
+
+const petConsignViewHandlers = {
+    open: tryOpenPetMarket,
+    draw: drawPetConsignView,
+    updateHover: updatePetConsignHover,
+    pointerDown: handlePetConsignPointerDown,
+    wheel: petConsignWheel,
+    pointerDownScroll: petConsignPointerDownScroll,
+    pointerMoveScroll: petConsignPointerMoveScroll,
+    pointerUpScroll: petConsignPointerUpScroll,
+    reset: resetPetConsignState,
+    closeZoom: closePetConsignZoom,
+    isZoomOpen: isPetConsignZoomOpen,
+    isOverlayOpen: isPetConsignOverlayOpen,
+};
+
+const petConsignManageHandlers = {
+    ...petConsignViewHandlers,
+    open: tryOpenPetConsignManage,
+};
 
 const shop = createTradeShop({
     canvasId: 'petShopCanvas',
@@ -14,6 +49,8 @@ const shop = createTradeShop({
         { icon: '🛒', label: '買', action: 'buy' },
         { icon: '💎', label: '精鍊石兌換', action: 'exchange', exchangeSection: 'imprint' },
         { icon: '📜', label: '兌換升級卷', action: 'exchange', exchangeSection: 'stone' },
+        { icon: '🏪', label: '玩家自由買賣', action: 'petMarket' },
+        { icon: '📦', label: '寄賣寵物管理', action: 'petConsign' },
         { icon: '📖', label: '學習技能', action: 'skill' },
     ],
     exchangeSectionTitles: {
@@ -51,6 +88,10 @@ const shop = createTradeShop({
     isInKey: 'isInPetShop',
     lockKey: 'petShopEntryLock',
     logTag: 'pet_shop',
+    customViews: {
+        petMarket: petConsignViewHandlers,
+        petConsign: petConsignManageHandlers,
+    },
 });
 
 export const initPetShop = shop.init;

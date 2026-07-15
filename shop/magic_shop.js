@@ -324,6 +324,7 @@ function drawInvSlot(x, y, size, highlighted) {
 }
 
 function drawItemIconInBox(itemId, bx, by, bw, bh) {
+    if (window.ScriptIcon?.drawScriptIconInBox?.(ctx, itemId, bx, by, bw, bh)) return;
     const info = window.getItemInfo?.(itemId);
     const iconID = info?.iconID ?? itemId;
     if (!window.getItemSpriteInfo) return;

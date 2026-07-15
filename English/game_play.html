@@ -17,7 +17,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="pika-client-build" content="ver_15_7_2026_12">
+    <meta name="pika-client-build" content="ver_16_7_2026_3">
     <meta name="pika-api-base" content="https://molai.mycloudnas.com:3001">
     <title>Pika Online - English Edition</title>
     <script src="English/content.js"></script>
@@ -281,6 +281,7 @@
         <canvas id="petShopCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:50; pointer-events:auto; border-radius: 4px;"></canvas>
         <canvas id="armorShopCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:50; pointer-events:auto; border-radius: 4px;"></canvas>
         <canvas id="groceryShopCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:50; pointer-events:auto; border-radius: 4px;"></canvas>
+        <canvas id="bankShopCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:50; pointer-events:auto; border-radius: 4px;"></canvas>
         <canvas id="battleCanvas" width="320" height="320" style="display:none; position:absolute; top:0; left:0; z-index:100; background:transparent; border:2px solid #ffea00; border-radius: 4px;"></canvas>
     </div>
 
@@ -373,8 +374,8 @@
             var shopFiles = [
                 'weapon_shop.js', 'magic_shop.js', 'trade_shop_core.js', 'shop_ui_shared.js',
                 'shop_detail_helpers.js', 'shop_bg.js', 'shop_qty.js', 'trade_shop_mutex.js',
-                'hospital.js', 'adventure_shop.js', 'adventure_quest.js',
-                'item_shop.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js', 'well_shop.js'
+                'hospital.js', 'adventure_shop.js', 'adventure_quest.js', 'player_commission.js',
+                'item_shop.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js', 'well_shop.js', 'bank_shop.js'
             ];
             var shopScope = scopeWithVersion(shopDir, shopFiles);
             var shopCross = {
@@ -449,6 +450,7 @@
                 ['script', root + '/item/pet_refinement_from_commands.js'],
                 ['script', root + '/item/weapon_instance_stats.js'],
                 ['script', root + '/item/item_icon.js'],
+                ['script', root + '/item/script_icon.js'],
                 ['script', root + '/function/book.js'],
                 ['script', 'English/book_skill_patch.js'],
                 ['script', 'English/book_patch.js'],

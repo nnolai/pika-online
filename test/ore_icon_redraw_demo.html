@@ -4,300 +4,85 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <base href="../">
-  <title>Ore Icon Redraw Demo</title>
+  <title>Ore Icon ScriptIcon Demo</title>
   <style>
     * { box-sizing: border-box; }
     body {
-      margin: 0;
-      padding: 16px;
+      margin: 0; padding: 16px;
       font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
-      background: #0c0f1a;
-      color: #e8ebff;
+      background: #0c0f1a; color: #e8ebff;
     }
     h1 { margin: 0 0 8px; font-size: 22px; }
     .desc { margin: 0 0 14px; font-size: 13px; color: #adb6e4; }
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      align-items: center;
-      border: 1px solid #3a446b;
-      border-radius: 8px;
-      padding: 10px;
-      margin-bottom: 14px;
-      background: #121a30;
-    }
-    .toolbar label { display: inline-flex; gap: 8px; align-items: center; font-size: 12px; color: #d3daff; }
-    .toolbar input[type="range"] { width: 130px; accent-color: #95a7ff; }
     .grid {
       display: grid;
       grid-template-columns: repeat(5, minmax(180px, 1fr));
       gap: 10px;
     }
     .card {
-      border: 1px solid #2e365b;
-      border-radius: 8px;
-      padding: 8px;
+      border: 1px solid #2e365b; border-radius: 8px; padding: 8px;
       background: linear-gradient(180deg, #192241 0%, #0f162b 100%);
     }
     .name { font-size: 12px; color: #fff; margin-bottom: 2px; }
     .meta { font-size: 11px; color: #a0abde; margin-bottom: 8px; }
     .row { display: flex; gap: 8px; align-items: center; }
     .icon-slot {
-      width: 48px;
-      height: 48px;
-      border: 1px dashed #7b86bd;
-      border-radius: 6px;
-      position: relative;
-      overflow: hidden;
-      background: rgba(0, 0, 0, 0.2);
-      flex: 0 0 auto;
-    }
-    .icon-slot::after {
-      content: "48x48";
-      position: absolute;
-      right: 2px;
-      bottom: 1px;
-      font-size: 9px;
-      color: rgba(228, 235, 255, 0.5);
+      width: 48px; height: 48px; border: 1px dashed #7b86bd; border-radius: 6px;
+      overflow: hidden; background: rgba(0,0,0,0.2);
     }
     .icon-slot canvas { width: 48px; height: 48px; image-rendering: pixelated; }
-    .label-col { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: #b5bee8; }
     .badge {
-      margin-top: 6px;
-      display: inline-block;
-      font-size: 10px;
-      border: 1px solid #5a69a8;
-      border-radius: 999px;
-      padding: 2px 6px;
-      color: #d5ddff;
+      margin-top: 6px; display: inline-block; font-size: 10px;
+      border: 1px solid #5a69a8; border-radius: 999px; padding: 2px 6px; color: #d5ddff;
     }
-    @media (max-width: 1100px) { .grid { grid-template-columns: repeat(3, minmax(180px, 1fr)); } }
-    @media (max-width: 740px) { .grid { grid-template-columns: repeat(2, minmax(160px, 1fr)); } }
   </style>
 </head>
 <body>
-  <h1>Ore Icon Script Redraw（礦石）</h1>
-  <p class="desc">左：item atlas 原 icon ｜ 右：script 重畫礦石。每粒礦石都用 itemId seed 產生唯一外形，LV 越高越華麗。</p>
-
-  <div class="toolbar">
-    <label>
-      結晶銳利度
-      <input id="sharpness" type="range" min="0" max="1" step="0.05" value="0.45">
-      <span id="sharpness-val">0.45</span>
-    </label>
-    <label>
-      光暈增益
-      <input id="glow" type="range" min="0" max="1" step="0.05" value="0.35">
-      <span id="glow-val">0.35</span>
-    </label>
-  </div>
-
+  <h1>Ore Icon ScriptIcon（311–320）</h1>
+  <p class="desc">左：item atlas ｜ 右：<code>ScriptIcon</code>（深灰底，scriptIconId 2201–2210）。</p>
   <div id="grid" class="grid"></div>
-
   <script src="item/item_database.js"></script>
   <script src="item/item_icon.js"></script>
+  <script src="item/script_icon.js"></script>
   <script>
-    const PICKS = 10;
     const db = window.ITEM_DATABASE || {};
     const records = Object.entries(db)
       .map(([id, item]) => ({ itemId: Number(id), ...item }))
-      .filter((item) => item.type === "material" && item.subType === "ore")
-      .sort((a, b) => a.itemId - b.itemId)
-      .slice(0, PICKS);
+      .filter((i) => i.type === 'material' && i.subType === 'ore')
+      .sort((a, b) => a.itemId - b.itemId);
 
-    const $ = (id) => document.getElementById(id);
-    const sharpnessInput = $("sharpness");
-    const glowInput = $("glow");
-    const sharpnessVal = $("sharpness-val");
-    const glowVal = $("glow-val");
-    const grid = $("grid");
-
-    function createSeededRng(seed) {
-      let s = (seed ^ 0x9e3779b9) >>> 0;
-      return function next() {
-        s = (s + 0x6d2b79f5) >>> 0;
-        let t = Math.imul(s ^ (s >>> 15), 1 | s);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
-    }
-
-    function drawOriginalIcon(ctx, iconId) {
-      const fn = window.getItemSpriteInfo;
-      if (typeof fn !== "function") return;
-      const sp = fn(iconId);
-      if (!sp || !sp.sheet || !sp.sheet.complete) return;
+    function drawOrig(ctx, iconId) {
+      const sp = window.getItemSpriteInfo?.(iconId);
+      if (!sp?.sheet?.complete) return;
       const scale = Math.min(48 / sp.sw, 48 / sp.sh);
-      const w = sp.sw * scale;
-      const h = sp.sh * scale;
-      const x = (48 - w) / 2;
-      const y = (48 - h) / 2;
+      const w = sp.sw * scale, h = sp.sh * scale;
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(sp.sheet, sp.sx, sp.sy, sp.sw, sp.sh, x, y, w, h);
-    }
-
-    function getTier(rec) {
-      if (Number.isFinite(rec.materialTier)) return Math.max(1, Math.min(10, rec.materialTier));
-      const m = String(rec.name || "").match(/LV\s*(\d+)/i);
-      if (m) return Math.max(1, Math.min(10, parseInt(m[1], 10)));
-      return 1;
-    }
-
-    function paintGrayBackground(ctx, tier, rng) {
-      const base = 36 + Math.floor(rng() * 7);
-      const g = ctx.createLinearGradient(0, 0, 48, 48);
-      g.addColorStop(0, `rgb(${base + 26},${base + 26},${base + 26})`);
-      g.addColorStop(1, `rgb(${base - 8},${base - 8},${base - 8})`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 48, 48);
-      ctx.strokeStyle = "rgba(240,240,240,0.2)";
-      ctx.strokeRect(0.5, 0.5, 47, 47);
-      ctx.fillStyle = "rgba(255,255,255,0.05)";
-      for (let i = 0; i < 4 + tier; i += 1) ctx.fillRect(2 + Math.floor(rng() * 44), 2 + Math.floor(rng() * 44), 1, 1);
-    }
-
-    function orePalette(tier) {
-      const ramp = [
-        ["#a66c45", "#c09063", "#80543a"],
-        ["#7f8a95", "#9ca8b3", "#65707a"],
-        ["#8f8a9b", "#b8b4c7", "#6f6a7d"],
-        ["#bcc5cf", "#dde3ea", "#909aa4"],
-        ["#bc9f52", "#e0c77d", "#8f7a3a"],
-        ["#89b1cf", "#b5d6f1", "#5f87a9"],
-        ["#4b596a", "#727f91", "#2f3846"],
-        ["#5bbecf", "#89e5f2", "#2f8292"],
-        ["#7f90aa", "#b6c5dd", "#4f5f77"],
-        ["#a67bcf", "#d2b0f3", "#734f97"]
-      ];
-      return ramp[Math.max(0, Math.min(9, tier - 1))];
-    }
-
-    function drawFacet(ctx, points, fill, stroke) {
-      ctx.beginPath();
-      ctx.moveTo(points[0][0], points[0][1]);
-      for (let i = 1; i < points.length; i += 1) ctx.lineTo(points[i][0], points[i][1]);
-      ctx.closePath();
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.strokeStyle = stroke;
-      ctx.stroke();
-    }
-
-    function drawOre(ctx, rec, sharpnessBoost, glowBoost) {
-      const tier = getTier(rec);
-      const rng = createSeededRng((rec.itemId * 157 + tier * 911) >>> 0);
-      const [dark, mid, bright] = orePalette(tier);
-      const glow = Math.min(1, 0.12 + tier * 0.045 + glowBoost * 0.35);
-      const sharp = Math.min(1, 0.2 + tier * 0.04 + sharpnessBoost * 0.4);
-
-      paintGrayBackground(ctx, tier, rng);
-      ctx.save();
-      ctx.translate(24, 24);
-      ctx.rotate(-0.25 + rng() * 0.5);
-      ctx.shadowColor = `rgba(235,245,255,${0.12 + glow * 0.35})`;
-      ctx.shadowBlur = 2 + tier * 0.55 + glowBoost * 10;
-
-      const core = [
-        [-10 - rng() * 3, -7 - rng() * 4],
-        [-4 - rng() * 2, -13 - rng() * 5],
-        [4 + rng() * 2, -12 - rng() * 4],
-        [12 + rng() * 3, -5 - rng() * 3],
-        [9 + rng() * 3, 7 + rng() * 3],
-        [2 + rng() * 2, 13 + rng() * 4],
-        [-6 - rng() * 3, 10 + rng() * 4],
-        [-12 - rng() * 3, 2 + rng() * 3]
-      ];
-      drawFacet(ctx, core, mid, "rgba(25,25,25,0.45)");
-
-      const shardCount = 2 + Math.floor(tier / 3);
-      for (let i = 0; i < shardCount; i += 1) {
-        const ox = -10 + rng() * 20;
-        const oy = -10 + rng() * 20;
-        const len = 5 + rng() * (6 + tier * 0.4);
-        const wid = 2 + rng() * (2 + sharp * 2);
-        const tri = [
-          [ox, oy - len],
-          [ox + wid, oy],
-          [ox - wid, oy + len * 0.25]
-        ];
-        drawFacet(ctx, tri, bright, "rgba(255,255,255,0.15)");
-      }
-
-      ctx.strokeStyle = `rgba(255,255,255,${0.2 + sharp * 0.3})`;
-      ctx.lineWidth = 1;
-      const veins = 1 + Math.floor(tier / 2);
-      for (let i = 0; i < veins; i += 1) {
-        const x1 = -9 + rng() * 18;
-        const y1 = -9 + rng() * 18;
-        const x2 = -9 + rng() * 18;
-        const y2 = -9 + rng() * 18;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      }
-
-      if (tier >= 7) {
-        ctx.fillStyle = `rgba(220,245,255,${0.22 + glow * 0.2})`;
-        const spark = 2 + Math.floor((tier - 6) / 2);
-        for (let i = 0; i < spark; i += 1) {
-          const sx = -12 + rng() * 24;
-          const sy = -12 + rng() * 24;
-          ctx.beginPath();
-          ctx.arc(sx, sy, 0.8 + rng() * 1.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-
-      if (tier >= 4) {
-        const aura = ctx.createRadialGradient(24, 24, 10, 24, 24, 24);
-        aura.addColorStop(0, `rgba(255,255,255,${0.06 + glow * 0.08})`);
-        aura.addColorStop(0.7, `rgba(220,230,240,${0.06 + glow * 0.16})`);
-        aura.addColorStop(1, "rgba(220,230,240,0)");
-        ctx.fillStyle = aura;
-        ctx.beginPath();
-        ctx.arc(24, 24, 21, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    function renderCard(rec) {
-      const tier = getTier(rec);
-      const card = document.createElement("article");
-      card.className = "card";
-      card.innerHTML = `
-        <div class="name">${rec.name || ("item_" + rec.itemId)}</div>
-        <div class="meta">id: ${rec.itemId} · iconID: ${rec.iconID} · ore LV${tier}</div>
-        <div class="row">
-          <div class="icon-slot"><canvas width="48" height="48" data-k="orig"></canvas></div>
-          <div class="label-col"><span>原 icon</span><span>item atlas</span></div>
-        </div>
-        <div class="row" style="margin-top:8px;">
-          <div class="icon-slot"><canvas width="48" height="48" data-k="new"></canvas></div>
-          <div class="label-col"><span>script 新畫</span><span>seeded ore</span></div>
-        </div>
-        <span class="badge">ORE · LV${tier}</span>
-      `;
-      const orig = card.querySelector('canvas[data-k="orig"]').getContext("2d");
-      const newer = card.querySelector('canvas[data-k="new"]').getContext("2d");
-      orig.clearRect(0, 0, 48, 48);
-      drawOriginalIcon(orig, rec.iconID);
-      drawOre(newer, rec, parseFloat(sharpnessInput.value), parseFloat(glowInput.value));
-      return card;
+      ctx.drawImage(sp.sheet, sp.sx, sp.sy, sp.sw, sp.sh, (48 - w) / 2, (48 - h) / 2, w, h);
     }
 
     function renderAll() {
-      sharpnessVal.textContent = Number(sharpnessInput.value).toFixed(2);
-      glowVal.textContent = Number(glowInput.value).toFixed(2);
-      grid.innerHTML = "";
-      records.forEach((r) => grid.appendChild(renderCard(r)));
+      const grid = document.getElementById('grid');
+      grid.innerHTML = '';
+      records.forEach((rec) => {
+        const card = document.createElement('article');
+        card.className = 'card';
+        card.innerHTML = `
+          <div class="name">${rec.name}</div>
+          <div class="meta">id ${rec.itemId} · scriptIconId ${rec.scriptIconId} · LV${rec.materialTier}</div>
+          <div class="row">
+            <div class="icon-slot"><canvas width="48" height="48" data-k="o"></canvas></div>
+            <div class="icon-slot"><canvas width="48" height="48" data-k="n"></canvas></div>
+          </div>
+          <span class="badge">ORE · LV${rec.materialTier}</span>
+        `;
+        grid.appendChild(card);
+        const o = card.querySelector('canvas[data-k="o"]').getContext('2d');
+        const n = card.querySelector('canvas[data-k="n"]').getContext('2d');
+        drawOrig(o, rec.iconID);
+        window.ScriptIcon?.drawScriptIconInBox?.(n, rec.itemId, 0, 0, 48, 48);
+      });
     }
-
-    sharpnessInput.addEventListener("input", renderAll);
-    glowInput.addEventListener("input", renderAll);
-    window.addEventListener("load", () => setTimeout(renderAll, 60));
+    window.addEventListener('load', () => setTimeout(renderAll, 80));
   </script>
 </body>
 </html>

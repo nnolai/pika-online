@@ -39,3 +39,7 @@ export const exitArmorShop = (...args) => shopMod('armor_shop.js').exitArmorShop
 export const initGroceryShop = (...args) => shopMod('grocery_shop.js').initGroceryShop(...args);
 export const startGroceryShopEntry = (...args) => shopMod('grocery_shop.js').startGroceryShopEntry(...args);
 export const exitGroceryShop = (...args) => shopMod('grocery_shop.js').exitGroceryShop(...args);
+
+export const initBankShop = (...args) => shopMod('bank_shop.js').initBankShop(...args);
+export const startBankShopEntry = (...args) => shopMod('bank_shop.js').startBankShopEntry(...args);
+export const exitBankShop = (...args) => shopMod('bank_shop.js').exitBankShop(...args);

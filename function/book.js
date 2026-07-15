@@ -288,6 +288,64 @@ function initBookSystem() {
         
         canvas.icon-img { width: 36px; height: 36px; image-rendering: pixelated; pointer-events: none; }
         .item-qty { position: absolute; bottom: 2px; right: 2px; color: #00ffcc; font-size: 9px; font-weight: bold; text-shadow: 1px 1px #000; pointer-events: none; }
+
+        .mora-shop-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+            background: linear-gradient(to bottom, #d2c1a7, #c4b195);
+            padding: 8px;
+            border: 2px solid #8a6f48;
+            border-radius: 8px;
+            box-shadow: inset 0 3px 6px rgba(0,0,0,0.15);
+            max-height: 340px;
+            overflow-y: auto;
+        }
+        .mora-shop-cell {
+            background: linear-gradient(to bottom, rgba(210,195,165,0.7), rgba(230,215,190,0.85));
+            border: 1.5px solid #8a6f48;
+            border-radius: 8px;
+            padding: 6px 4px 8px;
+            cursor: pointer;
+            text-align: center;
+            min-height: 96px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 3px;
+        }
+        .mora-shop-cell:hover { border-color: #e67e22; box-shadow: 0 0 5px rgba(230,126,34,0.4); }
+        .mora-shop-icon {
+            width: 44px;
+            height: 44px;
+            background: linear-gradient(to bottom, rgba(195,180,150,0.55), rgba(220,205,180,0.65));
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-top: 1.5px solid rgba(80,60,40,0.35);
+            border-left: 1.5px solid rgba(80,60,40,0.35);
+            border-bottom: 1.5px solid rgba(255,255,255,0.55);
+            border-right: 1.5px solid rgba(255,255,255,0.55);
+        }
+        .mora-shop-name {
+            font-size: 10px;
+            font-weight: bold;
+            color: #2b1a0a;
+            line-height: 1.2;
+            max-width: 100%;
+            overflow: hidden;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+        }
+        .mora-shop-price {
+            font-size: 11px;
+            font-weight: bold;
+            color: #b15b00;
+            font-family: Georgia, serif;
+        }
         
         /* 📜 典藏古典功能鈕 */
         .menu-item { 
@@ -1355,6 +1413,7 @@ function initBookSystem() {
                 '<div class="menu-item" id="book-menu-equip" onclick="BookSystem.action(\'裝備物品\')">🎒 ' + _tx('裝備物品') + '</div>' +
                 '<div class="menu-item" onclick="BookSystem.action(\'技能列表\')">📖 ' + _tx('技能列表') + '</div>' +
                 '<div class="menu-item" id="book-menu-pets" onclick="BookSystem.action(\'我的寵物\')">🐾 ' + _tx('我的寵物') + '</div>' +
+                '<div class="menu-item" id="book-menu-mora-shop" onclick="BookSystem.action(\'摩拉商城\')">💎 ' + _tx('摩拉商城') + '</div>' +
                 '<div class="menu-item" onclick="BookSystem.action(\'我的好友\')">👥 ' + _tx('我的好友') + '</div>' +
                 '<div class="menu-item" id="book-menu-logout" onclick="BookSystem.action(\'登出回城\')">🏠 ' + _tx('登出回城') + '</div>' +
                 '<div style="text-align:center; margin-top:8px; cursor:pointer; font-size:11px; font-weight:bold; color:#8a6f48;" onclick="BookSystem.close()">[ ' + _tx('關閉手冊') + ' ]</div>';
@@ -1948,17 +2007,33 @@ function initBookSystem() {
 
         drawSingleIcon: function(slot, item, isInv) {
             const db = window.ITEM_DATABASE;
-            if (!db) return; 
+            if (!db) return;
 
             const dbData = db[String(item.id)];
             if (!dbData) return;
 
             let iconID = (dbData.iconID !== undefined) ? dbData.iconID : parseInt(item.id);
-            
-            if (window.getItemSpriteInfo) {
-                const sprite = window.getItemSpriteInfo(iconID);
-                if (!sprite || !sprite.sheet) return;
+            const hasScript = !!(window.ScriptIcon?.getScriptIconId?.(item.id));
+            const scriptSprite = hasScript ? window.ScriptIcon.getScriptIconSpriteInfo(item.id) : null;
+            const sprite = scriptSprite || (window.getItemSpriteInfo ? window.getItemSpriteInfo(iconID) : null);
 
+            if (!sprite || !sprite.sheet) {
+                if (hasScript) {
+                    const cvsPending = document.createElement('canvas');
+                    cvsPending.className = 'icon-img';
+                    cvsPending.width = 41;
+                    cvsPending.height = 40;
+                    slot.appendChild(cvsPending);
+                    let tries = 0;
+                    const tryDraw = () => {
+                        if (window.ScriptIcon?.drawScriptIconInBox?.(cvsPending.getContext('2d'), item.id, 0, 0, 41, 40)) {
+                            return;
+                        }
+                        if (++tries < 40) setTimeout(tryDraw, 120);
+                    };
+                    tryDraw();
+                }
+            } else {
                 const cvs = document.createElement('canvas');
                 cvs.className = 'icon-img';
                 cvs.width = 41; cvs.height = 40;
@@ -1967,13 +2042,18 @@ function initBookSystem() {
 
                 const draw = function() {
                     ctx.clearRect(0, 0, 41, 40);
-                    ctx.drawImage(sprite.sheet, sprite.sx, sprite.sy, sprite.sw, sprite.sh, 0, 0, 41, 40);
+                    if (hasScript && window.ScriptIcon?.drawScriptIconInBox) {
+                        window.ScriptIcon.drawScriptIconInBox(ctx, item.id, 0, 0, 41, 40);
+                    } else {
+                        ctx.drawImage(sprite.sheet, sprite.sx, sprite.sy, sprite.sw, sprite.sh, 0, 0, 41, 40);
+                    }
                 };
 
-                if (sprite.sheet.complete) draw(); else sprite.sheet.onload = draw;
+                if (sprite.sheet.complete || sprite.sheet instanceof HTMLCanvasElement) draw();
+                else sprite.sheet.onload = draw;
                 slot.appendChild(cvs);
             }
-            
+
             if (isInv && item.count > 1) {
                 const qty = document.createElement('div');
                 qty.className = 'item-qty';
@@ -2203,8 +2283,241 @@ function initBookSystem() {
                 return;
             }
 
-            alert('使用了 ' + ctx.dbData.name + '，HP ' + result.hp + '/' + result.maxHp);
+            if (result.skillSlotMax != null) {
+                if (window.player) window.player.skill_slot_max = result.skillSlotMax;
+                if (this.currentPageData) this.currentPageData.skill_slot_max = result.skillSlotMax;
+                alert('使用了 ' + ctx.dbData.name + '！技能位上限變為 ' + result.skillSlotMax);
+                this.renderInventoryPage();
+                return;
+            }
+
+            if (result.ele) {
+                if (window.player) window.player.ele = result.ele;
+                if (this.currentPageData) this.currentPageData.ele = result.ele;
+                const elabel = { earth: '地', water: '水', fire: '火', wind: '風' };
+                const major = Object.keys(result.ele || {}).find(function(k) { return Number(result.ele[k]) >= 10; });
+                alert('使用了 ' + ctx.dbData.name + '！元素屬性已改為' + (elabel[major] || '') + '10');
+                this.renderInventoryPage();
+                return;
+            }
+
+            if (result.pet) {
+                const petName = result.pet.pet_name || result.pet.name || '寵物';
+                alert('使用了 ' + ctx.dbData.name + '！獲得了「' + petName + '」');
+                this.renderInventoryPage();
+                return;
+            }
+
+            if (result.hp != null) {
+                if (window.player) {
+                    window.player.hp = result.hp;
+                    window.player.mp = result.mp;
+                    window.player.max_hp = result.maxHp;
+                    window.player.max_mp = result.maxMp;
+                }
+                alert('使用了 ' + ctx.dbData.name + '，HP ' + result.hp + '/' + result.maxHp);
+            } else {
+                alert('使用了 ' + ctx.dbData.name);
+            }
             this.renderInventoryPage();
+        },
+
+        MORA_SHOP_CATALOG: [
+            { itemId: 800, price: 5000 },
+            { itemId: 801, price: 3000 },
+            { itemId: 802, price: 3000 },
+            { itemId: 803, price: 3000 },
+            { itemId: 804, price: 3000 },
+            { itemId: 741, price: 10000 },
+            { itemId: 742, price: 10000 },
+            { itemId: 743, price: 10000 },
+            { itemId: 744, price: 10000 },
+        ],
+
+        renderMoraShopPage: async function() {
+            this.petAnimationManager.stop();
+            const menu = document.getElementById('parchment-menu');
+            const charId = this.getCharId();
+            let gold = 0;
+            if (charId) {
+                try {
+                    const goldRes = await fetch(this.API_BASE + '/get-ability/' + charId);
+                    const goldData = await goldRes.json();
+                    if (goldData.success && goldData.ability) {
+                        gold = goldData.ability.gold ?? 0;
+                    }
+                } catch (e) { /* ignore */ }
+            }
+            this.moraShopGold = gold;
+
+            let cells = '';
+            this.MORA_SHOP_CATALOG.forEach(function(entry, idx) {
+                const info = typeof window.getItemInfo === 'function'
+                    ? window.getItemInfo(String(entry.itemId))
+                    : (window.ITEM_DATABASE && window.ITEM_DATABASE[String(entry.itemId)]);
+                const name = info?.name || ('物品' + entry.itemId);
+                cells +=
+                    '<div class="mora-shop-cell" data-mora-idx="' + idx + '" onclick="BookSystem.showMoraShopItemDetail(' + idx + ')">' +
+                        '<div class="mora-shop-icon" id="mora-shop-icon-' + idx + '"></div>' +
+                        '<div class="mora-shop-name">' + name + '</div>' +
+                        '<div class="mora-shop-price">' + entry.price.toLocaleString() + 'G</div>' +
+                    '</div>';
+            });
+
+            menu.innerHTML =
+                '<div class="menu-title">💎 ' + _tx('摩拉商城') + '</div>' +
+                '<div style="text-align:right; font-weight:bold; color:#b15b00; font-size:12px; margin:2px 4px 6px; font-family:Georgia;">' +
+                    '💰 GOLD: <span id="mora-shop-gold">' + gold.toLocaleString() + '</span>' +
+                '</div>' +
+                '<div class="mora-shop-grid">' + cells + '</div>' +
+                '<div id="mora-shop-detail" class="item-detail-panel" style="display:none;"></div>' +
+                '<div class="menu-item" style="margin-top:8px; background:linear-gradient(to bottom, #bdab8c, #8d6e63); color:white;" onclick="BookSystem.renderMainMenu()">⬅️ 返回主選單</div>';
+
+            this.drawMoraShopIcons();
+        },
+
+        drawMoraShopIcons: function() {
+            const self = this;
+            this.MORA_SHOP_CATALOG.forEach(function(entry, idx) {
+                const box = document.getElementById('mora-shop-icon-' + idx);
+                if (!box) return;
+                box.innerHTML = '';
+                self.drawSingleIcon(box, { id: entry.itemId, count: 1 }, false);
+            });
+        },
+
+        getMoraShopEntryInfo: function(catalogIndex) {
+            const entry = this.MORA_SHOP_CATALOG[catalogIndex];
+            if (!entry) return null;
+            const info = typeof window.getItemInfo === 'function'
+                ? window.getItemInfo(String(entry.itemId))
+                : (window.ITEM_DATABASE && window.ITEM_DATABASE[String(entry.itemId)]);
+            return {
+                entry: entry,
+                name: info?.name || ('物品' + entry.itemId),
+                description: info?.description || '沒有說明。',
+            };
+        },
+
+        closeMoraShopDetail: function() {
+            this.moraShopBuyIndex = null;
+            const panel = document.getElementById('mora-shop-detail');
+            if (panel) {
+                panel.style.display = 'none';
+                panel.innerHTML = '';
+            }
+        },
+
+        /** 第 1 次：顯示物品介紹，詢問是否購買 */
+        showMoraShopItemDetail: function(catalogIndex) {
+            const data = this.getMoraShopEntryInfo(catalogIndex);
+            if (!data) return;
+            if (window.isBattling || window.isInTrade) {
+                this.showMoraShopMessage('目前無法購買');
+                return;
+            }
+            this.moraShopBuyIndex = catalogIndex;
+            const panel = document.getElementById('mora-shop-detail');
+            if (!panel) return;
+            panel.style.display = 'block';
+            panel.innerHTML =
+                '<div class="item-detail-header">' +
+                    '<div class="item-detail-icon" id="mora-detail-icon"></div>' +
+                    '<div>' +
+                        '<div class="item-detail-name">' + data.name + '</div>' +
+                        '<div style="font-size:11px;color:#b15b00;font-weight:bold;">售價 ' + data.entry.price.toLocaleString() + 'G</div>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="item-detail-desc">' + data.description + '</div>' +
+                '<div class="item-detail-stats">是否要以 ' + data.entry.price.toLocaleString() + 'G 購買此物品？</div>' +
+                '<div class="item-detail-actions">' +
+                    '<div class="item-detail-btn primary" onclick="BookSystem.confirmMoraShopBuy(' + catalogIndex + ')">購買</div>' +
+                    '<div class="item-detail-btn" onclick="BookSystem.closeMoraShopDetail()">返回</div>' +
+                '</div>';
+            const iconBox = document.getElementById('mora-detail-icon');
+            if (iconBox) this.drawSingleIcon(iconBox, { id: data.entry.itemId, count: 1 }, false);
+            panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        },
+
+        /** 第 2 次：再次確認購買 */
+        confirmMoraShopBuy: function(catalogIndex) {
+            const data = this.getMoraShopEntryInfo(catalogIndex);
+            if (!data) return;
+            const panel = document.getElementById('mora-shop-detail');
+            if (!panel) return;
+            panel.style.display = 'block';
+            panel.innerHTML =
+                '<div class="item-detail-header">' +
+                    '<div class="item-detail-icon" id="mora-detail-icon"></div>' +
+                    '<div>' +
+                        '<div class="item-detail-name">' + data.name + '</div>' +
+                        '<div style="font-size:11px;color:#b15b00;font-weight:bold;">售價 ' + data.entry.price.toLocaleString() + 'G</div>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="item-detail-desc">請再次確認：將花費 <b style="color:#b15b00;">' + data.entry.price.toLocaleString() + 'G</b> 購買「' + data.name + '」。</div>' +
+                '<div class="item-detail-actions">' +
+                    '<div class="item-detail-btn primary" onclick="BookSystem.executeMoraShopBuy(' + catalogIndex + ')">確定購買</div>' +
+                    '<div class="item-detail-btn" onclick="BookSystem.showMoraShopItemDetail(' + catalogIndex + ')">返回</div>' +
+                '</div>';
+            const iconBox = document.getElementById('mora-detail-icon');
+            if (iconBox) this.drawSingleIcon(iconBox, { id: data.entry.itemId, count: 1 }, false);
+        },
+
+        showMoraShopMessage: function(message, isError) {
+            const panel = document.getElementById('mora-shop-detail');
+            if (!panel) return;
+            panel.style.display = 'block';
+            panel.innerHTML =
+                '<div class="item-detail-desc" style="color:' + (isError ? '#c0392b' : '#1e8449') + ';font-weight:bold;">' + message + '</div>' +
+                '<div class="item-detail-close" onclick="BookSystem.closeMoraShopDetail()">[ 關閉 ]</div>';
+        },
+
+        executeMoraShopBuy: async function(catalogIndex) {
+            const data = this.getMoraShopEntryInfo(catalogIndex);
+            if (!data) return;
+            if (window.isBattling || window.isInTrade) {
+                this.showMoraShopMessage('目前無法購買', true);
+                return;
+            }
+
+            const username = this.getUsername();
+            const charId = this.getCharId();
+            if (!username || !charId) {
+                this.showMoraShopMessage('無法獲取角色資訊', true);
+                return;
+            }
+
+            const panel = document.getElementById('mora-shop-detail');
+            if (panel) {
+                panel.style.display = 'block';
+                panel.innerHTML = '<div class="item-detail-desc">購買中…</div>';
+            }
+
+            try {
+                const res = await fetch(this.API_BASE + '/shop-buy', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        charId: charId,
+                        username: username,
+                        itemId: data.entry.itemId,
+                        price: data.entry.price,
+                        quantity: 1,
+                    }),
+                });
+                const result = await res.json();
+                if (!result.success) {
+                    this.showMoraShopMessage(result.message || '購買失敗', true);
+                    return;
+                }
+                this.moraShopGold = result.gold ?? this.moraShopGold;
+                const goldEl = document.getElementById('mora-shop-gold');
+                if (goldEl) goldEl.textContent = Number(this.moraShopGold).toLocaleString();
+                this.showMoraShopMessage('已購買「' + data.name + '」');
+            } catch (e) {
+                console.error('摩拉商城購買失敗', e);
+                this.showMoraShopMessage('連線失敗，無法購買', true);
+            }
         },
 
         usePetCommandItemFromDetail: async function() {
@@ -4257,6 +4570,7 @@ function initBookSystem() {
             else if (type === '裝備物品') this.renderInventoryPage();
             else if (type === '技能列表') this.renderSkillsPage();
             else if (type === '我的寵物') this.renderPetPage();
+            else if (type === '摩拉商城') this.renderMoraShopPage();
             else if (type === '我的好友') this.renderFriendsPage();
             else if (type === '登出回城') {
                 this.close();

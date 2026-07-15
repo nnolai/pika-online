@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>戰鬥音效預覽 · 未接入遊戲</title>
+<style>
+  :root {
+    --bg0: #12161c;
+    --bg1: #1a222c;
+    --panel: #232c38;
+    --line: #3a4656;
+    --text: #e8edf4;
+    --muted: #96a3b5;
+    --accent: #5ec8a8;
+    --accent2: #d4a574;
+    --danger: #e07878;
+    --warn: #e0b060;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: radial-gradient(1200px 600px at 10% -10%, #243040 0%, var(--bg0) 55%),
+                linear-gradient(180deg, #0e1218, var(--bg0));
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.45;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    backdrop-filter: blur(10px);
+    background: rgba(14, 18, 24, 0.88);
+    border-bottom: 1px solid var(--line);
+    padding: 14px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+  }
+  header .sub {
+    color: var(--muted);
+    font-size: 0.82rem;
+    margin-top: 2px;
+  }
+  #unlockBtn {
+    border: 1px solid var(--accent);
+    background: rgba(94, 200, 168, 0.15);
+    color: var(--accent);
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  #unlockBtn.ready {
+    border-color: var(--line);
+    background: rgba(255,255,255,0.04);
+    color: var(--muted);
+  }
+  main {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 18px 16px 48px;
+  }
+  .banner {
+    background: rgba(224, 176, 96, 0.1);
+    border: 1px solid rgba(224, 176, 96, 0.35);
+    color: var(--warn);
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 0.9rem;
+    margin-bottom: 18px;
+  }
+  section {
+    background: var(--bg1);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  section h2 {
+    margin: 0 0 4px;
+    font-size: 1.02rem;
+    color: var(--accent);
+  }
+  section .hook {
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-family: ui-monospace, Consolas, monospace;
+    margin-bottom: 12px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+  }
+  .sfx {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+    text-align: left;
+    color: inherit;
+    transition: border-color 0.15s, transform 0.08s;
+  }
+  .sfx:hover { border-color: var(--accent); }
+  .sfx:active { transform: scale(0.98); }
+  .sfx .name {
+    display: block;
+    font-weight: 650;
+    font-size: 0.92rem;
+    margin-bottom: 3px;
+  }
+  .sfx .desc {
+    display: block;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+  .sfx.highlight {
+    border-color: rgba(94, 200, 168, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(94, 200, 168, 0.2);
+  }
+  footer {
+    margin-top: 20px;
+    padding: 16px;
+    border: 1px dashed var(--line);
+    border-radius: 12px;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+  footer h3 {
+    margin: 0 0 8px;
+    color: var(--text);
+    font-size: 0.92rem;
+  }
+  footer code {
+    background: rgba(255,255,255,0.06);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 0.78rem;
+  }
+  footer ul { margin: 6px 0 0; padding-left: 18px; }
+  footer li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>戰鬥音效預覽目錄</h1>
+    <div class="sub">僅 test 試聽 · 未接入遊戲 · 全部重新合成（非 sound.html 複用）</div>
+  </div>
+  <button type="button" id="unlockBtn">解鎖音訊</button>
+</header>
+<main>
+  <div class="banner">
+    瀏覽器需先點「解鎖音訊」或任一按鈕才會出聲。本頁對齊戰鬥 hook，方便之後正式掛載；目前不會改到任何遊戲檔。
+  </div>
+  <div id="catalog"></div>
+  <footer>
+    <h3>之後套用建議掛點（尚未實作）</h3>
+    <ul>
+      <li><code>playTechChargeAtHome</code> / <code>spawnGather</code> → 儲氣 CHIN</li>
+      <li><code>magicChantOnly</code> / <code>spawnChant</code> → 唱吟 16 拍（地水火風床輪轉，無音階）</li>
+      <li><code>playMeleeHitFx</code> / <code>playWeaponHit</code> → 武器打擊（依 weaponClass）</li>
+      <li>元素魔法 impact / <code>playSkillEffect</code> → 地水火風打擊</li>
+      <li><code>performFleeFromTimeline</code> → 逃跑起步／成敗</li>
+      <li><code>showBattleResultOverlay</code> / death present → 勝敗／倒地</li>
+      <li><code>startEncounterBattle</code> → 遇敵轉場（BGM 已有，SFX 另掛）</li>
+    </ul>
+  </footer>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  let ctx = null;
+  let master = null;
+
+  function ensureAudio() {
+    if (!ctx) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      master = ctx.createGain();
+      master.gain.value = 0.85;
+      master.connect(ctx.destination);
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    const btn = document.getElementById('unlockBtn');
+    if (btn) {
+      btn.textContent = '音訊已就緒';
+      btn.classList.add('ready');
+    }
+    return ctx;
+  }
+
+  function now() {
+    return ensureAudio().currentTime;
+  }
+
+  function out() {
+    ensureAudio();
+    return master;
+  }
+
+  /** White noise buffer cache */
+  let _noiseBuf = null;
+  function noiseBuffer(seconds = 1) {
+    ensureAudio();
+    const len = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+    if (_noiseBuf && _noiseBuf.length >= len) return _noiseBuf;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    _noiseBuf = buf;
+    return buf;
+  }
+
+  function noiseSrc(when, duration) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(Math.max(duration + 0.05, 0.5));
+    src.start(when);
+    src.stop(when + duration);
+    return src;
+  }
+
+  function envGain(peak, a, d, when = now()) {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), when + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + a + d);
+    return g;
+  }
+
+  function connectChain(...nodes) {
+    for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]);
+  }
+
+  function osc(type, freq, when, dur, peak, a = 0.01, dest = out()) {
+    const o = ctx.createOscillator();
+    o.type = type;
+    if (typeof freq === 'number') o.frequency.setValueAtTime(freq, when);
+    const g = envGain(peak, a, dur - a, when);
+    o.connect(g);
+    g.connect(dest);
+    o.start(when);
+    o.stop(when + dur + 0.02);
+    return o;
+  }
+
+  function bpNoise(when, dur, freq, q, peak, dest = out()) {
+    const src = noiseSrc(when, dur);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(freq, when);
+    filt.Q.value = q;
+    const g = envGain(peak, 0.004, dur - 0.004, when);
+    connectChain(src, filt, g, dest);
+  }
+
+  function lpNoise(when, dur, freq, peak, dest = out()) {
+    const src = noiseSrc(when, dur);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(freq, when);
+    const g = envGain(peak, 0.003, dur - 0.003, when);
+    connectChain(src, filt, g, dest);
+  }
+
+  // ---------- Formant-ish syllable helpers (CHIN / 展) ----------
+  function formantPulse(when, {
+    f0, f1, f2, dur, peak = 0.22, glide = 0, friction = true
+  }) {
+    // Carrier + two formant ring tones (approx)
+    const car = ctx.createOscillator();
+    car.type = 'sawtooth';
+    car.frequency.setValueAtTime(f0, when);
+    if (glide) car.frequency.exponentialRampToValueAtTime(Math.max(40, f0 * glide), when + dur);
+
+    const f1o = ctx.createOscillator();
+    f1o.type = 'sine';
+    f1o.frequency.setValueAtTime(f1, when);
+    const f2o = ctx.createOscillator();
+    f2o.type = 'sine';
+    f2o.frequency.setValueAtTime(f2, when);
+
+    const mix = ctx.createGain();
+    mix.gain.value = 1;
+    const g = envGain(peak, 0.012, dur - 0.012, when);
+
+    // Soft AM for breathiness
+    const am = ctx.createOscillator();
+    am.type = 'sine';
+    am.frequency.value = 55;
+    const amg = ctx.createGain();
+    amg.gain.value = 0.35;
+    const carGain = ctx.createGain();
+    carGain.gain.value = 0.55;
+    am.connect(amg);
+    amg.connect(carGain.gain);
+
+    car.connect(carGain);
+    carGain.connect(mix);
+    f1o.connect(mix);
+    f2o.connect(mix);
+    mix.connect(g);
+    g.connect(out());
+
+    car.start(when); f1o.start(when); f2o.start(when); am.start(when);
+    const stopT = when + dur + 0.03;
+    car.stop(stopT); f1o.stop(stopT); f2o.stop(stopT); am.stop(stopT);
+
+    if (friction) {
+      // Consonant burst (ch-/zh-)
+      bpNoise(when, 0.045, 3200, 4.5, peak * 0.55);
+      bpNoise(when, 0.03, 1800, 2.2, peak * 0.25);
+    }
+  }
+
+  // ========== A. Battle UI ==========
+  function sfxEncounterGlass() {
+    const t = now();
+    // ① 大聲玻璃爆破
+    lpNoise(t, 0.12, 900, 0.38);
+    bpNoise(t, 0.1, 2800, 1.2, 0.35);
+    bpNoise(t, 0.08, 5200, 3.5, 0.28);
+    const boom = ctx.createOscillator();
+    boom.type = 'sawtooth';
+    boom.frequency.setValueAtTime(220, t);
+    boom.frequency.exponentialRampToValueAtTime(55, t + 0.16);
+    const bg = envGain(0.28, 0.004, 0.16, t);
+    boom.connect(bg); bg.connect(out());
+    boom.start(t); boom.stop(t + 0.2);
+    // Initial bright glass punch
+    osc('sine', 3200, t, 0.06, 0.18, 0.001);
+    osc('triangle', 4800, t, 0.05, 0.12, 0.001);
+
+    // ② 隨後碎裂／碎片掉落簇（錯開叮噹）
+    const shardStarts = [0.1, 0.14, 0.19, 0.24, 0.3, 0.36, 0.43, 0.52];
+    shardStarts.forEach((d, i) => {
+      const w = t + d;
+      const f = 3600 - i * 280 + (i % 3) * 120;
+      bpNoise(w, 0.055, f, 6 + (i % 3), 0.11 - i * 0.008);
+      osc('sine', f * 0.55, w, 0.09, 0.07 - i * 0.005, 0.002);
+      if (i % 2 === 0) osc('sine', f * 1.1, w, 0.06, 0.04, 0.002);
+    });
+    // Fine debris tail
+    lpNoise(t + 0.18, 0.28, 1400, 0.08);
+  }
+
+  function sfxMenuOpen() {
+    const t = now();
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(220, t);
+    o.frequency.exponentialRampToValueAtTime(660, t + 0.09);
+    const g = envGain(0.12, 0.01, 0.14, t);
+    o.connect(g); g.connect(out());
+    o.start(t); o.stop(t + 0.16);
+    bpNoise(t + 0.02, 0.05, 2400, 3, 0.04);
+  }
+
+  function sfxMenuClick() {
+    const t = now();
+    // Soft wooden UI tick — not the shop sine-beep
+    osc('triangle', 520, t, 0.04, 0.07, 0.002);
+    bpNoise(t, 0.028, 1600, 2, 0.05);
+  }
+
+  function sfxDefend() {
+    const t = now();
+    // Shield thunk + light metallic ring
+    lpNoise(t, 0.09, 400, 0.22);
+    osc('triangle', 180, t, 0.12, 0.18, 0.004);
+    const ring = ctx.createOscillator();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(980, t + 0.02);
+    ring.frequency.exponentialRampToValueAtTime(420, t + 0.22);
+    const g = envGain(0.08, 0.01, 0.22, t + 0.02);
+    ring.connect(g); g.connect(out());
+    ring.start(t + 0.02); ring.stop(t + 0.28);
+  }
+
+  // ========== B. Charge CHIN ==========
+  /** High glass "chin chin" ding — dual crystal ticks (刺耳高頻) */
+  function chinDing(when, freq, peak = 0.22) {
+    // Piercing crystalline ping
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(freq, when);
+    o.frequency.exponentialRampToValueAtTime(freq * 0.97, when + 0.1);
+    const g = envGain(peak, 0.001, 0.12, when);
+    o.connect(g); g.connect(out());
+    o.start(when); o.stop(when + 0.14);
+
+    // Sharp overtones for ear-sting
+    const h = ctx.createOscillator();
+    h.type = 'sine';
+    h.frequency.setValueAtTime(freq * 2.02, when);
+    const hg = envGain(peak * 0.55, 0.001, 0.06, when);
+    h.connect(hg); hg.connect(out());
+    h.start(when); h.stop(when + 0.08);
+
+    const h2 = ctx.createOscillator();
+    h2.type = 'triangle';
+    h2.frequency.setValueAtTime(freq * 3.01, when);
+    const h2g = envGain(peak * 0.22, 0.001, 0.04, when);
+    h2.connect(h2g); h2g.connect(out());
+    h2.start(when); h2.stop(when + 0.05);
+
+    // Soft "ch" air bite at front
+    bpNoise(when, 0.018, freq * 1.5, 8, peak * 0.55);
+  }
+
+  function sfxChinCharge() {
+    const t = now();
+    // 更高刺耳叮叮 chin chin
+    chinDing(t, 4200, 0.26);
+    chinDing(t + 0.1, 5100, 0.24);
+  }
+
+  function sfxChinChargeRed() {
+    const t = now();
+    chinDing(t, 3800, 0.28);
+    chinDing(t + 0.1, 4600, 0.26);
+    bpNoise(t, 0.035, 2200, 2.5, 0.07);
+  }
+
+  // ========== C. Chant 展×16 + magic ==========
+  /** Short element-bed crumbs for chant (tweaked from magic ① beds) */
+  function chantBedEarth(when, bias = 0, peak = 0.09) {
+    const src = noiseSrc(when, 0.1);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(240 + bias * 40, when);
+    filt.frequency.exponentialRampToValueAtTime(480 + bias * 60, when + 0.09);
+    const g = envGain(peak, 0.02, 0.08, when);
+    connectChain(src, filt, g, out());
+    osc('sine', 42 + bias * 6, when, 0.1, peak * 0.55, 0.02);
+  }
+  function chantBedWater(when, bias = 0, peak = 0.08) {
+    bpNoise(when, 0.07, 720 + bias * 90, 3.2, peak * 0.7);
+    bpNoise(when + 0.02, 0.06, 980 + bias * 70, 2.8, peak * 0.45);
+    osc('sine', 260 + bias * 28, when, 0.08, peak * 0.5, 0.012);
+  }
+  function chantBedFire(when, bias = 0, peak = 0.085) {
+    const src = noiseSrc(when, 0.1);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.Q.value = 0.9;
+    filt.frequency.setValueAtTime(1000 + bias * 120, when);
+    filt.frequency.linearRampToValueAtTime(1600 + bias * 80, when + 0.08);
+    const g = envGain(peak, 0.015, 0.08, when);
+    connectChain(src, filt, g, out());
+    bpNoise(when + 0.02, 0.03, 2400 + bias * 200, 4, peak * 0.5);
+  }
+  function chantBedWind(when, bias = 0, peak = 0.09) {
+    const src = noiseSrc(when, 0.1);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.Q.value = 2;
+    filt.frequency.setValueAtTime(800 + bias * 100, when);
+    filt.frequency.exponentialRampToValueAtTime(2200 + bias * 150, when + 0.09);
+    const g = envGain(peak, 0.015, 0.08, when);
+    connectChain(src, filt, g, out());
+  }
+
+  function sfxChantZhan() {
+    const t = now();
+    // 16 拍：地／水／火／風 持續層輪轉 ×4（微調），無音階旋律
+    const beds = [chantBedEarth, chantBedWater, chantBedFire, chantBedWind];
+    const spacing = 0.062; // ~1.0s total
+    for (let i = 0; i < 16; i++) {
+      const w = t + i * spacing;
+      const bed = beds[i % 4];
+      const bias = Math.floor(i / 4);
+      bed(w, bias, 0.09 + (i % 2) * 0.02);
+    }
+    // 底層四系混床缓慢升（弱）
+    const src = noiseSrc(t, 1.05);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.Q.value = 1.0;
+    filt.frequency.setValueAtTime(350, t);
+    filt.frequency.exponentialRampToValueAtTime(2600, t + 0.95);
+    const wg = envGain(0.035, 0.1, 0.9, t);
+    connectChain(src, filt, wg, out());
+  }
+
+  function sfxMagicEarth() {
+    const t = now();
+    // ① 持續地鳴／碎石摩擦
+    {
+      const src = noiseSrc(t, 0.42);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(280, t);
+      filt.frequency.exponentialRampToValueAtTime(520, t + 0.4);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.2, t + 0.06);
+      g.gain.setValueAtTime(0.18, t + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+      connectChain(src, filt, g, out());
+      osc('sine', 48, t, 0.42, 0.1, 0.04);
+    }
+    // ② 石裂撞擊
+    const hit = t + 0.4;
+    lpNoise(hit, 0.12, 500, 0.32);
+    bpNoise(hit, 0.08, 280, 1.2, 0.22);
+    bpNoise(hit + 0.03, 0.14, 700, 0.8, 0.12);
+    osc('triangle', 70, hit, 0.22, 0.26, 0.004);
+    osc('square', 45, hit, 0.15, 0.07, 0.01);
+  }
+
+  function sfxMagicWater() {
+    const t = now();
+    // ① 持續流水／氣泡
+    for (let i = 0; i < 8; i++) {
+      const w = t + i * 0.045;
+      bpNoise(w, 0.08, 700 + (i % 4) * 180, 3.2, 0.07);
+      osc('sine', 280 + i * 35, w, 0.09, 0.04, 0.015);
+    }
+    {
+      const src = noiseSrc(t, 0.4);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.Q.value = 1.4;
+      filt.frequency.setValueAtTime(600, t);
+      filt.frequency.linearRampToValueAtTime(1100, t + 0.38);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.1, t + 0.05);
+      g.gain.setValueAtTime(0.09, t + 0.32);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+      connectChain(src, filt, g, out());
+    }
+    // ② 水衝擊／潑濺
+    const hit = t + 0.38;
+    for (let i = 0; i < 5; i++) {
+      bpNoise(hit + i * 0.02, 0.07, 900 + i * 220, 3.5, 0.12);
+    }
+    const splash = ctx.createOscillator();
+    splash.type = 'sine';
+    splash.frequency.setValueAtTime(520, hit);
+    splash.frequency.exponentialRampToValueAtTime(140, hit + 0.2);
+    const g = envGain(0.16, 0.01, 0.22, hit);
+    splash.connect(g); g.connect(out());
+    splash.start(hit); splash.stop(hit + 0.25);
+    lpNoise(hit, 0.2, 1200, 0.12);
+  }
+
+  function sfxMagicFire() {
+    const t = now();
+    // ① 持續燃燒（噼啪／嘶嘶，約 0.5s）
+    {
+      const src = noiseSrc(t, 0.55);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.Q.value = 0.85;
+      filt.frequency.setValueAtTime(900, t);
+      filt.frequency.linearRampToValueAtTime(1800, t + 0.25);
+      filt.frequency.linearRampToValueAtTime(1100, t + 0.5);
+      const crackle = ctx.createGain();
+      crackle.gain.value = 0.14;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 14;
+      const lfoG = ctx.createGain();
+      lfoG.gain.value = 0.05;
+      lfo.connect(lfoG);
+      lfoG.connect(crackle.gain);
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.exponentialRampToValueAtTime(1, t + 0.05);
+      env.gain.setValueAtTime(1, t + 0.4);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+      connectChain(src, filt, crackle, env, out());
+      lfo.start(t); lfo.stop(t + 0.55);
+      [0.08, 0.18, 0.28, 0.38].forEach((d) => {
+        bpNoise(t + d, 0.035, 2200 + Math.random() * 800, 4, 0.06);
+      });
+    }
+    // ② 爆破
+    const boomAt = t + 0.48;
+    bpNoise(boomAt, 0.18, 1400, 0.7, 0.24);
+    lpNoise(boomAt, 0.28, 700, 0.22);
+    const boom = ctx.createOscillator();
+    boom.type = 'sawtooth';
+    boom.frequency.setValueAtTime(180, boomAt);
+    boom.frequency.exponentialRampToValueAtTime(36, boomAt + 0.3);
+    const bg = envGain(0.24, 0.006, 0.3, boomAt);
+    boom.connect(bg); bg.connect(out());
+    boom.start(boomAt); boom.stop(boomAt + 0.34);
+    osc('sine', 55, boomAt, 0.32, 0.22, 0.01);
+  }
+
+  function sfxMagicWind() {
+    const t = now();
+    // ① 持續風嘯
+    {
+      const src = noiseSrc(t, 0.45);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.Q.value = 1.8;
+      filt.frequency.setValueAtTime(700, t);
+      filt.frequency.exponentialRampToValueAtTime(2200, t + 0.42);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.14, t + 0.06);
+      g.gain.setValueAtTime(0.12, t + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+      connectChain(src, filt, g, out());
+      osc('sine', 880, t + 0.1, 0.2, 0.03, 0.04);
+    }
+    // ② 風切一擊
+    const hit = t + 0.42;
+    const src2 = noiseSrc(hit, 0.22);
+    const filt2 = ctx.createBiquadFilter();
+    filt2.type = 'bandpass';
+    filt2.Q.value = 3.2;
+    filt2.frequency.setValueAtTime(1600, hit);
+    filt2.frequency.exponentialRampToValueAtTime(4200, hit + 0.08);
+    filt2.frequency.exponentialRampToValueAtTime(500, hit + 0.22);
+    const g2 = envGain(0.24, 0.01, 0.2, hit);
+    connectChain(src2, filt2, g2, out());
+    osc('sine', 1400, hit + 0.02, 0.08, 0.06, 0.008);
+  }
+
+  function sfxMagicHeal() {
+    const t = now();
+    // Soft ascending chime cluster
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      const w = t + i * 0.06;
+      osc('sine', f, w, 0.45, 0.09, 0.02);
+      osc('triangle', f * 2, w, 0.3, 0.03, 0.03);
+    });
+  }
+
+  function sfxElementAdvantage() {
+    const t = now();
+    // Short bright "advantage" sting after an element hit
+    osc('triangle', 740, t, 0.08, 0.1, 0.005);
+    osc('sine', 1110, t + 0.04, 0.14, 0.08, 0.01);
+    bpNoise(t, 0.05, 2800, 4, 0.04);
+  }
+
+  // ========== D. Weapons ==========
+  function sfxSword() {
+    const t = now();
+    // Bright blade swipe
+    bpNoise(t, 0.09, 3800, 5, 0.18);
+    const slash = ctx.createOscillator();
+    slash.type = 'sawtooth';
+    slash.frequency.setValueAtTime(980, t);
+    slash.frequency.exponentialRampToValueAtTime(180, t + 0.1);
+    const g = envGain(0.12, 0.004, 0.1, t);
+    slash.connect(g); g.connect(out());
+    slash.start(t); slash.stop(t + 0.12);
+    // Metal ping transient
+    osc('sine', 2400, t, 0.05, 0.06, 0.001);
+    lpNoise(t + 0.02, 0.06, 600, 0.08);
+  }
+
+  function sfxAxe() {
+    const t = now();
+    // Heavy chop: low body + woody resonance
+    lpNoise(t, 0.12, 350, 0.35);
+    osc('triangle', 95, t, 0.16, 0.32, 0.004);
+    osc('sine', 55, t, 0.2, 0.2, 0.008);
+    // Brief metal edge
+    bpNoise(t + 0.01, 0.05, 1400, 2, 0.1);
+    const wood = ctx.createOscillator();
+    wood.type = 'square';
+    wood.frequency.setValueAtTime(210, t);
+    wood.frequency.exponentialRampToValueAtTime(70, t + 0.12);
+    const wg = envGain(0.06, 0.005, 0.12, t);
+    wood.connect(wg); wg.connect(out());
+    wood.start(t); wood.stop(t + 0.14);
+  }
+
+  function sfxSpear() {
+    const t = now();
+    // Sharp pierce tip then thrust body
+    bpNoise(t, 0.04, 4500, 8, 0.2);
+    osc('sine', 1600, t, 0.05, 0.1, 0.001);
+    const thrust = ctx.createOscillator();
+    thrust.type = 'triangle';
+    thrust.frequency.setValueAtTime(420, t + 0.02);
+    thrust.frequency.exponentialRampToValueAtTime(90, t + 0.14);
+    const g = envGain(0.16, 0.006, 0.13, t + 0.02);
+    thrust.connect(g); g.connect(out());
+    thrust.start(t + 0.02); thrust.stop(t + 0.18);
+    lpNoise(t + 0.03, 0.08, 500, 0.1);
+  }
+
+  function sfxBow() {
+    const t = now();
+    // String release
+    bpNoise(t, 0.03, 2200, 6, 0.16);
+    osc('triangle', 680, t, 0.04, 0.1, 0.002);
+    // Air whistle flight
+    const src = noiseSrc(t + 0.04, 0.14);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.Q.value = 4;
+    filt.frequency.setValueAtTime(1800, t + 0.04);
+    filt.frequency.exponentialRampToValueAtTime(900, t + 0.16);
+    const g = envGain(0.08, 0.02, 0.12, t + 0.04);
+    connectChain(src, filt, g, out());
+    // Impact land
+    lpNoise(t + 0.18, 0.07, 450, 0.18);
+    osc('triangle', 140, t + 0.18, 0.09, 0.14, 0.004);
+  }
+
+  function sfxUnarmed() {
+    const t = now();
+    // Flesh thud, no metal
+    lpNoise(t, 0.09, 280, 0.28);
+    osc('sine', 120, t, 0.1, 0.25, 0.004);
+    osc('triangle', 70, t, 0.12, 0.12, 0.008);
+  }
+
+  function sfxMiss() {
+    const t = now();
+    // Whoosh past ear
+    const src = noiseSrc(t, 0.12);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'highpass';
+    filt.frequency.setValueAtTime(1200, t);
+    const g = envGain(0.1, 0.01, 0.11, t);
+    connectChain(src, filt, g, out());
+    osc('sine', 900, t, 0.08, 0.04, 0.01);
+  }
+
+  function sfxCrit() {
+    const t = now();
+    // Impact + sparkle sting
+    lpNoise(t, 0.1, 500, 0.3);
+    osc('sawtooth', 200, t, 0.12, 0.2, 0.004);
+    [1320, 1760, 2200].forEach((f, i) => {
+      osc('sine', f, t + 0.02 + i * 0.02, 0.12, 0.07, 0.005);
+    });
+  }
+
+  /** 連擊命中：一下金屬砍人打擊 */
+  function sfxComboMetalSlash() {
+    const t = now();
+    // Blade cut whoosh
+    bpNoise(t, 0.07, 3200, 4.5, 0.2);
+    const slash = ctx.createOscillator();
+    slash.type = 'sawtooth';
+    slash.frequency.setValueAtTime(720, t);
+    slash.frequency.exponentialRampToValueAtTime(140, t + 0.09);
+    const sg = envGain(0.14, 0.003, 0.09, t);
+    slash.connect(sg); sg.connect(out());
+    slash.start(t); slash.stop(t + 0.11);
+    // Metal hit clang
+    osc('sine', 1850, t + 0.01, 0.08, 0.12, 0.001);
+    osc('triangle', 980, t + 0.015, 0.1, 0.1, 0.002);
+    bpNoise(t + 0.01, 0.05, 2400, 6, 0.1);
+    // Flesh underhit
+    lpNoise(t + 0.02, 0.08, 380, 0.14);
+  }
+
+  // ========== E. Flee ==========
+  function sfxFleeStart() {
+    const t = now();
+    // Foot scuff + decisive step
+    lpNoise(t, 0.06, 600, 0.15);
+    bpNoise(t, 0.04, 900, 1.5, 0.08);
+    osc('triangle', 160, t + 0.03, 0.08, 0.1, 0.005);
+  }
+
+  function sfxFleeSuccess() {
+    const t = now();
+    // Quick running footsteps leaving
+    for (let i = 0; i < 5; i++) {
+      const w = t + i * 0.085;
+      lpNoise(w, 0.045, 500 + i * 40, 0.12 - i * 0.015);
+      osc('triangle', 140 + i * 8, w, 0.05, 0.08 - i * 0.01, 0.004);
+    }
+    // Distant fade chirp
+    osc('sine', 400, t + 0.35, 0.12, 0.04, 0.02);
+  }
+
+  function sfxFleeFail() {
+    const t = now();
+    // Stumble: abrupt stop + grunt low tone
+    lpNoise(t, 0.05, 500, 0.18);
+    osc('triangle', 180, t, 0.06, 0.12, 0.004);
+    // Scrub back
+    lpNoise(t + 0.08, 0.1, 350, 0.14);
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(90, t + 0.08);
+    o.frequency.exponentialRampToValueAtTime(55, t + 0.22);
+    const g = envGain(0.12, 0.01, 0.16, t + 0.08);
+    o.connect(g); g.connect(out());
+    o.start(t + 0.08); o.stop(t + 0.28);
+  }
+
+  // ========== F. End ==========
+  function sfxDeathFall() {
+    const t = now();
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(220, t);
+    o.frequency.exponentialRampToValueAtTime(55, t + 0.4);
+    const g = envGain(0.14, 0.02, 0.4, t);
+    o.connect(g); g.connect(out());
+    o.start(t); o.stop(t + 0.45);
+    lpNoise(t + 0.25, 0.12, 300, 0.15);
+  }
+
+  function sfxKnockFly() {
+    const t = now();
+    bpNoise(t, 0.08, 800, 1.2, 0.2);
+    osc('sawtooth', 300, t, 0.15, 0.16, 0.005);
+    // Doppler-ish fall
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(500, t + 0.05);
+    o.frequency.exponentialRampToValueAtTime(80, t + 0.35);
+    const g = envGain(0.1, 0.02, 0.32, t + 0.05);
+    o.connect(g); g.connect(out());
+    o.start(t + 0.05); o.stop(t + 0.42);
+  }
+
+  function sfxVictory() {
+    const t = now();
+    // 12-note fanfare (rise → plateau → resolve)
+    const notes = [
+      392.00, 440.00, 523.25, 587.33,
+      659.25, 698.46, 783.99, 880.00,
+      987.77, 1046.5, 1174.7, 1318.5
+    ];
+    notes.forEach((f, i) => {
+      const w = t + i * 0.075;
+      const hold = i === 11 ? 0.55 : 0.28;
+      osc('triangle', f, w, hold, 0.1, 0.01);
+      osc('sine', f * 2, w, hold * 0.7, 0.03, 0.015);
+    });
+  }
+
+  function sfxDefeat() {
+    const t = now();
+    const notes = [392, 349.23, 293.66, 220];
+    notes.forEach((f, i) => {
+      osc('sine', f, t + i * 0.14, 0.4, 0.1 - i * 0.015, 0.03);
+    });
+    lpNoise(t + 0.4, 0.2, 200, 0.08);
+  }
+
+  function sfxLootDrop() {
+    const t = now();
+    osc('sine', 980, t, 0.08, 0.08, 0.004);
+    osc('sine', 1470, t + 0.07, 0.2, 0.09, 0.01);
+    bpNoise(t + 0.05, 0.04, 3000, 5, 0.04);
+  }
+
+  // ========== Map / Shop suggestions ==========
+  function sfxFootstep() {
+    const t = now();
+    const f = 160 + Math.random() * 40;
+    lpNoise(t, 0.05, f * 2, 0.12);
+    osc('triangle', f, t, 0.06, 0.1, 0.004);
+  }
+
+  function sfxEncounterPing() {
+    const t = now();
+    osc('square', 440, t, 0.06, 0.06, 0.003);
+    osc('square', 660, t + 0.07, 0.1, 0.07, 0.004);
+  }
+
+  function sfxShopOk() {
+    const t = now();
+    osc('sine', 880, t, 0.08, 0.08, 0.005);
+    osc('sine', 1320, t + 0.09, 0.18, 0.09, 0.01);
+  }
+
+  function sfxShopNo() {
+    const t = now();
+    osc('triangle', 220, t, 0.08, 0.1, 0.005);
+    osc('triangle', 165, t + 0.08, 0.14, 0.09, 0.01);
+  }
+
+  // ---------- Catalog UI ----------
+  const CATALOG = [
+    {
+      title: 'A. 戰鬥流程 UI',
+      hook: 'startEncounterBattle · playAttackMenuTransition · 指令點擊 · performDefenseSmooth',
+      items: [
+        { name: '遇敵轉場叮', desc: '①大聲玻璃爆破 → ②碎裂掉落', fn: sfxEncounterGlass },
+        { name: '指令選單開', desc: '鏡頭切入選單的上揚音', fn: sfxMenuOpen },
+        { name: '選指令咔', desc: '木質短咔（非商店嗶）', fn: sfxMenuClick },
+        { name: '防禦格檔', desc: '盾牌悶撞 + 輕金屬餘響', fn: sfxDefend },
+      ]
+    },
+    {
+      title: 'B. 鬥技儲氣',
+      hook: 'playTechChargeAtHome / spawnGather · CG_TECH_CHARGE ≈ 0.5s · CounterGatherFX(red)',
+      items: [
+        { name: '鬥技儲氣 CHIN', desc: '超高刺耳叮叮 chin chin', fn: sfxChinCharge, highlight: true },
+        { name: '反擊紅氣儲氣', desc: '同叮叮、略低仍刺耳', fn: sfxChinChargeRed, highlight: true },
+      ]
+    },
+    {
+      title: 'C. 魔法唱吟與打擊',
+      hook: 'magicChantOnly / spawnChant · CG_MAGIC_CHARGE ≈ 1.0s · ml_v2_magic_* impact',
+      items: [
+        { name: '唱吟 展~展~展~展', desc: '16 拍：地鳴／水流／燃燒／風嘯輪轉（無音階）', fn: sfxChantZhan, highlight: true },
+        { name: '地魔法打擊', desc: '①持續地鳴 → ②石裂撞擊', fn: sfxMagicEarth },
+        { name: '水魔法打擊', desc: '①流水氣泡 → ②潑濺衝擊', fn: sfxMagicWater },
+        { name: '火魔法打擊', desc: '①持續燃燒噼啪 → ②爆破', fn: sfxMagicFire },
+        { name: '風魔法打擊', desc: '①持續風嘯 → ②風切一擊', fn: sfxMagicWind },
+        { name: '治療柔光', desc: '上行三和弦光影', fn: sfxMagicHeal },
+        { name: '屬性克制尾音', desc: '優勢命中後短亮刺', fn: sfxElementAdvantage },
+      ]
+    },
+    {
+      title: 'D. 武器打擊與結果',
+      hook: 'playMeleeHitFx · playWeaponHit(weaponClass) · miss / crit · 連擊＝金屬砍擊',
+      items: [
+        { name: '劍 · 斬擊', desc: '利刃 sweep + 金屬瞬響', fn: sfxSword },
+        { name: '斧 · 重砸', desc: '低沉 smack + 木／金屬共振', fn: sfxAxe },
+        { name: '槍 · 突刺', desc: '銳尖 pierce → 刺入體', fn: sfxSpear },
+        { name: '弓 · 射擊', desc: '離弦 → 破空 → 落地', fn: sfxBow },
+        { name: '空手 · 肉擊', desc: '悶肉 bang（無金屬）', fn: sfxUnarmed },
+        { name: '閃避／未命中', desc: '擦過 whoosh', fn: sfxMiss },
+        { name: '爆擊', desc: '重擊 + 火花上行', fn: sfxCrit },
+        { name: '連擊砍擊', desc: '一下金屬砍人打擊', fn: sfxComboMetalSlash },
+      ]
+    },
+    {
+      title: 'E. 逃跑',
+      hook: 'performFleeFromTimeline · flee_pending · forceFleeFromBattle',
+      items: [
+        { name: '決定逃跑', desc: '蹬腳起步刮地', fn: sfxFleeStart, highlight: true },
+        { name: '逃跑成功', desc: '急跑離場漸遠', fn: sfxFleeSuccess, highlight: true },
+        { name: '逃跑失敗', desc: '頓住踉蹌回來', fn: sfxFleeFail, highlight: true },
+      ]
+    },
+    {
+      title: 'F. 結局',
+      hook: 'resolveDeathPresentation · showBattleResultOverlay · playKillLootVFX',
+      items: [
+        { name: '倒地', desc: '下行音 + 落地', fn: sfxDeathFall },
+        { name: '擊飛', desc: '撞擊 + 拋飛多普勒', fn: sfxKnockFly },
+        { name: '勝利短句', desc: '12 音 fanfare', fn: sfxVictory },
+        { name: '戰敗低沉', desc: '下行四音', fn: sfxDefeat },
+        { name: '掉落叮', desc: '戰利品落地叮', fn: sfxLootDrop },
+      ]
+    },
+    {
+      title: '建議位 · 地圖／商店（示意）',
+      hook: 'modules/player.js 踩步 · 遇敵 roll · shop playCoinSound / decline',
+      items: [
+        { name: '地圖腳步', desc: '輕刮地腳步', fn: sfxFootstep },
+        { name: '遇敵叮', desc: '踩雷提示（BGM 前）', fn: sfxEncounterPing },
+        { name: '商店成交', desc: '示意金幣（新曲線）', fn: sfxShopOk },
+        { name: '商店拒絕', desc: '示意拒絕低音', fn: sfxShopNo },
+      ]
+    }
+  ];
+
+  function render() {
+    const root = document.getElementById('catalog');
+    root.innerHTML = '';
+    CATALOG.forEach((sec) => {
+      const el = document.createElement('section');
+      const h2 = document.createElement('h2');
+      h2.textContent = sec.title;
+      const hook = document.createElement('div');
+      hook.className = 'hook';
+      hook.textContent = sec.hook;
+      const grid = document.createElement('div');
+      grid.className = 'grid';
+      sec.items.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sfx' + (item.highlight ? ' highlight' : '');
+        btn.innerHTML = `<span class="name">${item.name}</span><span class="desc">${item.desc}</span>`;
+        btn.addEventListener('click', () => {
+          ensureAudio();
+          try { item.fn(); } catch (e) { console.warn(e); }
+        });
+        grid.appendChild(btn);
+      });
+      el.appendChild(h2);
+      el.appendChild(hook);
+      el.appendChild(grid);
+      root.appendChild(el);
+    });
+  }
+
+  document.getElementById('unlockBtn').addEventListener('click', () => ensureAudio());
+  render();
+})();
+</script>
+</body>
+</html>

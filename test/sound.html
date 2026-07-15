@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>法蘭王國 - 皇家武器工坊 (終極音效版)</title>
+    <style>
+        body {
+            background-color: #0c0806;
+            color: #3d2514;
+            font-family: 'Times New Roman', "Microsoft JhengHei", "微軟正黑體", serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* 標題與光暈動畫 */
+        h2 {
+            color: #e6c280;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8), 0 0 10px #ff6600;
+            margin-bottom: 10px;
+            font-size: 24px;
+            letter-spacing: 2px;
+            animation: glow 3s ease-in-out infinite alternate;
+        }
+
+        @keyframes glow {
+            from { text-shadow: 2px 2px 4px rgba(0,0,0,0.8), 0 0 5px #ffaa00; }
+            to { text-shadow: 2px 2px 4px rgba(0,0,0,0.8), 0 0 20px #ff3300; }
+        }
+
+        /* 畫布邊框 */
+        .canvas-container {
+            position: relative;
+            box-shadow: 0 0 30px rgba(0, 0, 0, 0.9);
+            border: 5px solid #2b1a0a;
+            border-image: linear-gradient(to bottom, #8a6f48, #3d2514, #1f1207) 1;
+            border-radius: 4px;
+        }
+
+        canvas {
+            background-color: #1a110b;
+            display: block;
+            cursor: crosshair;
+        }
+
+        /* 下方提示 */
+        .instructions {
+            margin-top: 12px;
+            color: #8a7355;
+            font-size: 13px;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+            background: rgba(0,0,0,0.4);
+            padding: 6px 16px;
+            border-radius: 10px;
+        }
+
+        .upload-btn {
+            position: absolute;
+            top: -40px;
+            right: 0;
+            background: #5c3a21;
+            color: #f5e6c4;
+            border: 1px solid #8a6f48;
+            padding: 5px 12px;
+            font-size: 12px;
+            cursor: pointer;
+            border-radius: 4px;
+            font-weight: bold;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+        }
+        .upload-btn:hover { background: #8a6f48; color: #1f1207; }
+        #imageLoader { display: none; }
+    </style>
+</head>
+<body>
+
+    <h2>⚔️ 法蘭風情 - 皇家武器工坊 (終極音效版) 🛡️</h2>
+
+    <div class="canvas-container">
+        <button class="upload-btn" onclick="document.getElementById('imageLoader').click()">📷 上傳 / 替換武器店背景圖</button>
+        <input type="file" id="imageLoader" accept="image/*">
+        <canvas id="shopCanvas" width="960" height="540"></canvas>
+    </div>
+    
+    <div class="instructions">📜 <b>拍檔瘋狂加碼：</b>左下角控制台增加至 10 粒功能鈕！加齊多段武技、爆裂魔法、重擊、以及「Change」人聲特效！</div>
+
+<script>
+const canvas = document.getElementById('shopCanvas');
+const ctx = canvas.getContext('2d');
+
+// --- 終極音效合成系統 (Web Audio API) ---
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+// 🔘 UI 按鍵聲一號 (答答清脆聲)
+function playBtnClickSound() {
+    try {
+        let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.03);
+        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.04);
+    } catch(e) {}
+}
+
+// 🔘 🆕 UI 按鍵聲二號 (經典 RPG「嗶」電子反饋聲)
+function playBtnClick2() {
+    try {
+        let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+        osc.type = 'square'; // 方波帶來復古 FC/GBA 電子感
+        osc.frequency.setValueAtTime(587.33, audioCtx.currentTime); // D5 音高
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.02); // 瞬間跳音到 A5
+        gain.gain.setValueAtTime(0.03, audioCtx.currentTime); // 音量稍細，防刺耳
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.06);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.06);
+    } catch(e) {}
+}
+
+// 💰 金幣聲
+function playCoinSound() {
+    try {
+        let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(987.77, audioCtx.currentTime); 
+        osc.frequency.setValueAtTime(1318.51, audioCtx.currentTime + 0.08); 
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.35);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.35);
+    } catch(e) {}
+}
+
+// ⚒️ 鐵匠打鐵聲
+function playAnvilSound() {
+    try {
+        let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+    } catch(e) {}
+}
+
+// 👣 探索腳步聲
+function playFootstepSound() {
+    try {
+        let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        let stepFreq = 180 + Math.random() * 60; 
+        osc.frequency.setValueAtTime(stepFreq, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(60, audioCtx.currentTime + 0.07);
+        
+        let bufferSize = audioCtx.sampleRate * 0.05;
+        let buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        let data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+        let noise = audioCtx.createBufferSource(); noise.buffer = buffer;
+        let noiseGain = audioCtx.createGain();
+        noiseGain.gain.setValueAtTime(0.02, audioCtx.currentTime);
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+        
+        gain.gain.setValueAtTime(0.18, audioCtx.currentTime); 
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.07);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        noise.connect(noiseGain); noiseGain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.07);
+        noise.start(); noise.stop(audioCtx.currentTime + 0.07);
+    } catch(e) {}
+}
+
+// ⚔️ 物理砍擊聲一號 (刀劍利刃斬擊)
+function playHitSound() {
+    try {
+        let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+        osc.type = 'sawtooth'; 
+        let baseFreq = 280 + Math.random() * 40; 
+        osc.frequency.setValueAtTime(baseFreq, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(60, audioCtx.currentTime + 0.1);
+        gain.gain.setValueAtTime(0.25, audioCtx.currentTime); 
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.12);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.12);
+    } catch(e) {}
+}
+
+// 🛡️ 🆕 物理打擊聲二號 (拳肉重擊 / 鈍器悶擊)
+function playHit2() {
+    try {
+        let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+        osc.type = 'triangle'; // 三角波聽起來厚實有力，適合拳頭或錘
+        osc.frequency.setValueAtTime(140, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(30, audioCtx.currentTime + 0.15); // 向下砸的超重低音
+        gain.gain.setValueAtTime(0.4, audioCtx.currentTime); // 重擊音量調大
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+    } catch(e) {}
+}
+
+// 💥 武鬥特技聲一號 (重型單發蓄力一擊)
+function playSkillSound() {
+    try {
+        let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+        osc.type = 'sawtooth'; 
+        osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+        osc.frequency.linearRampToValueAtTime(800, audioCtx.currentTime + 0.08);
+        osc.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + 0.25);
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.28);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.28);
+    } catch(e) {}
+}
+
+// ⚔️ 🆕 武技聲二號 (多段迅捷連擊效果)
+function playSkill2() {
+    // 模擬類似魔力寶貝「連擊」或劍士「迅擊」，在極短時間內連續觸發三聲急促的小重擊
+    for (let i = 0; i < 3; i++) {
+        setTimeout(() => {
+            try {
+                let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(300 + (i * 100), audioCtx.currentTime); // 每一下音調遞增
+                osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.06);
+                gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.06);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.06);
+            } catch(e) {}
+        }, i * 70); // 每段間隔 70 毫秒
+    }
+}
+
+// 🔮 魔法釋放聲一號 (魔力吟唱凝聚)
+function playMagicSound() {
+    try {
+        let osc = audioCtx.createOscillator(); let mod = audioCtx.createOscillator();
+        let modGain = audioCtx.createGain(); let gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(200, audioCtx.currentTime);
+        osc.frequency.linearRampToValueAtTime(1200, audioCtx.currentTime + 0.4);
+        mod.type = 'sawtooth'; mod.frequency.value = 35; modGain.gain.value = 40; 
+        gain.gain.setValueAtTime(0.01, audioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.25, audioCtx.currentTime + 0.1); 
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.45);
+        mod.connect(modGain); modGain.connect(osc.frequency); osc.connect(gain); gain.connect(audioCtx.destination);
+        mod.start(); osc.start(); mod.stop(audioCtx.currentTime + 0.45); osc.stop(audioCtx.currentTime + 0.45);
+    } catch(e) {}
+}
+
+// 🔥 🆕 魔法聲二號 (元素爆裂 / 大火球術擊中效果)
+function playMagic2() {
+    try {
+        let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        // 頻率從超高的 2000Hz 瞬間大跨度墜落到 80Hz，帶出魔法撕裂空氣的爆炸感
+        osc.frequency.setValueAtTime(2000, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.35);
+        
+        gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+        
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.35);
+    } catch(e) {}
+}
+
+// ✨ 🆕 技能發動人聲效果 (發出像「Change!」的冷酷機械語音聲)
+function playChangeVoice() {
+    try {
+        let osc = audioCtx.createOscillator(); let mod = audioCtx.createOscillator();
+        let modGain = audioCtx.createGain(); let gain = audioCtx.createGain();
+        
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(400, audioCtx.currentTime); // 基礎人聲中音頻
+        
+        // 利用超高頻調幅器 (120Hz) 劇烈抖動主音頻，模擬人類聲帶發出「Ch-」聲的摩擦感
+        mod.type = 'sine';
+        mod.frequency.value = 120;
+        modGain.gain.value = 180; // 強度拉滿
+        
+        // 模仿口音動態：「Ch」->「An」->「Ge」
+        osc.frequency.linearRampToValueAtTime(600, audioCtx.currentTime + 0.05); // 起音上揚
+        osc.frequency.exponentialRampToValueAtTime(150, audioCtx.currentTime + 0.22); // 收音下沉
+        
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.22);
+        
+        mod.connect(modGain); modGain.connect(osc.frequency); osc.connect(gain); gain.connect(audioCtx.destination);
+        mod.start(); osc.start(); mod.stop(audioCtx.currentTime + 0.22); osc.stop(audioCtx.currentTime + 0.22);
+    } catch(e) {}
+}
+
+// --- 圖片加載系統 ---
+const bgImage = new Image(); let bgLoaded = false;
+bgImage.src = "Gemini_Generated_Image_ (36).png"; bgImage.onload = () => { bgLoaded = true; };
+document.getElementById('imageLoader').addEventListener('change', function(e) {
+    const reader = new FileReader(); reader.onload = function(event) { bgImage.src = event.target.result; bgLoaded = true; }; reader.readAsDataURL(e.target.files[0]);
+});
+
+// --- 數據結構 ---
+const weaponsData = [
+    { name: "👑 誓約勝利之劍", type: "劍 (SS)", price: 9999, atk: 185, desc: "「由神代流傳下來的聖劍，刀身銘刻著古老精靈語。」" },
+    { name: "⚡ 狂暴雷神巨斧", type: "斧 (S)", price: 5800, atk: 240, desc: "「矮人鐵匠在雷暴之夜鍛造，重擊能撕裂一切防禦。」" },
+    { name: "🏹 幻影精靈長弓", type: "弓 (S)", price: 4200, atk: 135, desc: "「弓身由千年世界樹枝製成，射出的箭矢不帶一絲破空聲。」" },
+    { name: "🔮 元素大導師法杖", type: "杖 (A)", price: 3500, atk: 60, desc: "「鑲嵌了地水火風四重純淨魔石，完美引導大自然共鳴。」" }
+];
+
+// 左下角按鈕群組矩陣 (優化佈局，排成 2 行 5 列)
+const soundButtons = [
+    { id: "click1", label: "🔘 按鍵音一號", x: 40, y: 340, w: 120, h: 35, action: playBtnClickSound },
+    { id: "click2", label: "🔘 按鍵音二號", x: 170, y: 340, w: 120, h: 35, action: playBtnClick2 },
+    { id: "coin",   label: "💰 買嘢金幣聲", x: 300, y: 340, w: 120, h: 35, action: playCoinSound },
+    { id: "step",   label: "👣 探索腳步聲", x: 40, y: 385, w: 120, h: 35, action: playFootstepSound },
+    { id: "anvil",  label: "⚒️ 鐵匠打鐵聲", x: 170, y: 385, w: 120, h: 35, action: playAnvilSound },
+    { id: "hit1",   label: "⚔️ 斬擊聲一號", x: 300, y: 385, w: 120, h: 35, action: playHitSound },
+    { id: "hit2",   label: "🛡️ 重擊聲二號", x: 40, y: 430, w: 120, h: 35, action: playHit2 },
+    { id: "skill1", label: "💥 武技聲一號", x: 170, y: 430, w: 120, h: 35, action: playSkillSound },
+    { id: "skill2", label: "⚡ 連擊聲二號", x: 300, y: 430, w: 120, h: 35, action: playSkill2 },
+    { id: "magic1", label: "🔮 魔法一(吟唱)", x: 40, y: 475, w: 120, h: 35, action: playMagicSound },
+    { id: "magic2", label: "🔥 魔法二(爆裂)", x: 170, y: 475, w: 120, h: 35, action: playMagic2 },
+    { id: "change", label: "✨ 語音 Change!", x: 300, y: 475, w: 120, h: 35, action: playChangeVoice }
+];
+
+let playerGold = 25000; let hoverIndex = -1; let lastHoverIndex = -1; let selectedIndex = 0; let mouseX = 0, mouseY = 0; let btnHoverId = ""; let lastBtnHoverId = "";
+let particles = []; let ambientTimer = 0;
+
+function createSparks(x, y, colorType) {
+    let count = colorType === "magic" ? 25 : (colorType === "change" ? 30 : 12);
+    for (let i = 0; i < count; i++) {
+        let color = `hsl(${Math.random() * 25 + 15}, 100%, 60%)`; // 預設暖色
+        if (colorType === "magic") color = `hsl(${Math.random() * 40 + 190}, 100%, 70%)`; // 藍紫魔法色
+        if (colorType === "change") color = `hsl(${Math.random() * 50 + 280}, 100%, 75%)`; // 粉紫霓虹色
+        
+        particles.push({
+            x: x, y: y,
+            vx: (Math.random() - 0.5) * (colorType ? 8 : 6),
+            vy: (Math.random() - 0.7) * 6 - 1,
+            alpha: 1, size: Math.random() * 3 + 1, color: color
+        });
+    }
+}
+
+function drawParchmentRect(x, y, w, h, radius) {
+    ctx.save();
+    let grad = ctx.createLinearGradient(x, y, x + w, y + h);
+    grad.addColorStop(0, "rgba(245, 230, 196, 0.8)"); grad.addColorStop(0.5, "rgba(238, 220, 165, 0.76)"); grad.addColorStop(1, "rgba(223, 198, 133, 0.8)");
+    ctx.fillStyle = grad; ctx.shadowColor = "rgba(0,0,0,0.4)"; ctx.shadowBlur = 10; ctx.shadowOffsetX = 3; ctx.shadowOffsetY = 3;
+    ctx.beginPath(); ctx.moveTo(x + radius, y); ctx.lineTo(x + w - radius, y); ctx.quadraticCurveTo(x + w, y, x + w, y + radius); ctx.lineTo(x + w, y + h - radius); ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h); ctx.lineTo(x + radius, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - radius); ctx.lineTo(x, y + radius); ctx.quadraticCurveTo(x, y, x + radius, y); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.strokeStyle = "rgba(92, 58, 33, 0.8)"; ctx.lineWidth = 1.5; ctx.strokeRect(x + 4, y + 4, w - 8, h - 8); ctx.restore();
+}
+
+function updateAndDraw() {
+    ambientTimer++;
+    if (bgLoaded) ctx.drawImage(bgImage, 0, 0, canvas.width, canvas.height);
+    else { ctx.fillStyle = "#1e130c"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+
+    if (ambientTimer % 140 === 0) createSparks(800, 395, false); 
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+        let p = particles[i]; p.x += p.vx; p.y += p.vy; p.vy += 0.12; p.alpha -= 0.018;
+        if (p.alpha <= 0) particles.splice(i, 1);
+        else { ctx.save(); ctx.globalAlpha = p.alpha; ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill(); ctx.restore(); }
+    }
+
+    // 金幣欄
+    drawParchmentRect(40, 20, 280, 55, 6);
+    ctx.fillStyle = "#3d2514"; ctx.font = "bold 15px 'Microsoft JhengHei'"; ctx.fillText("💰 勇者金幣庫存:", 60, 52);
+    ctx.fillStyle = "#b15b00"; ctx.font = "bold 18px Georgia"; ctx.fillText(`${playerGold.toLocaleString()} G`, 190, 53);
+
+    // 聲效控制台大底盤 (稍微拉大容納新鈕)
+    drawParchmentRect(25, 295, 420, 225, 10);
+    ctx.fillStyle = "#2b1a0a"; ctx.font = "bold 15px 'Microsoft JhengHei'"; ctx.fillText("📻 終極聲效試演主機 (免外部檔案)", 45, 323);
+
+    soundButtons.forEach(btn => {
+        ctx.save();
+        if (btnHoverId === btn.id) ctx.fillStyle = "rgba(140, 90, 50, 0.35)";
+        else ctx.fillStyle = "rgba(92, 58, 33, 0.15)";
+        ctx.strokeStyle = "#5c3a21"; ctx.lineWidth = 1;
+        ctx.fillRect(btn.x, btn.y, btn.w, btn.h); ctx.strokeRect(btn.x, btn.y, btn.w, btn.h);
+        ctx.fillStyle = "#3d2514"; ctx.font = "11px 'Microsoft JhengHei'"; ctx.textAlign = "center";
+        ctx.fillText(btn.label, btn.x + btn.w/2, btn.y + 21);
+        ctx.restore();
+    });
+
+    // 右側選單
+    const menuX = 520; const menuY = 40; const menuW = 400; const menuH = 460;
+    drawParchmentRect(menuX, menuY, menuW, menuH, 10);
+    ctx.fillStyle = "#2b1a0a"; ctx.font = "bold 18px 'Microsoft JhengHei'"; ctx.fillText("📜 皇家典藏軍火庫", menuX + 30, menuY + 45);
+    ctx.strokeStyle = "rgba(92, 58, 33, 0.5)"; ctx.beginPath(); ctx.moveTo(menuX+30, menuY+58); ctx.lineTo(menuX+menuW-30, menuY+58); ctx.stroke();
+
+    weaponsData.forEach((wp, index) => {
+        let itemY = menuY + 85 + (index * 65);
+        if (index === hoverIndex) { ctx.fillStyle = "rgba(92, 58, 33, 0.12)"; ctx.fillRect(menuX + 20, itemY - 15, menuW - 40, 52); }
+        if (index === selectedIndex) {
+            ctx.strokeStyle = "#b15b00"; ctx.lineWidth = 2; ctx.strokeRect(menuX + 18, itemY - 17, menuW - 36, 56);
+            ctx.fillStyle = "#b15b00"; ctx.font = "16px Arial"; ctx.fillText("▶", menuX + 6, itemY + 16);
+        }
+        ctx.fillStyle = "#2b1a0a"; ctx.font = "bold 14px 'Microsoft JhengHei'"; ctx.fillText(wp.name, menuX + 35, itemY + 16);
+        ctx.fillStyle = "#70543e"; ctx.font = "11px Georgia"; ctx.fillText(wp.type, menuX + 250, itemY + 15);
+        ctx.fillStyle = "#b15b00"; ctx.font = "bold 14px Georgia"; ctx.fillText(`${wp.price} G`, menuX + 320, itemY + 16);
+    });
+
+    // Tooltip
+    if (hoverIndex !== -1 && btnHoverId === "") {
+        let wp = weaponsData[hoverIndex]; let tipW = 340; let tipH = 140; let tipX = mouseX + 20; let tipY = mouseY + 20;
+        if (tipX + tipW > canvas.width) tipX = mouseX - tipW - 20; if (tipY + tipH > canvas.height) tipY = canvas.height - tipH - 20;
+        drawParchmentRect(tipX, tipY, tipW, tipH, 8);
+        ctx.fillStyle = "#a00000"; ctx.font = "bold 16px 'Microsoft JhengHei'"; ctx.fillText(wp.name, tipX + 20, tipY + 35);
+        ctx.fillStyle = "#5c3a21"; ctx.font = "12px 'Microsoft JhengHei'"; ctx.fillText(`級別: ${wp.type}   ⚔️ 基礎攻擊 +${wp.atk}`, tipX + 20, tipY + 60);
+        ctx.strokeStyle = "rgba(92, 58, 33, 0.3)"; ctx.beginPath(); ctx.moveTo(tipX+20, tipY+70); ctx.lineTo(tipX+tipW-20, tipY+70); ctx.stroke();
+        ctx.fillStyle = "#554030"; ctx.font = "italic 13px 'Microsoft JhengHei'"; ctx.fillText(wp.desc, tipX + 20, tipY + 100, tipW - 40);
+    }
+    requestAnimationFrame(updateAndDraw);
+}
+
+// --- 互動精密控制 ---
+canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect(); mouseX = e.clientX - rect.left; mouseY = e.clientY - rect.top;
+
+    btnHoverId = "";
+    soundButtons.forEach(btn => {
+        if (mouseX >= btn.x && mouseX <= btn.x + btn.w && mouseY >= btn.y && mouseY <= btn.y + btn.h) btnHoverId = btn.id;
+    });
+    
+    // 選單游標切換回饋
+    if (btnHoverId !== "" && btnHoverId !== lastBtnHoverId) {
+        if (btnHoverId === "click2") playBtnClick2(); else playBtnClickSound();
+    }
+    lastBtnHoverId = btnHoverId;
+
+    const menuX = 520; const menuY = 40;
+    if (mouseX >= menuX + 20 && mouseX <= menuX + 380 && btnHoverId === "") {
+        let found = false;
+        weaponsData.forEach((wp, index) => {
+            let itemY = menuY + 85 + (index * 65);
+            if (mouseY >= itemY - 15 && mouseY <= itemY + 35) { hoverIndex = index; found = true; }
+        });
+        if (!found) hoverIndex = -1;
+    } else hoverIndex = -1;
+    
+    if (hoverIndex !== -1 && hoverIndex !== lastHoverIndex) playBtnClickSound();
+    lastHoverIndex = hoverIndex;
+});
+
+canvas.addEventListener('click', () => {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    if (btnHoverId !== "") {
+        let btn = soundButtons.find(b => b.id === btnHoverId);
+        if (btn) {
+            btn.action();
+            if (btn.id === "magic1" || btn.id === "magic2") createSparks(mouseX, mouseY, "magic");
+            else if (btn.id === "change") createSparks(mouseX, mouseY, "change");
+            else createSparks(mouseX, mouseY, false);
+        }
+        return;
+    }
+
+    if (hoverIndex !== -1) {
+        selectedIndex = hoverIndex; let wp = weaponsData[selectedIndex];
+        if (playerGold >= wp.price) { playerGold -= wp.price; playCoinSound(); createSparks(mouseX, mouseY, false); createSparks(800, 395, false); }
+        else alert(`❌ 金幣不足呀！`);
+    }
+});
+
+updateAndDraw();
+</script>
+</body>
+</html>

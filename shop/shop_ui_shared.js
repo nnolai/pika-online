@@ -301,8 +301,11 @@ export function getShopFooterHint(opts = {}) {
     const { pendingDetail, detailScrollMax, currentView, hasList } = opts;
     const en = window.PIKA_LANG === 'en';
     if (pendingDetail && detailScrollMax > 0) return en ? 'Scroll for more' : '↕ 上下滑動閱讀更多';
-    if (hasList && (currentView === 'buy' || currentView === 'skill' || currentView === 'exchange' || currentView === 'learn' || currentView === 'forget')) {
+    if (hasList && (currentView === 'buy' || currentView === 'skill' || currentView === 'exchange' || currentView === 'learn' || currentView === 'forget' || currentView === 'market')) {
         return en ? 'Tap item for details' : '點擊項目查看詳情';
+    }
+    if (currentView === 'consign') {
+        return en ? 'Drag gear to consign' : '拖武器／防具上架 · 點寄賣格管理';
     }
     return en ? 'Move down to exit' : '↓ 向下移動離開';
 }
@@ -555,24 +558,31 @@ export function drawShopGoldBadge(ctx, badge, gold, fonts) {
 }
 
 export function drawShopMainMenuRow(ctx, row, opt, fonts, disabled) {
+    const isBlue = opt?.accent === 'blue' && !disabled;
     const isHover = row.hover && !disabled;
     if (isHover) {
-        ctx.fillStyle = SHOP_THEME.hover;
+        ctx.fillStyle = isBlue ? 'rgba(40, 90, 160, 0.22)' : SHOP_THEME.hover;
         ctx.fillRect(row.x, row.y, row.w, row.h);
-        ctx.strokeStyle = SHOP_THEME.select;
+        ctx.strokeStyle = isBlue ? '#2a6bb5' : SHOP_THEME.select;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(row.x + 0.5, row.y + 0.5, row.w - 1, row.h - 1);
+    } else if (isBlue) {
+        ctx.fillStyle = 'rgba(40, 90, 160, 0.12)';
+        ctx.fillRect(row.x, row.y, row.w, row.h);
+        ctx.strokeStyle = 'rgba(42, 107, 181, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(row.x, row.y, row.w, row.h);
     } else {
         ctx.strokeStyle = 'rgba(92, 58, 33, 0.12)';
         ctx.lineWidth = 1;
         ctx.strokeRect(row.x, row.y, row.w, row.h);
     }
-    ctx.fillStyle = disabled ? SHOP_THEME.disabled : SHOP_THEME.ink;
+    ctx.fillStyle = disabled ? SHOP_THEME.disabled : (isBlue ? '#1a4f8c' : SHOP_THEME.ink);
     ctx.font = fonts?.menu || 'bold 13px "Microsoft JhengHei"';
     const label = opt.disabled ? `${opt.icon} ${opt.label}（未開放）` : `${opt.icon} ${opt.label}`;
     ctx.fillText(label, row.x + 10, row.y + 18);
     if (!disabled) {
-        ctx.fillStyle = SHOP_THEME.goldLight;
+        ctx.fillStyle = isBlue ? '#2a6bb5' : SHOP_THEME.goldLight;
         ctx.font = '13px Arial';
         ctx.fillText('▶', row.x + row.w - 16, row.y + 18);
     }

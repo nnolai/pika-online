@@ -20,6 +20,12 @@ function questMod() {
     return mod;
 }
 
+function commissionMod() {
+    const mod = window.__PIKA_SHOP_REGISTRY?.['player_commission.js'];
+    if (!mod) throw new Error('[adventure_shop] player_commission not preloaded');
+    return mod;
+}
+
 export function drawAdventureQuestView(...args) {
     return questMod().drawAdventureQuestView(...args);
 }
@@ -38,7 +44,10 @@ function getQuestViewTitle() {
     return label ? `${label}級討伐委託` : 'F級討伐委託';
 }
 
-const VIEW = { MAIN: 'main', LEARN: 'learn', FORGET: 'forget', QUEST: 'quest' };
+const VIEW = {
+    MAIN: 'main', LEARN: 'learn', FORGET: 'forget', QUEST: 'quest',
+    COMMISSION_BOARD: 'commission_board', COMMISSION_MANAGE: 'commission_manage',
+};
 
 const PARCH = {
     ink: '#2b1a0a',
@@ -63,7 +72,7 @@ const FONT = {
 };
 
 const GOLD_BADGE = { x: 218, y: 8, w: 94, h: 28, r: 6 };
-const MAIN_PANEL = { x: 12, y: 8, w: 214, h: 118, r: 8 };
+const MAIN_PANEL = { x: 12, y: 8, w: 248, h: 172, r: 8 };
 const MAIN_ROW_H = 24;
 const MAIN_OPTS_START = 38;
 const BACK_BTN = { x: 16, y: 274, w: 88, h: 28 };
@@ -76,6 +85,8 @@ const CONFIRM_DIALOG = { x: 36, y: 58, w: 248, h: 152, r: 10 };
 
 const mainOptions = [
     { icon: '⚔️', label: '討伐任務', action: 'quest' },
+    { icon: '📋', label: '玩家委託任務', action: 'commissionBoard' },
+    { icon: '📦', label: '委託管理', action: 'commissionManage' },
     { icon: '📖', label: '學習技能', action: 'learn' },
     { icon: '🗑️', label: '忘記技能', action: 'forget' },
 ];
@@ -99,6 +110,7 @@ let skillScrollOffset = 0;
 let skillTouchScroll = { active: false, pointerId: null, startY: 0, startOffset: 0, moved: false, consumeTap: false };
 let questTouchPointerId = null;
 let questZoomTapPending = null;
+let commissionTouchPointerId = null;
 
 let learnCatalog = [];
 let forgetCatalog = [];
@@ -114,6 +126,7 @@ let toastTimer = 0;
 const shopBridge = {
     get shopGold() { return shopGold; },
     set shopGold(v) { shopGold = v; },
+    get canvas() { return canvas; },
     FONT,
     PARCH,
     drawParchmentRect,
@@ -277,6 +290,8 @@ function drawSkillScrollbar(listY, listH, contentH, maxScroll) {
 function drawHeader() {
     if (currentView === VIEW.QUEST) {
         drawShadowText(`⚔️ ${getQuestViewTitle()}`, 14, 24, FONT.title, '#f5e6c4');
+    } else if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
+        // title drawn inside commission module
     } else if (currentView !== VIEW.MAIN) {
         drawShadowText('🏠 冒險者旅館', 14, 24, FONT.title, '#f5e6c4');
     }
@@ -294,6 +309,8 @@ function drawHeader() {
 function drawBackButton() {
     if (currentView === VIEW.MAIN) return;
     if (currentView === VIEW.QUEST && questMod().isAdventureQuestRegisterPending()) return;
+    if ((currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE)
+        && commissionMod().isPlayerCommissionZoomOpen()) return;
     const hov = hoverBtn === 'back';
     if (hov) drawParchmentRect(BACK_BTN.x - 2, BACK_BTN.y - 2, BACK_BTN.w + 4, BACK_BTN.h + 4, 6, 0.7);
     else drawParchmentRect(BACK_BTN.x, BACK_BTN.y, BACK_BTN.w, BACK_BTN.h, 6, 0.55);
@@ -609,6 +626,9 @@ function renderFrame() {
     if (currentView === VIEW.MAIN) drawMainView();
     else if (currentView === VIEW.LEARN || currentView === VIEW.FORGET) drawSkillView();
     else if (currentView === VIEW.QUEST) questMod().drawAdventureQuestView(ctx, shopBridge, W, H);
+    else if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
+        commissionMod().drawPlayerCommissionView(ctx, shopBridge, W, H);
+    }
     drawBackButton();
     drawFooterHint();
     if (pendingLearn) drawLearnConfirmDialog();
@@ -803,12 +823,21 @@ function updateHover(px, py) {
     }
 
     if (currentView !== VIEW.MAIN && inRect(px, py, BACK_BTN)) {
-        hoverBtn = 'back';
-        return;
+        const commissionZoom = (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE)
+            && commissionMod().isPlayerCommissionZoomOpen();
+        if (!(currentView === VIEW.QUEST && questMod().isAdventureQuestRegisterPending()) && !commissionZoom) {
+            hoverBtn = 'back';
+            return;
+        }
     }
 
     if (currentView === VIEW.QUEST) {
         questMod().updateAdventureQuestHover(px, py, shopBridge, W, H);
+        return;
+    }
+
+    if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
+        commissionMod().updatePlayerCommissionHover(px, py, shopBridge, W, H);
         return;
     }
 
@@ -842,6 +871,28 @@ function handleMainClick(index) {
                         alreadyAdventurer: !pending,
                     });
                 }
+            }
+        });
+    } else if (opt.action === 'commissionBoard') {
+        commissionMod().tryOpenCommissionBoard(shopBridge).then((ok) => {
+            if (ok) {
+                currentView = VIEW.COMMISSION_BOARD;
+                hoverIndex = -1;
+                pendingLearn = null;
+                pendingForget = null;
+                closeShopDetail();
+                loadShopGold();
+            }
+        });
+    } else if (opt.action === 'commissionManage') {
+        commissionMod().tryOpenCommissionManage(shopBridge).then((ok) => {
+            if (ok) {
+                currentView = VIEW.COMMISSION_MANAGE;
+                hoverIndex = -1;
+                pendingLearn = null;
+                pendingForget = null;
+                closeShopDetail();
+                loadShopGold();
             }
         });
     } else if (opt.action === 'learn') {
@@ -885,6 +936,10 @@ function canSkillScroll() {
 
 function canQuestScroll() {
     return currentView === VIEW.QUEST && questMod().isAdventureQuestBlockingScroll();
+}
+
+function canCommissionScroll() {
+    return currentView === VIEW.COMMISSION_BOARD && !commissionMod().isPlayerCommissionZoomOpen();
 }
 
 function canvasPoint(clientX, clientY) {
@@ -994,6 +1049,21 @@ function onPointerDown(clientX, clientY) {
             hoverBtn = null;
             return;
         }
+        if ((currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE)
+            && commissionMod().isPlayerCommissionZoomOpen()) {
+            commissionMod().closePlayerCommissionZoom();
+            hoverBtn = null;
+            return;
+        }
+        if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
+            commissionMod().resetPlayerCommissionState();
+            currentView = VIEW.MAIN;
+            pendingLearn = null;
+            pendingForget = null;
+            closeShopDetail();
+            hoverBtn = null;
+            return;
+        }
         if (questMod().isAdventureQuestRegisterPending()) {
             questMod().resetAdventureQuestState();
         }
@@ -1007,6 +1077,11 @@ function onPointerDown(clientX, clientY) {
 
     if (currentView === VIEW.QUEST) {
         if (questMod().handleAdventureQuestPointerDown(px, py, shopBridge, W, H)) return;
+        return;
+    }
+
+    if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
+        if (commissionMod().handlePlayerCommissionPointerDown(px, py, shopBridge, W, H)) return;
         return;
     }
 
@@ -1042,6 +1117,7 @@ function hideOverlay() {
     pendingForget = null;
     closeShopDetail();
     questMod().resetAdventureQuestState();
+    try { commissionMod().resetPlayerCommissionState(); } catch (_) {}
     skillScrollOffset = 0;
     particles = [];
 }
@@ -1079,6 +1155,14 @@ export function initAdventureShop() {
             onPointerMove(e.clientX, e.clientY);
             return;
         }
+        if (canCommissionScroll()) {
+            const { px, py } = canvasPoint(e.clientX, e.clientY);
+            if (commissionMod().playerCommissionPointerDownScroll(px, py, W)) {
+                commissionTouchPointerId = e.pointerId;
+                onPointerMove(e.clientX, e.clientY);
+                return;
+            }
+        }
         if (currentView === VIEW.QUEST && questMod().isAdventureQuestZoomOpen()) {
             onPointerMove(e.clientX, e.clientY);
             questZoomTapPending = { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY };
@@ -1108,6 +1192,12 @@ export function initAdventureShop() {
         if (questMod().isAdventureQuestTouchScrollActive() && e.pointerId === questTouchPointerId) {
             const { py } = canvasPoint(e.clientX, e.clientY);
             questMod().adventureQuestPointerMoveScroll(e.clientX, py, W);
+            onPointerMove(e.clientX, e.clientY);
+            return;
+        }
+        if (commissionTouchPointerId != null && e.pointerId === commissionTouchPointerId) {
+            const { px } = canvasPoint(e.clientX, e.clientY);
+            commissionMod().playerCommissionPointerMoveScroll(px, W);
             onPointerMove(e.clientX, e.clientY);
             return;
         }
@@ -1143,6 +1233,16 @@ export function initAdventureShop() {
             try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
             return;
         }
+        if (commissionTouchPointerId != null && e.pointerId === commissionTouchPointerId) {
+            const moved = commissionMod().playerCommissionPointerUpScroll();
+            commissionTouchPointerId = null;
+            if (!moved && currentView === VIEW.COMMISSION_BOARD) {
+                onPointerMove(e.clientX, e.clientY);
+                onPointerDown(e.clientX, e.clientY);
+            }
+            try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+            return;
+        }
         if (skillTouchScroll.active && e.pointerId === skillTouchScroll.pointerId) {
             const consume = skillTouchScroll.consumeTap;
             const moved = skillTouchScroll.moved;
@@ -1160,6 +1260,8 @@ export function initAdventureShop() {
         questZoomTapPending = null;
         questMod().adventureQuestPointerUpScroll();
         questTouchPointerId = null;
+        commissionMod().playerCommissionPointerUpScroll();
+        commissionTouchPointerId = null;
     });
     canvas.style.touchAction = 'none';
     canvas.addEventListener('wheel', (e) => {
@@ -1172,6 +1274,12 @@ export function initAdventureShop() {
         if (currentView === VIEW.QUEST) {
             const { py } = canvasPoint(e.clientX, e.clientY);
             questMod().adventureQuestWheel(e.deltaY, W, py);
+            e.preventDefault();
+            return;
+        }
+        if (currentView === VIEW.COMMISSION_BOARD) {
+            const { py } = canvasPoint(e.clientX, e.clientY);
+            commissionMod().playerCommissionWheel(e.deltaY, W, py);
             e.preventDefault();
             return;
         }

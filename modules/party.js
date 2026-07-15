@@ -316,7 +316,7 @@ async function handleCanvasPointer(clientX, clientY) {
     if (canvasPickBusy) return;
     canvasPickBusy = true;
     try {
-    if (window.isBattling || window.isInTrade || window.isInHospital || window.hospitalEntryLock || window.isInWeaponShop || window.weaponShopEntryLock || window.isInMagicShop || window.magicShopEntryLock || window.isInAdventureShop || window.adventureShopEntryLock || window.isInWellShop || window.isInItemShop || window.itemShopEntryLock || window.isInPetShop || window.petShopEntryLock || window.isInArmorShop || window.armorShopEntryLock || window.isInGroceryShop || window.groceryShopEntryLock) return;
+    if (window.isBattling || window.isInTrade || window.isInHospital || window.hospitalEntryLock || window.isInWeaponShop || window.weaponShopEntryLock || window.isInMagicShop || window.magicShopEntryLock || window.isInAdventureShop || window.adventureShopEntryLock || window.isInWellShop || window.isInItemShop || window.itemShopEntryLock || window.isInPetShop || window.petShopEntryLock || window.isInArmorShop || window.armorShopEntryLock || window.isInGroceryShop || window.groceryShopEntryLock || window.isInBankShop || window.bankShopEntryLock) return;
 
     if (window.isPvpMode) {
         const { pickPlayerAtCanvas } = await import('./rendering.js');

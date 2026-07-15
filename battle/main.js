@@ -2319,8 +2319,10 @@ export class GameController {
         const name = item.info?.name || `道具${item.itemId}`;
         btn.title = `${name} ×${item.count}`;
         const iconID = item.info?.iconID ?? item.itemId;
-        if (window.getItemSpriteInfo) {
-            const sprite = window.getItemSpriteInfo(iconID);
+        const hasScript = !!(window.ScriptIcon?.getScriptIconId?.(item.itemId));
+        const scriptSprite = hasScript ? window.ScriptIcon.getScriptIconSpriteInfo(item.itemId) : null;
+        if (scriptSprite?.sheet || window.getItemSpriteInfo) {
+            const sprite = scriptSprite || window.getItemSpriteInfo(iconID);
             if (sprite?.sheet) {
                 const cvs = document.createElement('canvas');
                 cvs.className = 'battle-item-icon-canvas';
@@ -2330,9 +2332,13 @@ export class GameController {
                 ctx.imageSmoothingEnabled = false;
                 const draw = () => {
                     ctx.clearRect(0, 0, 41, 40);
-                    ctx.drawImage(sprite.sheet, sprite.sx, sprite.sy, sprite.sw, sprite.sh, 0, 0, 41, 40);
+                    if (hasScript && window.ScriptIcon?.drawScriptIconInBox) {
+                        window.ScriptIcon.drawScriptIconInBox(ctx, item.itemId, 0, 0, 41, 40);
+                    } else {
+                        ctx.drawImage(sprite.sheet, sprite.sx, sprite.sy, sprite.sw, sprite.sh, 0, 0, 41, 40);
+                    }
                 };
-                if (sprite.sheet.complete) draw();
+                if (sprite.sheet.complete || sprite.sheet instanceof HTMLCanvasElement) draw();
                 else sprite.sheet.onload = draw;
                 btn.appendChild(cvs);
             }

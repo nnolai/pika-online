@@ -1,8 +1,8 @@
 const SHOP_FILES = [
     'shop_bg.js', 'shop_qty.js', 'trade_shop_mutex.js',
-    'shop_ui_shared.js', 'shop_detail_helpers.js', 'trade_shop_core.js',
-    'hospital.js', 'weapon_shop.js', 'magic_shop.js', 'adventure_quest.js', 'adventure_shop.js',
-    'well_shop.js', 'item_shop.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js',
+    'shop_ui_shared.js', 'shop_detail_helpers.js', 'consign_shared.js', 'trade_shop_core.js',
+    'hospital.js', 'weapon_shop.js', 'magic_shop.js', 'adventure_quest.js', 'player_commission.js', 'adventure_shop.js',
+    'well_shop.js', 'item_shop.js', 'pet_consign.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js', 'bank_shop.js',
 ];
 
 function getAppBase() {

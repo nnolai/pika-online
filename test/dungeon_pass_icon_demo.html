@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <base href="../">
+  <title>地下城通行証 ScriptIcon Demo</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 16px;
+      font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: #0c0f1a; color: #e8ebff;
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    .desc { margin: 0 0 14px; font-size: 13px; color: #adb6e4; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .card {
+      border: 1px solid #2e365b; border-radius: 8px; padding: 8px;
+      background: linear-gradient(180deg, #192241 0%, #0f162b 100%);
+    }
+    .name { font-size: 12px; color: #fff; margin-bottom: 2px; }
+    .meta { font-size: 11px; color: #a0abde; margin-bottom: 8px; }
+    .icon-slot {
+      width: 48px; height: 48px; border: 1px dashed #7b86bd; border-radius: 6px;
+      overflow: hidden; background: rgba(0,0,0,0.25);
+    }
+    .icon-slot canvas { width: 48px; height: 48px; image-rendering: pixelated; }
+    .badge {
+      margin-top: 6px; display: inline-block; font-size: 10px;
+      border: 1px solid #5a69a8; border-radius: 999px; padding: 2px 6px; color: #d5ddff;
+    }
+  </style>
+</head>
+<body>
+  <h1>地下城通行証 ScriptIcon（5–95F）</h1>
+  <p class="desc">經 <code>script_icon.js</code> 繪製；scriptIconId 2301–2319。背包／商店／戰鬥會自動套用。</p>
+  <div id="grid" class="grid"></div>
+  <script src="item/item_database.js"></script>
+  <script src="item/script_icon.js"></script>
+  <script>
+    const records = [];
+    for (let floor = 5; floor <= 95; floor += 5) {
+      const itemId = 7 + floor / 5;
+      const info = window.ITEM_DATABASE?.[String(itemId)];
+      records.push({ itemId, floor, info });
+    }
+    const grid = document.getElementById('grid');
+    records.forEach((r) => {
+      const card = document.createElement('article');
+      card.className = 'card';
+      card.innerHTML = `
+        <div class="name">${r.info?.name || ('通行証 ' + r.floor + 'F')}</div>
+        <div class="meta">id ${r.itemId} · scriptIconId ${r.info?.scriptIconId}</div>
+        <div class="icon-slot"><canvas width="48" height="48"></canvas></div>
+        <span class="badge">PASS · ${r.floor}F</span>
+      `;
+      grid.appendChild(card);
+      const ctx = card.querySelector('canvas').getContext('2d');
+      window.ScriptIcon?.drawScriptIconInBox?.(ctx, r.itemId, 0, 0, 48, 48);
+    });
+  </script>
+</body>
+</html>
