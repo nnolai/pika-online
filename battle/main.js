@@ -110,6 +110,8 @@ const BATTLE_POS_TO_SLOT = { 1: 3, 2: 8, 3: 13, 4: 18 };
 const COMBAT_TIME_SCALE = 3;
 const COMBAT_MOVE_FRAMES = 24 * COMBAT_TIME_SCALE;
 const COMBAT_HIT_PAUSE_MS = 200 * COMBAT_TIME_SCALE;
+/** 致死後攻擊者恢復硬直（唔等死亡／打飛特效） */
+const COMBAT_KILL_RECOVERY_MS = 40;
 const DEFENSE_ACTION_MS = Math.floor(COMBAT_HIT_PAUSE_MS * 0.85);
 const V2_TECH_CHARGE_MS = 500;
 const V2_MAGIC_CHARGE_MS = 1000;
@@ -4114,8 +4116,8 @@ export class GameController {
     }
 
     /**
-     * 致死演出：打飛或普通死亡，與掉落並行；完再真正移除。
-     * 邏輯上先標 dead（alive=false），dying 期間仍繪製。
+     * 致死演出：打飛或普通死亡，與掉落並行。
+     * 預設唔阻塞攻擊流程（特效背景播）；主角被打飛仍會等到登出回城。
      */
     async resolveDeathPresentation(attacker, target, opts = {}) {
         if (!target) return { flew: false, died: false };
@@ -4145,6 +4147,20 @@ export class GameController {
             this.recordClientKillOnMeleeHit(attacker, target);
         }
 
+        const playerKnockFly = shouldFly && this._isLocalPlayerHero(target);
+        const mustBlock = playerKnockFly || opts.waitForDeathFx === true;
+        const run = () => this._runDeathPresentationBody(attacker, target, { shouldFly });
+
+        if (mustBlock) {
+            await run();
+        } else {
+            run().catch((e) => console.error('[resolveDeathPresentation]', e));
+        }
+
+        return { flew: shouldFly, died: true };
+    }
+
+    async _runDeathPresentationBody(attacker, target, { shouldFly }) {
         const lootPromise = target.side === 'red'
             ? this.playKillLootVFX(target, attacker).catch(() => {})
             : Promise.resolve();
@@ -4166,7 +4182,6 @@ export class GameController {
         target.alive = false;
         if (target.displayHp != null) target.displayHp = 0;
 
-        // 主角被打飛：播完動畫後自動登出回城
         if (shouldFly && this._isLocalPlayerHero(target)) {
             this.isFinalizingBattle = true;
             this._exitedBattle = true;
@@ -4178,8 +4193,15 @@ export class GameController {
                 await this.endBattle(false);
             }
         }
+    }
 
-        return { flew: shouldFly, died: true };
+    _isLethalHitOpts(target, opts = {}) {
+        if (!target || target.gatherInvincible) return false;
+        if (getUnitHp(target) <= 0) return true;
+        const damage = Number(opts.damage != null ? opts.damage : target._lastHitDamage) || 0;
+        const hpBefore = this.resolveHitHpBefore(target, opts);
+        if (opts.targetHpAfter != null) return Number(opts.targetHpAfter) <= 0;
+        return Math.max(0, hpBefore - damage) <= 0;
     }
 
     /** 本地操控嘅主角（非教學盟友／隊友嘅角色） */
@@ -4506,20 +4528,27 @@ export class GameController {
         }
 
         const hasHpChange = opts.targetHpAfter != null || dmg > 0;
+        const lethalHit = this._isLethalHitOpts(target, opts);
         if (hasHpChange) {
             this.applyHitResult(counterer, target, { ...opts, skipShake: true, deferDeath: true });
-            await this.animateTargetHpBar(target, getUnitHp(target), 260);
-            await delay(180);
+            if (lethalHit) {
+                target.displayHp = getUnitHp(target);
+            } else {
+                await this.animateTargetHpBar(target, getUnitHp(target), 260);
+                await delay(180);
+            }
         }
 
-        await this.resolveDeathPresentation(counterer, target, opts);
+        if (lethalHit) {
+            this.resolveDeathPresentation(counterer, target, opts);
+        }
 
         if (useRedFx) {
             await new Promise(resolve => this.moveSmooth3D(counterer, countererHome, resolve, 12));
         }
 
         counterer.isAttacking = false;
-        await delay(useRedFx ? COUNTER_STANCE_POST_HIT_MS : Math.floor(COMBAT_HIT_PAUSE_MS * 0.35));
+        await delay(useRedFx ? COUNTER_STANCE_POST_HIT_MS : (lethalHit ? COMBAT_KILL_RECOVERY_MS : Math.floor(COMBAT_HIT_PAUSE_MS * 0.35)));
     }
 
     restoreUnitForCounterAnimation(target, entry) {
@@ -4656,6 +4685,7 @@ export class GameController {
             const toHp = opts.targetHpAfter ?? Math.max(0, getUnitHp(target) - (opts.damage || 0));
             let hpBarPromise = Promise.resolve();
             let strikeDamageShown = false;
+            const lethalHit = this._isLethalHitOpts(target, opts);
 
             const showStrikeDamage = () => {
                 if (strikeDamageShown || opts.isCrit) return;
@@ -4666,7 +4696,11 @@ export class GameController {
                     if (!weaponClass) this.renderer.trigger3DDamageNumber(targetPos3D, opts.damage);
                 }
                 if ((opts.damage || 0) > 0 || opts.targetHpAfter != null) {
-                    hpBarPromise = this.animateTargetHpBar(target, toHp);
+                    if (lethalHit) {
+                        target.displayHp = toHp;
+                    } else {
+                        hpBarPromise = this.animateTargetHpBar(target, toHp);
+                    }
                 }
             };
 
@@ -4712,13 +4746,21 @@ export class GameController {
                     skipCritReact: this._willKnockFlyFromOpts(target, opts),
                 });
                 if ((opts.damage || 0) > 0 || opts.targetHpAfter != null) {
-                    hpBarPromise = this.animateTargetHpBar(target, toHp);
+                    if (lethalHit) {
+                        target.displayHp = toHp;
+                    } else {
+                        hpBarPromise = this.animateTargetHpBar(target, toHp);
+                    }
                 }
             } else if ((opts.damage || 0) > 0) {
                 if (!strikeDamageShown) showStrikeDamage();
-                await delay(180);
+                if (!lethalHit) await delay(180);
             } else if (opts.targetHpAfter != null) {
-                hpBarPromise = this.animateTargetHpBar(target, toHp);
+                if (lethalHit) {
+                    target.displayHp = toHp;
+                } else {
+                    hpBarPromise = this.animateTargetHpBar(target, toHp);
+                }
             }
 
             if (hpResolved && opts.targetHpAfter != null) {
@@ -4726,14 +4768,17 @@ export class GameController {
                 target._lastHitDamage = Number(opts.damage) || 0;
                 setUnitHp(target, opts.targetHpAfter, { deferDeath: true });
             }
-            await hpBarPromise;
-            await this.resolveDeathPresentation(attacker, target, opts);
+            if (!lethalHit) await hpBarPromise;
+            if (lethalHit) {
+                this.resolveDeathPresentation(attacker, target, opts);
+            }
         }
 
         await this.playCounterChain(opts.counterChain || []);
 
         if (!opts.noReturnHome && !isBow) {
-            await delay(COMBAT_HIT_PAUSE_MS);
+            const killed = this._isLethalHitOpts(target, opts);
+            await delay(killed ? COMBAT_KILL_RECOVERY_MS : COMBAT_HIT_PAUSE_MS);
             await this.returnAttackerHome(attacker);
         } else {
             attacker.isAttacking = false;
@@ -4890,18 +4935,27 @@ export class GameController {
                 }
 
                 const hpAnims = [];
+                let anyLethal = false;
                 for (const h of hits) {
                     if (!h.missed && h.targetHpAfter != null && opts.damage == null) {
                         if (h.hpBefore != null) h.target._lastHitHpBefore = h.hpBefore;
                         h.target._lastHitDamage = Number(h.damage) || 0;
                         setUnitHp(h.target, h.targetHpAfter, { deferDeath: true });
-                        hpAnims.push(this.animateTargetHpBar(h.target, h.targetHpAfter, 260));
+                        const lethal = this._isLethalHitOpts(h.target, h);
+                        if (lethal) {
+                            anyLethal = true;
+                            h.target.displayHp = h.targetHpAfter;
+                        } else {
+                            hpAnims.push(this.animateTargetHpBar(h.target, h.targetHpAfter, 260));
+                        }
                     }
                 }
                 if (hpAnims.length) await Promise.all(hpAnims);
 
                 for (const h of hits) {
-                    if (!h.missed) await this.resolveDeathPresentation(attacker, h.target, h);
+                    if (!h.missed && this._isLethalHitOpts(h.target, h)) {
+                        this.resolveDeathPresentation(attacker, h.target, h);
+                    }
                 }
 
                 await this.playCounterChain(primaryHit.counterChain || []);
@@ -4920,7 +4974,7 @@ export class GameController {
                     });
                 };
 
-                await delay(COMBAT_HIT_PAUSE_MS);
+                await delay(anyLethal ? COMBAT_KILL_RECOVERY_MS : COMBAT_HIT_PAUSE_MS);
                 finishReturn();
             } catch (err) {
                 attacker.isAttacking = false;
@@ -5015,7 +5069,7 @@ export class GameController {
                         }
                     }
                     if (!opts.missed && wasAlive && getUnitHp(target) <= 0) {
-                        await this.resolveDeathPresentation(attacker, target, {
+                        this.resolveDeathPresentation(attacker, target, {
                             ...opts,
                             hpBefore: target._lastHitHpBefore ?? hpBeforeHit,
                             damage: opts.damage,
@@ -5334,6 +5388,7 @@ export class GameController {
         const toHp = hit.targetHpAfter ?? Math.max(0, getUnitHp(target) - (hit.damage || 0));
         let hpBarPromise = Promise.resolve();
         let strikeDamageShown = false;
+        const lethalHit = this._isLethalHitOpts(target, hit);
 
         const showStrikeDamage = () => {
             if (strikeDamageShown || hit.isCrit) return;
@@ -5347,7 +5402,11 @@ export class GameController {
                 }
             }
             if ((hit.damage || 0) > 0 || hit.targetHpAfter != null) {
-                hpBarPromise = this.animateTargetHpBar(target, toHp);
+                if (lethalHit) {
+                    target.displayHp = toHp;
+                } else {
+                    hpBarPromise = this.animateTargetHpBar(target, toHp);
+                }
             }
         };
 
@@ -5386,13 +5445,21 @@ export class GameController {
                 skipCritReact: this._willKnockFlyFromOpts(target, hit),
             });
             if ((hit.damage || 0) > 0 || hit.targetHpAfter != null) {
-                hpBarPromise = this.animateTargetHpBar(target, toHp);
+                if (lethalHit) {
+                    target.displayHp = toHp;
+                } else {
+                    hpBarPromise = this.animateTargetHpBar(target, toHp);
+                }
             }
         } else if ((hit.damage || 0) > 0) {
             if (!strikeDamageShown) showStrikeDamage();
-            await delay(180);
+            if (!lethalHit) await delay(180);
         } else if (hit.targetHpAfter != null) {
-            hpBarPromise = this.animateTargetHpBar(target, toHp);
+            if (lethalHit) {
+                target.displayHp = toHp;
+            } else {
+                hpBarPromise = this.animateTargetHpBar(target, toHp);
+            }
         }
 
         if (hpResolved && hit.targetHpAfter != null) {
@@ -5400,8 +5467,10 @@ export class GameController {
             target._lastHitDamage = Number(hit.damage) || 0;
             setUnitHp(target, hit.targetHpAfter, { deferDeath: true });
         }
-        await hpBarPromise;
-        await this.resolveDeathPresentation(attacker, target, hit);
+        if (!lethalHit) await hpBarPromise;
+        if (lethalHit) {
+            this.resolveDeathPresentation(attacker, target, hit);
+        }
         await this.playCounterChain(hit.counterChain || []);
         attacker.isAttacking = false;
     }
@@ -5468,12 +5537,16 @@ export class GameController {
             }
             target._lastHitHpBefore = opts.hpBefore != null ? opts.hpBefore : hpBeforeHit;
             target._lastHitDamage = dmg;
-            await this.animateTargetHpBar(target, getUnitHp(target), 260);
+            if (wasAlive && getUnitHp(target) <= 0) {
+                target.displayHp = 0;
+            } else {
+                await this.animateTargetHpBar(target, getUnitHp(target), 260);
+            }
             if (this.renderer.trigger3DDamageNumber) {
                 this.renderer.trigger3DDamageNumber(targetPos3D, dmg);
             }
             if (wasAlive && getUnitHp(target) <= 0) {
-                await this.resolveDeathPresentation(attacker, target, {
+                this.resolveDeathPresentation(attacker, target, {
                     damage: dmg,
                     hpBefore: target._lastHitHpBefore,
                     targetHpAfter: 0,
