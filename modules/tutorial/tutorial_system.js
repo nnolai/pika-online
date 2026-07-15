@@ -511,26 +511,22 @@ export function refreshWeaponShopSpotlight() {
     if (weaponTutorialPhase === 'main') {
         const fn = window.__weaponShopTutorialSellBtnRect;
         if (typeof fn === 'function') {
-            const r = fn();
-            if (r) spotlightCanvasRect(canvas, () => r);
+            spotlightCanvasRect(canvas, () => fn());
         }
     } else if (weaponTutorialPhase === 'sell') {
         const fn = window.__weaponShopTutorialMarkRect;
         if (typeof fn === 'function') {
-            const r = fn();
-            if (r) spotlightCanvasRect(canvas, () => r);
+            spotlightCanvasRect(canvas, () => fn());
         }
     } else if (weaponTutorialPhase === 'detail') {
         const fn = window.__weaponShopTutorialSellDetailRect;
         if (typeof fn === 'function') {
-            const r = fn();
-            if (r) spotlightCanvasRect(canvas, () => r);
+            spotlightCanvasRect(canvas, () => fn());
         }
     } else if (weaponTutorialPhase === 'confirm') {
         const fn = window.__weaponShopTutorialConfirmRect;
         if (typeof fn === 'function') {
-            const r = fn();
-            if (r) spotlightCanvasRect(canvas, () => r);
+            spotlightCanvasRect(canvas, () => fn());
         }
     }
 }
@@ -576,27 +572,23 @@ export function refreshSkillShopSpotlight() {
     if (skillTutorialPhase === 'main') {
         const fn = window[`${prefix}SkillMenuRect`];
         if (typeof fn === 'function') {
-            const r = fn();
-            if (r) spotlightCanvasRect(canvas, () => r);
+            spotlightCanvasRect(canvas, () => fn());
         }
     } else if (skillTutorialPhase === 'pick') {
         const fn = window[`${prefix}SkillRowRect`];
         if (typeof fn === 'function') {
-            const r = fn(getSkillTutorialTargetKey());
-            if (r) spotlightCanvasRect(canvas, () => r);
+            spotlightCanvasRect(canvas, () => fn(getSkillTutorialTargetKey()));
         }
     } else if (skillTutorialPhase === 'detail') {
         const fn = window[`${prefix}SkillDetailLearnRect`];
         if (typeof fn === 'function') {
-            const r = fn();
-            if (r) spotlightCanvasRect(canvas, () => r);
+            spotlightCanvasRect(canvas, () => fn());
         }
     } else if (skillTutorialPhase === 'learn1' || skillTutorialPhase === 'confirm') {
         const step = skillTutorialPhase === 'learn1' ? 1 : 2;
         const fn = window[`${prefix}LearnConfirmRect`];
         if (typeof fn === 'function') {
-            const r = fn(step);
-            if (r) spotlightCanvasRect(canvas, () => r);
+            spotlightCanvasRect(canvas, () => fn(step));
         }
     }
 }
@@ -649,7 +641,7 @@ function onEscortArrived(stepId) {
         enterTutorialSkillShop();
     } else if (stepId === 'adventure_quest') {
         enterTutorialAdventureShop();
-    } else if (GUARD_GRID[stepId]) {
+    } else if (GUARD_STEP_KEYS[stepId]) {
         showBanner(getStepDialogue(stepId)?.banner || '點守衛送水');
         refreshSpotlight();
     }
@@ -662,12 +654,15 @@ async function waitShopExitAnimation() {
 async function handleSkillLearnedTutorial() {
     skillTutorialPhase = 'main';
     saveSession();
+    clearSpotlight();
+    hideBanner();
     if (classChoice === 'mage') {
         window.exitMagicShop?.();
     } else {
         window.exitWeaponShop?.();
     }
     await waitShopExitAnimation();
+    clearSpotlight();
     escortArrived = false;
     ensureEscortGuide();
     showBanner('跟解說員去冒險者旅館');
@@ -677,8 +672,11 @@ async function handleSkillLearnedTutorial() {
 async function finishAdventureQuestTutorial() {
     questTutorialPhase = 'menu';
     saveSession();
+    clearSpotlight();
+    hideBanner();
     window.exitAdventureShop?.();
     await waitShopExitAnimation();
+    clearSpotlight();
     escortArrived = false;
     ensureEscortGuide();
     showBanner('跟解說員去寵物店');
@@ -808,10 +806,12 @@ export function checkAddBpComplete(remainingPoints) {
 async function handleMarkSoldTutorial() {
     weaponTutorialPhase = 'main';
     saveSession();
+    clearSpotlight();
     if (window.isInWeaponShop && typeof window.exitWeaponShop === 'function') {
         window.exitWeaponShop();
         await new Promise((r) => setTimeout(r, 900));
     }
+    clearSpotlight();
     escortArrived = false;
     await goToStep('water_intro');
 }
@@ -1191,6 +1191,7 @@ export function onTutorialEvent(event, payload) {
     }
     if (event === 'hospital_exit' && currentStep === 'hospital') {
         hideGestureHint();
+        clearSpotlight();
         advanceStep();
         return;
     }
@@ -1206,6 +1207,11 @@ export function onTutorialEvent(event, payload) {
         saveSession();
         showBanner('👆 按「賣出」');
         refreshWeaponShopSpotlight();
+        requestAnimationFrame(() => {
+            if (currentStep === 'sell_mark' && weaponTutorialPhase === 'detail') {
+                refreshWeaponShopSpotlight();
+            }
+        });
         return;
     }
     if (event === 'weapon_mark_selected' && currentStep === 'sell_mark') {
@@ -1274,6 +1280,11 @@ export function onTutorialEvent(event, payload) {
         saveSession();
         showBanner('👆 按「學習」');
         refreshSkillShopSpotlight();
+        requestAnimationFrame(() => {
+            if (currentStep === 'learn_skill' && skillTutorialPhase === 'detail') {
+                refreshSkillShopSpotlight();
+            }
+        });
         return;
     }
     if (event === 'skill_learn_opened' && currentStep === 'learn_skill') {
@@ -1381,8 +1392,9 @@ export function isTutorialActive() {
 }
 
 function onHospitalAllHealsDone() {
-    showBanner('✅ 治療完成！');
+    showBanner('✅ 治療完成！↓ 拉 joystick 向下離開');
     showGestureHint('↓ 按 joystick 下鍵離開醫院', '或按鍵盤 ↓ / S');
+    spotlightElement('#joyBox');
 }
 
 export function isMoveLocked() {

@@ -203,6 +203,18 @@ const SKILL_CATALOG = {
         skillKind: 'v2_counter_stance', targetsSelf: true,
         description: '鬥技。先制。原位儲氣，進入主動反擊姿態。反擊率 +40% 起（每升 Lv +5%），反擊威力 110% 起。持續回合 = 技能 Lv。MP 5 起，每升 Lv +5。每次使用 +10 技能 EXP。',
     },
+    ml_v2_flash_strike: {
+        skillKey: 'ml_v2_flash_strike', name: '閃擊', category: 'battle', subCategory: 'physical',
+        baseMp: 5, mpPerLevel: 5, powerMult: 1, isMagic: false, isHeal: false, effectId: 'ml_v2_counter_stance',
+        skillKind: 'v2_flash_strike', learnPrice: 200,
+        description: '鬥技。先制紅儲氣進入閃避姿態（閃避 +40% 起，每升 Lv +5%，持續 = 技能 Lv），之後依敏捷對選定目標普通攻擊。MP 5 起，每升 Lv +5。每次使用 +10 技能 EXP。',
+    },
+    ml_v2_position_guard: {
+        skillKey: 'ml_v2_position_guard', name: '位置保護', category: 'battle', subCategory: 'physical',
+        baseMp: 5, mpPerLevel: 5, powerMult: 0, isMagic: false, isHeal: false, effectId: 'ml_v2_counter_stance',
+        skillKind: 'v2_position_guard', targetsSelf: true, learnPrice: 200,
+        description: '鬥技。先制。紅儲氣進入保護姿態，保護我方並自身主動承受傷害。起初可保護 2 次（每升 Lv +1 次）。槍攻擊只保護該列前排；連擊每段可保護他人並各扣 1 次（自身受擊／閃避不觸發）。每次成功保護 +人物 EXP（同回復）。MP 5 起，每升 Lv +5。每次施放 +10 技能 EXP。',
+    },
     ml_v2_qi_bullet: {
         skillKey: 'ml_v2_qi_bullet', name: '氣功彈', category: 'battle', subCategory: 'physical',
         baseMp: 5, mpPerLevel: 5, powerMult: 1, isMagic: false, isHeal: false, effectId: 'ml_v2_qi_bullet',
@@ -375,11 +387,13 @@ const SKILL_CATALOG = {
     },
 };
 
-/** 武器店：連擊、強力斬、反擊 */
+/** 武器店：連擊、強力斬、反擊、閃擊 */
 const WEAPON_SHOP_SKILL_KEYS = [
     'ml_v2_combo',
     'ml_v2_power_slash',
     'ml_v2_counter_stance',
+    'ml_v2_flash_strike',
+    'ml_v2_position_guard',
     'ml_v2_mercy_strike',
     'life_logging',
     'life_mining',

@@ -308,25 +308,58 @@ export function calcStatsFromBP(bp) {
     return { hp, mp, atk, def, agi };
 }
 
-/** 物理命中率（%）：75 + (攻方AGI − 守方AGI) × 0.7，封 5～95 */
-export function calcPhysicalHitRate(attackerAgi, defenderAgi) {
-    const diff = (attackerAgi || 0) - (defenderAgi || 0);
-    return Math.max(5, Math.min(95, Math.floor(75 + diff * 0.7)));
+/** 基礎閃避（%）；裝備 evade / 閃避精修另加在 evadeBonus */
+export const BASE_EVADE_RATE = 5;
+export const MIN_EVADE_RATE = 5;
+export const MAX_EVADE_RATE = 95;
+export const MIN_HIT_RATE = 5;
+export const MAX_HIT_RATE = 95;
+
+/**
+ * 相對閃避加成（%）：僅當守方 AGI > 攻方 AGI。
+ * 倍率每完整多 1 倍，按 50%、25%、12.5%… 累加；不足一檔按比例計入。
+ */
+export function calcRelativeEvadeBonus(defenderAgi, attackerAgi) {
+    const defAgi = Number(defenderAgi) || 0;
+    const atkAgi = Number(attackerAgi) || 0;
+    if (atkAgi <= 0) return defAgi > 0 ? 100 : 0;
+    const ratio = defAgi / atkAgi;
+    if (ratio <= 1) return 0;
+    const complete = Math.floor(ratio) - 1;
+    let bonus = 0;
+    for (let i = 0; i < complete; i++) bonus += 50 / (2 ** i);
+    bonus += (ratio - Math.floor(ratio)) * (50 / (2 ** complete));
+    return bonus;
 }
 
-/** 物理迴避率（%）：100 − 命中率 */
-export function calcPhysicalEvadeRate(attackerAgi, defenderAgi) {
-    return 100 - calcPhysicalHitRate(attackerAgi, defenderAgi);
+/**
+ * 物理閃避率（%）：基礎 5 + evadeBonus + 相對敏捷加成 − hitBonus，夾 5～95（命中亦保底 5%）
+ */
+export function calcPhysicalEvadeRate(attackerAgi, defenderAgi, evadeBonus = 0, hitBonus = 0) {
+    const baseEvade = BASE_EVADE_RATE + (Number(evadeBonus) || 0);
+    const relative = calcRelativeEvadeBonus(defenderAgi, attackerAgi);
+    const raw = baseEvade + relative - (Number(hitBonus) || 0);
+    return Math.max(MIN_EVADE_RATE, Math.min(MAX_EVADE_RATE, raw));
+}
+
+/** 物理命中率（%）：100 − 最終閃避（等同夾在 5～95） */
+export function calcPhysicalHitRate(attackerAgi, defenderAgi, evadeBonus = 0, hitBonus = 0) {
+    return 100 - calcPhysicalEvadeRate(attackerAgi, defenderAgi, evadeBonus, hitBonus);
 }
 
 /** 物理普攻命中判定；魔法 isMagic=true、守方 isDefending 防禦中 → 100% 必中 */
+export function getUnitEvadeBonus(unit) {
+    return (Number(unit?.evadeBonus) || 0) + (Number(unit?.dodgeStance?.evadeBonus) || 0);
+}
+
 export function rollPhysicalHit(attacker, defender, rng = Math.random, isMagic = false) {
     if (isMagic || defender.isDefending) return true;
-    const rate = Math.max(5, Math.min(95,
-        calcPhysicalHitRate(attacker.agi || 0, defender.agi || 0)
-        + (attacker.hitBonus || 0)
-        - (defender.evadeBonus || 0)
-    ));
+    const rate = calcPhysicalHitRate(
+        attacker.agi || 0,
+        defender.agi || 0,
+        getUnitEvadeBonus(defender),
+        attacker.hitBonus || 0
+    );
     return rng() * 100 < rate;
 }
 
@@ -337,6 +370,9 @@ export const MAX_COUNTER_CHAIN = 12;
 
 export function getActionPriority(action, skillMeta) {
     if (action?.type === 'skill' && skillMeta?.skillKind === 'v2_counter_stance') return 1;
+    if (action?.type === 'skill' && skillMeta?.skillKind === 'v2_position_guard') return 1;
+    if (action?.type === 'skill' && skillMeta?.skillKind === 'v2_flash_strike'
+        && action.flashPhase !== 'attack') return 1;
     return 0;
 }
 
@@ -810,6 +846,8 @@ export function isPetTechniqueSkillKey(skillKey) {
     return skillKey === 'ml_v2_combo'
         || skillKey === 'ml_v2_power_slash'
         || skillKey === 'ml_v2_counter_stance'
+        || skillKey === 'ml_v2_flash_strike'
+        || skillKey === 'ml_v2_position_guard'
         || skillKey === 'ml_combo'
         || skillKey === 'ml_power_slash';
 }
@@ -818,6 +856,12 @@ export function isPetTechniqueSkillKey(skillKey) {
 export function computePetSkillMpCost(skillKey, level, meta = null) {
     if (skillKey === 'ml_v2_counter_stance' || meta?.skillKind === 'v2_counter_stance') {
         return computeV2CounterStanceMpCost(level);
+    }
+    if (skillKey === 'ml_v2_flash_strike' || meta?.skillKind === 'v2_flash_strike') {
+        return computeV2FlashStrikeMpCost(level);
+    }
+    if (skillKey === 'ml_v2_position_guard' || meta?.skillKind === 'v2_position_guard') {
+        return computeV2PositionGuardMpCost(level);
     }
     if (isPetTechniqueSkillKey(skillKey)) {
         return computeV2TechniqueMpCost(level);
@@ -859,7 +903,8 @@ export function buildPetAiCommand(petUnit, enemies, units, rng = Math.random, sk
             return { type: 'defense' };
         }
         const mpCost = computePetSkillMpCost(parsed.skillKey, parsed.level, meta);
-        const isSelfBuff = meta?.skillKind === 'v2_counter_stance';
+        const isSelfBuff = meta?.skillKind === 'v2_counter_stance'
+            || meta?.skillKind === 'v2_position_guard';
         const curMp = petUnit.curMp ?? petUnit.mp ?? 0;
         if (curMp < mpCost) {
             if (isPetTechniqueSkillKey(parsed.skillKey)) {
@@ -944,6 +989,12 @@ export function applySkillExpGain(level, exp, gained, maxLevel = 10) {
 export function computeSkillMpCost(baseMp, level, meta = null) {
     if (meta?.skillKind === 'v2_counter_stance') {
         return computeV2CounterStanceMpCost(level);
+    }
+    if (meta?.skillKind === 'v2_flash_strike') {
+        return computeV2FlashStrikeMpCost(level);
+    }
+    if (meta?.skillKind === 'v2_position_guard') {
+        return computeV2PositionGuardMpCost(level);
     }
     if (meta?.skillKind === 'v2_mercy_strike') {
         return computeV2MercyStrikeMpCost(level);
@@ -1076,6 +1127,147 @@ export function tickCounterStanceRound(units) {
         if (!u?.counterStance) continue;
         u.counterStance.turnsRemaining = (u.counterStance.turnsRemaining ?? 1) - 1;
         if (u.counterStance.turnsRemaining <= 0) u.counterStance = null;
+    }
+}
+
+export function computeV2FlashStrikeMpCost(level) {
+    return computeV2TechniqueMpCost(level);
+}
+
+export function computeV2FlashStrikeEvadeBonus(level) {
+    const lv = Math.max(1, parseInt(level, 10) || 1);
+    return 40 + (lv - 1) * 5;
+}
+
+export function computeV2FlashStrikeDuration(level) {
+    return Math.max(1, parseInt(level, 10) || 1);
+}
+
+export function formatFlashStrikeDescription(level = 1) {
+    const lv = Math.max(1, parseInt(level, 10) || 1);
+    const evadePct = computeV2FlashStrikeEvadeBonus(lv);
+    const dur = computeV2FlashStrikeDuration(lv);
+    const mp = computeV2FlashStrikeMpCost(lv);
+    return `鬥技。先制。原位紅色儲氣，進入閃避姿態。閃避 +${evadePct}%（每升 Lv +5%），持續 ${dur} 回合；之後依敏捷對選定目標普通攻擊。MP ${mp}（每升 Lv +5）。每次使用 +10 技能 EXP。`;
+}
+
+export function applyDodgeStanceBuff(unit, level) {
+    if (!unit) return;
+    const lv = Math.max(1, parseInt(level, 10) || 1);
+    unit.dodgeStance = {
+        evadeBonus: computeV2FlashStrikeEvadeBonus(lv),
+        level: lv,
+        turnsRemaining: computeV2FlashStrikeDuration(lv),
+    };
+}
+
+export function tickDodgeStanceRound(units) {
+    if (!units) return;
+    const list = Array.isArray(units) ? units : [units];
+    for (const u of list) {
+        if (!u?.dodgeStance) continue;
+        u.dodgeStance.turnsRemaining = (u.dodgeStance.turnsRemaining ?? 1) - 1;
+        if (u.dodgeStance.turnsRemaining <= 0) u.dodgeStance = null;
+    }
+}
+
+export function computeV2PositionGuardMpCost(level) {
+    return computeV2TechniqueMpCost(level);
+}
+
+/** Lv1 = 2 次，每升 +1 */
+export function computeV2PositionGuardCharges(level) {
+    const lv = Math.max(1, parseInt(level, 10) || 1);
+    return 2 + (lv - 1);
+}
+
+export function formatPositionGuardDescription(level = 1) {
+    const lv = Math.max(1, parseInt(level, 10) || 1);
+    const charges = computeV2PositionGuardCharges(lv);
+    const mp = computeV2PositionGuardMpCost(lv);
+    return `鬥技。先制。紅儲氣進入保護姿態，保護我方並自身主動承受傷害。可保護 ${charges} 次（Lv1=2，每升 +1）。槍攻擊只保護該列前排；連擊每段可保護他人並各扣 1 次（自身受擊／閃避不觸發）。每次成功保護 +人物 EXP（同回復）。MP ${mp}（每升 Lv +5）。每次施放 +10 技能 EXP。`;
+}
+
+export function applyPositionGuardBuff(unit, level) {
+    if (!unit) return;
+    const lv = Math.max(1, parseInt(level, 10) || 1);
+    unit.protectStance = {
+        chargesRemaining: computeV2PositionGuardCharges(lv),
+        level: lv,
+    };
+}
+
+export function clearPositionGuardIfEmpty(unit) {
+    if (!unit?.protectStance) return;
+    if ((unit.protectStance.chargesRemaining ?? 0) <= 0) unit.protectStance = null;
+}
+
+/**
+ * 找出可保護目標的保護者（同陣營、存活、有次數、非自身、非攻擊者）
+ */
+export function findPositionGuardProtector(target, units, attacker = null) {
+    if (!target || !units) return null;
+    const targetId = target.id || target.unitId;
+    const attackerId = attacker ? (attacker.id || attacker.unitId) : null;
+    const targetSide = target.side;
+    let best = null;
+    for (const u of units) {
+        if (!u?.alive || !u.protectStance) continue;
+        if ((u.protectStance.chargesRemaining ?? 0) <= 0) continue;
+        if (u.side !== targetSide) continue;
+        const uid = u.id || u.unitId;
+        if (uid === targetId) continue; // 自身受擊不计
+        if (attackerId && uid === attackerId) continue;
+        if (getUnitHp(u) <= 0) continue;
+        if (!best || (u.protectStance.chargesRemaining > best.protectStance.chargesRemaining)) {
+            best = u;
+        }
+    }
+    return best;
+}
+
+/** 交換兩個單位的站位編號（不含動畫） */
+export function swapUnitSlots(a, b) {
+    if (!a || !b) return null;
+    const slotA = a.slotNumber;
+    const slotB = b.slotNumber;
+    a.slotNumber = slotB;
+    b.slotNumber = slotA;
+    return { slotA, slotB, protectorId: a.id || a.unitId, wardId: b.id || b.unitId };
+}
+
+/**
+ * 若目标将被命中，寻找保护者并交换站位、消耗次数。
+ * missed=true 时不触发。返回 { target, intercepted, protector, ward, swapInfo }
+ */
+export function tryPositionGuardIntercept(attacker, target, units, { missed = false } = {}) {
+    if (missed || !target || !units) {
+        return { target, intercepted: false, protector: null, ward: null, swapInfo: null };
+    }
+    const protector = findPositionGuardProtector(target, units, attacker);
+    if (!protector) {
+        return { target, intercepted: false, protector: null, ward: null, swapInfo: null };
+    }
+    const ward = target;
+    const swapInfo = swapUnitSlots(protector, ward);
+    protector.protectStance.chargesRemaining = (protector.protectStance.chargesRemaining || 1) - 1;
+    clearPositionGuardIfEmpty(protector);
+    return {
+        target: protector,
+        intercepted: true,
+        protector,
+        ward,
+        swapInfo,
+        guardedSlot: swapInfo?.slotB, // ward 原本站位（保护后保护者站在这里）
+    };
+}
+
+/** 同回合后续动作：原本打被保护者 ID 的，改为打保护者（继续打该位置上的人） */
+export function retargetActionsAfterProtect(actions, wardId, protectorId) {
+    if (!actions || !wardId || !protectorId) return;
+    for (const act of actions) {
+        if (!act) continue;
+        if (act.targetId === wardId) act.targetId = protectorId;
     }
 }
 
@@ -1458,7 +1650,8 @@ export function computeRecoverCharExp(casterCharLevel, useCount) {
 export function computeHealCharExpFromUses(casterCharLevel, skillUseCounts = {}) {
     const recoverUses = Math.max(0, skillUseCounts.ml_recover || 0);
     const groupHealUses = Math.max(0, skillUseCounts.ml_v2_group_heal || 0);
-    return computeRecoverCharExp(casterCharLevel, recoverUses + groupHealUses);
+    const protectUses = Math.max(0, skillUseCounts.ml_v2_position_guard || 0);
+    return computeRecoverCharExp(casterCharLevel, recoverUses + groupHealUses + protectUses);
 }
 
 export const GROUP_HEAL_BASE_MP = 20;
@@ -1616,7 +1809,14 @@ export function computeV2PowerSlashDamageWithCrit(attacker, target, level, rng =
 export function rollV2PowerSlashHit(attacker, defender, level, rng = Math.random) {
     const lv = Math.max(1, level);
     const penalty = 10 + (lv - 1) * 5;
-    const rate = Math.min(95, Math.max(5, calcPhysicalHitRate(attacker.agi || 0, defender.agi || 0) - penalty));
+    const rate = Math.min(MAX_HIT_RATE, Math.max(MIN_HIT_RATE,
+        calcPhysicalHitRate(
+            attacker.agi || 0,
+            defender.agi || 0,
+            getUnitEvadeBonus(defender),
+            attacker.hitBonus || 0
+        ) - penalty
+    ));
     return rng() * 100 < rate;
 }
 
@@ -2034,6 +2234,22 @@ export function buildSkillComputedStats(meta, level) {
             mpPerLevel: V2_TECHNIQUE_MP_STEP,
         };
     }
+    if (meta.skillKind === 'v2_flash_strike') {
+        return {
+            mpCost,
+            evadeBonusPct: computeV2FlashStrikeEvadeBonus(lv),
+            stanceDuration: computeV2FlashStrikeDuration(lv),
+            powerPct: 100,
+            mpPerLevel: V2_TECHNIQUE_MP_STEP,
+        };
+    }
+    if (meta.skillKind === 'v2_position_guard') {
+        return {
+            mpCost,
+            protectCharges: computeV2PositionGuardCharges(lv),
+            mpPerLevel: V2_TECHNIQUE_MP_STEP,
+        };
+    }
     if (meta.skillKind === 'v2_mercy_strike') {
         return {
             mpCost: computeV2MercyStrikeMpCost(lv),
@@ -2100,7 +2316,14 @@ export function computeSkillDamage(attacker, target, skillMeta, level, rng = Mat
 export function rollSkillHit(attacker, defender, skillMeta, level, rng = Math.random) {
     if (skillMeta?.isMagic || skillMeta?.isHeal) return true;
     const bonus = computeSkillHitBonus(level, false);
-    const rate = Math.min(95, calcPhysicalHitRate(attacker.agi || 0, defender.agi || 0) + bonus);
+    const rate = Math.min(MAX_HIT_RATE, Math.max(MIN_HIT_RATE,
+        calcPhysicalHitRate(
+            attacker.agi || 0,
+            defender.agi || 0,
+            getUnitEvadeBonus(defender),
+            attacker.hitBonus || 0
+        ) + bonus
+    ));
     return rng() * 100 < rate;
 }
 

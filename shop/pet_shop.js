@@ -41,6 +41,8 @@ const shop = createTradeShop({
         { itemId: 118, price: 100 },
         { itemId: 119, price: 100 },
         { itemId: 120, price: 100 },
+        { itemId: 121, price: 100 },
+        { itemId: 122, price: 100 },
     ],
     exchangeRecipes: PET_SHOP_EXCHANGE_RECIPES,
     exitGridY: 13,

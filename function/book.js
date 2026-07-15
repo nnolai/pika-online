@@ -829,9 +829,32 @@ function initBookSystem() {
             }
         },
 
-        calcPhysicalHitRate: function(attackerAgi, defenderAgi) {
-            const diff = (attackerAgi || 0) - (defenderAgi || 0);
-            return Math.max(5, Math.min(95, Math.floor(75 + diff * 0.7)));
+        BASE_EVADE_RATE: 5,
+        MIN_EVADE_RATE: 5,
+        MAX_EVADE_RATE: 95,
+
+        calcRelativeEvadeBonus: function(defenderAgi, attackerAgi) {
+            const defAgi = Number(defenderAgi) || 0;
+            const atkAgi = Number(attackerAgi) || 0;
+            if (atkAgi <= 0) return defAgi > 0 ? 100 : 0;
+            const ratio = defAgi / atkAgi;
+            if (ratio <= 1) return 0;
+            const complete = Math.floor(ratio) - 1;
+            let bonus = 0;
+            for (let i = 0; i < complete; i++) bonus += 50 / Math.pow(2, i);
+            bonus += (ratio - Math.floor(ratio)) * (50 / Math.pow(2, complete));
+            return bonus;
+        },
+
+        calcPhysicalEvadeRate: function(attackerAgi, defenderAgi, evadeBonus, hitBonus) {
+            const baseEvade = this.BASE_EVADE_RATE + (Number(evadeBonus) || 0);
+            const relative = this.calcRelativeEvadeBonus(defenderAgi, attackerAgi);
+            const raw = baseEvade + relative - (Number(hitBonus) || 0);
+            return Math.max(this.MIN_EVADE_RATE, Math.min(this.MAX_EVADE_RATE, raw));
+        },
+
+        calcPhysicalHitRate: function(attackerAgi, defenderAgi, evadeBonus, hitBonus) {
+            return 100 - this.calcPhysicalEvadeRate(attackerAgi, defenderAgi, evadeBonus, hitBonus);
         },
 
         getMasteryAtkBonus: function() {
@@ -1068,8 +1091,8 @@ function initBookSystem() {
             const refAgi = 40;
             const hitRefBonus = this.getRefinementHitBonus();
             const evadeRefBonus = this.getRefinementEvadeBonus() + armor.evade;
-            const hitVsRef = Math.min(95, this.calcPhysicalHitRate(agi, refAgi) + weapon.hit + hitRefBonus);
-            const beHitVsRef = Math.max(5, Math.min(95, this.calcPhysicalHitRate(refAgi, agi) - evadeRefBonus));
+            const hitVsRef = this.calcPhysicalHitRate(agi, refAgi, 0, weapon.hit + hitRefBonus);
+            const beHitVsRef = this.calcPhysicalHitRate(refAgi, agi, evadeRefBonus, 0);
             const critRate = this.computeBookCritRate({ critBonus: weapon.crit + this.getRefinementCritBonus() });
             const counterRate = this.computeBookCounterRate({ ctrBonus: weapon.ctr + this.getRefinementCtrBonus() });
             return {
@@ -1129,8 +1152,8 @@ function initBookSystem() {
             const refAgi = 40;
             const hitBonus = pack?.pctBonus?.hit || 0;
             const evadeBonus = pack?.pctBonus?.evade || 0;
-            const hitVsRef = Math.min(95, this.calcPhysicalHitRate(agi, refAgi) + hitBonus);
-            const beHitVsRef = Math.max(5, Math.min(95, this.calcPhysicalHitRate(refAgi, agi) - evadeBonus));
+            const hitVsRef = this.calcPhysicalHitRate(agi, refAgi, 0, hitBonus);
+            const beHitVsRef = this.calcPhysicalHitRate(refAgi, agi, evadeBonus, 0);
             return {
                 maxHp: f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m),
                 maxMp: f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20),
@@ -1217,6 +1240,8 @@ function initBookSystem() {
                     ml_v2_combo: '連擊',
                     ml_v2_power_slash: '強力斬',
                     ml_v2_counter_stance: '主動反擊',
+                    ml_v2_flash_strike: '閃擊',
+                    ml_v2_position_guard: '位置保護',
                     life_vit_refinement: '體力精修',
                     life_hit_refinement: '命中精修',
                     life_evade_refinement: '閃避精修',
@@ -1241,6 +1266,8 @@ function initBookSystem() {
                 const isMagic = skillKey.startsWith('ml_v2_magic_') || skillKey.startsWith('ml_v2_group_magic_');
                 const isTechnique = skillKey === 'ml_v2_combo' || skillKey === 'ml_v2_power_slash'
                     || skillKey === 'ml_v2_counter_stance'
+                    || skillKey === 'ml_v2_flash_strike'
+                    || skillKey === 'ml_v2_position_guard'
                     || skillKey === 'ml_combo' || skillKey === 'ml_power_slash';
                 const meta = window.SKILL_DATABASE?.[skillKey]
                     || window.PetRefinementFromCommands?.getRefinementSkillMeta?.(skillKey);
@@ -3113,7 +3140,7 @@ function initBookSystem() {
                     '<div class="stat-row"><span>物理閃避</span><span class="stat-val">' + combat.dodgeVsRef + '%</span></div>' +
                     '<div class="stat-row"><span>暴擊率</span><span class="stat-val">' + critRate + '%</span></div>' +
                     '<div class="stat-row"><span>反擊率</span><span class="stat-val">' + counterRate + '%</span></div>' +
-                    '<div class="detail-hint">基礎暴擊/反擊 = 5%；裝備武器會額外加成命中、暴擊、反擊。</div>' +
+                    '<div class="detail-hint">基礎閃避/暴擊/反擊 = 5%；基礎命中 = 0%。命中與閃避保底各 5%。裝備會額外加成命中、暴擊、反擊、閃避。</div>' +
                 '</div>' +
                 '<div class="menu-item" style="margin-top:10px; background:linear-gradient(to bottom, #4d7ec4, #2e538a); color:white;" onclick="BookSystem.renderStatusPage(\'combat\')">⬅️ 返回戰鬥能力</div>';
         },

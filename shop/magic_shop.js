@@ -9,6 +9,7 @@ import { isAnyShopBlocking } from './trade_shop_mutex.js';
 import {
     drawShopMainMenuRow,
     getShopFooterHint,
+    layoutShopDetailPanel,
 } from './shop_ui_shared.js';
 import { createShopDetailController } from './shop_detail_helpers.js';
 
@@ -1963,7 +1964,7 @@ export function initMagicShop() {
 
     window.__magicShopTutorialSkillDetailLearnRect = () => {
         if (!detailCtrl?.isOpen) return null;
-        return detailCtrl.getPrimaryBtnRect?.() || null;
+        return detailCtrl.getPrimaryBtnRect?.() || layoutShopDetailPanel(W, H, 1).primaryBtn;
     };
 
     window.__magicShopTutorialLearnConfirmRect = (step) => {

@@ -137,6 +137,8 @@ function petCommandPatchToLabel(patch, info) {
             ml_v2_combo: '連擊 Lv1',
             ml_v2_power_slash: '強力斬 Lv1',
             ml_v2_counter_stance: '主動反擊 Lv1',
+            ml_v2_flash_strike: '主動閃擊 Lv1',
+            ml_v2_position_guard: '位置保護 Lv1',
             ml_v2_magic_earth: '落石魔法 Lv1',
             ml_v2_magic_fire: '火焰魔法 Lv1',
             ml_v2_magic_water: '水螺旋魔法 Lv1',
@@ -285,7 +287,7 @@ export function drawShopDetailScrollbar(ctx, layoutWrap, scrollOffset) {
     if (!descInset) return;
     const trackX = descInset.x + descInset.w - 6;
     const trackY = descInset.y + 4;
-    const trackH = descInset.h - l.statRowH - 12;
+    const trackH = descInset.h - 12;
     const thumbH = Math.max(18, trackH * (l.maxLines / (l.maxLines + scrollMax)));
     const thumbY = trackY + (scrollOffset / scrollMax) * (trackH - thumbH);
     ctx.fillStyle = 'rgba(92, 58, 33, 0.12)';
@@ -447,7 +449,7 @@ export function drawShopDetailPanel(ctx, W, H, opts, drawParchmentRect, fonts) {
         descInset.x + 2,
         descInset.y + 2,
         descInset.w - 4,
-        descInset.h - statRowH - 4,
+        descInset.h - 4,
     );
     ctx.clip();
 

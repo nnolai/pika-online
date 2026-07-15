@@ -152,6 +152,23 @@ class AttackEffects {
         }
     }
 
+    /** 閃擊姿態成功閃避：灰色人物形殘影 */
+    handleDodgeGhost(x, y, opts = {}) {
+        const w = opts.w || 28;
+        const h = opts.h || 48;
+        this.particles.push({
+            x, y: y - h * 0.35,
+            w, h,
+            life: 1.0,
+            type: 'dodgeGhost',
+        });
+        for (let i = 0; i < 2; i++) {
+            const trail = this._createDodgeTrail(x + (Math.random() - 0.5) * 18, y - 10);
+            trail.life = 0.85;
+            this.particles.push(trail);
+        }
+    }
+
     _parabolicPoint(fromX, fromY, toX, toY, t, arcHeight) {
         const ease = t * (2 - t);
         const cx = fromX + (toX - fromX) * 0.5;
@@ -261,6 +278,8 @@ class AttackEffects {
                 p.life -= 0.15;
             } else if (p.type === 'dodgeTrail') {
                 p.life -= 0.12;
+            } else if (p.type === 'dodgeGhost') {
+                p.life -= 0.055;
             } else if (p.type === 'critRay') {
                 p.life -= 0.18;
             }
@@ -372,6 +391,27 @@ class AttackEffects {
                 ctx.beginPath();
                 ctx.moveTo(-p.offset * p.life, 0);
                 ctx.lineTo(p.offset * p.life, 0);
+                ctx.stroke();
+                ctx.restore();
+            } else if (p.type === 'dodgeGhost') {
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.fillStyle = `rgba(120, 120, 128, ${p.life * 0.45})`;
+                ctx.strokeStyle = `rgba(90, 90, 98, ${p.life * 0.55})`;
+                ctx.lineWidth = 2;
+                // 簡易人物輪廓：頭 + 身
+                const hw = (p.w || 28) * 0.5;
+                const hh = (p.h || 48) * 0.5;
+                ctx.beginPath();
+                ctx.ellipse(0, -hh * 0.55, hw * 0.38, hw * 0.42, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(-hw * 0.55, -hh * 0.15);
+                ctx.quadraticCurveTo(0, -hh * 0.35, hw * 0.55, -hh * 0.15);
+                ctx.lineTo(hw * 0.48, hh * 0.85);
+                ctx.quadraticCurveTo(0, hh * 1.05, -hw * 0.48, hh * 0.85);
+                ctx.closePath();
+                ctx.fill();
                 ctx.stroke();
                 ctx.restore();
             }

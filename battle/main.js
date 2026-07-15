@@ -39,7 +39,12 @@ import {
     hasElementAdvantage,
     hasPhysicalElementAdvantage,
     applyCounterStanceBuff,
+    applyDodgeStanceBuff,
+    applyPositionGuardBuff,
+    tryPositionGuardIntercept,
+    retargetActionsAfterProtect,
     tickCounterStanceRound,
+    tickDodgeStanceRound,
     computeMercyMeleeDamageWithCrit,
     rollPhysicalHit,
     rollSkillHit,
@@ -94,7 +99,14 @@ function pickMonsterCombatAction(monsterKey, monsterDb, rng = Math.random) {
 const compareBattleActionOrder = typeof compareBattleActionOrderFromBe === 'function'
     ? compareBattleActionOrderFromBe
     : function compareBattleActionOrderFallback(a, b, getSkillMeta) {
-        const isPreempt = (act) => act?.type === 'skill' && getSkillMeta?.(act.skillKey)?.skillKind === 'v2_counter_stance';
+        const isPreempt = (act) => {
+            if (act?.type !== 'skill') return false;
+            const kind = getSkillMeta?.(act.skillKey)?.skillKind;
+            if (kind === 'v2_counter_stance') return true;
+            if (kind === 'v2_position_guard') return true;
+            if (kind === 'v2_flash_strike' && act.flashPhase !== 'attack') return true;
+            return false;
+        };
         const pa = isPreempt(a) ? 1 : 0;
         const pb = isPreempt(b) ? 1 : 0;
         if (pb !== pa) return pb - pa;
@@ -102,6 +114,29 @@ const compareBattleActionOrder = typeof compareBattleActionOrderFromBe === 'func
         if (agiDiff !== 0) return agiDiff;
         return String(a.attackerName || a.attackerId || '').localeCompare(String(b.attackerName || b.attackerId || ''));
     };
+
+function expandFlashStrikeTimeline(commands) {
+    const out = [];
+    for (const cmd of commands || []) {
+        const meta = cmd?.skillKey ? getSkillMeta(cmd.skillKey) : null;
+        if (cmd?.type === 'skill' && meta?.skillKind === 'v2_flash_strike' && !cmd.flashPhase && !cmd.fromFlashStrike) {
+            out.push({ ...cmd, flashPhase: 'stance', buffOnly: true });
+            out.push({
+                attackerId: cmd.attackerId,
+                type: 'attack',
+                targetId: cmd.targetId,
+                fromFlashStrike: true,
+                flashStrikeSkillKey: cmd.skillKey,
+                level: cmd.level,
+                agi: cmd.agi,
+                attackerName: cmd.attackerName,
+            });
+            continue;
+        }
+        out.push(cmd);
+    }
+    return out;
+}
 
 const SLOT_HERO_DEFAULT = 3;
 const SLOT_PET_DEFAULT = 8;
@@ -898,6 +933,54 @@ export class GameController {
         attacker._axeComboLastId = null;
     }
 
+    /** 閃擊姿態成功閃避：後撤 + 灰色殘影，再回位 */
+    async playDodgeStanceEvadeFx(defender, attacker) {
+        if (!defender) return;
+        const home = this.getUnitHome3D(defender);
+        if (!defender.pos3D) defender.pos3D = { ...home };
+        const aPos = attacker?.pos3D || (attacker ? this.getUnitHome3D(attacker) : home);
+        const dx = defender.pos3D.x - aPos.x;
+        const dz = defender.pos3D.z - aPos.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const backDist = 1.7 * BATTLE_VISUAL_SCALE;
+        const back = {
+            x: defender.pos3D.x + (dx / len) * backDist,
+            y: 0,
+            z: defender.pos3D.z + (dz / len) * backDist,
+        };
+        const frames = Math.max(8, Math.floor(COMBAT_MOVE_FRAMES * 0.32));
+        const spawnGhost = () => {
+            if (this.renderer?.trigger3DDodgeGhost && defender.pos3D) {
+                this.renderer.trigger3DDodgeGhost({
+                    x: defender.pos3D.x,
+                    y: (defender.pos3D.y || 0) + 0.9,
+                    z: defender.pos3D.z,
+                });
+            }
+        };
+        if (this.renderer?.trigger3DMissParticle) {
+            this.renderer.trigger3DMissParticle(defender.pos3D);
+        }
+        spawnGhost();
+        let ticks = 0;
+        const iv = setInterval(() => {
+            ticks += 1;
+            if (ticks % 2 === 0) spawnGhost();
+        }, 35);
+        await new Promise(r => this.moveSmooth3D(defender, back, r, frames));
+        clearInterval(iv);
+        spawnGhost();
+        let ticks2 = 0;
+        const iv2 = setInterval(() => {
+            ticks2 += 1;
+            if (ticks2 % 2 === 0) spawnGhost();
+        }, 35);
+        await new Promise(r => this.moveSmooth3D(defender, home, r, frames));
+        clearInterval(iv2);
+        spawnGhost();
+        if (defender.pos3D) defender.pos3D.y = 0;
+    }
+
     playExecutionCameraIfNeeded(attacker, target, delayMs = 0) {
         if (this.executionAttackCameraPlayed) return;
         const run = () => {
@@ -1663,6 +1746,7 @@ export class GameController {
         }
         this.units.forEach(u => { u.isDefending = false; u.isFleeing = false; });
         tickCounterStanceRound(this.units);
+        tickDodgeStanceRound(this.units);
         
         this.nextUnitDecision();
     }
@@ -2098,7 +2182,7 @@ export class GameController {
                 this.restoreDecisionUIAfterSkillPick();
                 this.nextUnitDecision();
             };
-            if (meta.skillKind === 'v2_counter_stance') {
+            if (meta.skillKind === 'v2_counter_stance' || meta.skillKind === 'v2_position_guard') {
                 pushSelfSkill();
                 return;
             }
@@ -3228,6 +3312,15 @@ export class GameController {
             if (cmd.type === 'attack') {
                 const target = this.findUnit(cmd.targetId);
                 if (!target) continue;
+                if (cmd.protectSwap) {
+                    const protector = this.findUnit(cmd.protectorId) || target;
+                    const ward = this.findUnit(cmd.wardId);
+                    if (protector && ward && cmd.protectorSlot != null && cmd.wardSlot != null) {
+                        protector.slotNumber = cmd.protectorSlot;
+                        ward.slotNumber = cmd.wardSlot;
+                    }
+                    if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
+                }
                 await this.performAttackSmooth(attacker, target, {
                     damage: cmd.damage,
                     targetHpAfter: cmd.targetHpAfter,
@@ -3241,6 +3334,18 @@ export class GameController {
                     rangedStay: !!cmd.rangedStay || cmd.weaponClass === 'bow',
                 });
             } else if (cmd.type === 'skill') {
+                if (cmd.skillKey === 'ml_v2_flash_strike' || cmd.flashPhase === 'stance') {
+                    await this.performV2FlashStrikeStanceSmooth(attacker, cmd.level ?? 1, {
+                        effectId: cmd.effectId || 'ml_v2_counter_stance',
+                    });
+                    continue;
+                }
+                if (cmd.skillKey === 'ml_v2_position_guard') {
+                    await this.performV2PositionGuardSmooth(attacker, cmd.level ?? 1, {
+                        effectId: cmd.effectId || 'ml_v2_counter_stance',
+                    });
+                    continue;
+                }
                 if (cmd.skillKey === 'ml_v2_counter_stance' || cmd.buffOnly) {
                     await this.performV2CounterStanceSmooth(attacker, cmd.level ?? 1, {
                         effectId: cmd.effectId || 'ml_v2_counter_stance',
@@ -3322,6 +3427,15 @@ export class GameController {
                             cmd.level ?? 1
                         );
                     }
+                    if (cmd.protectSwap) {
+                        const protector = this.findUnit(cmd.protectorId) || target;
+                        const ward = this.findUnit(cmd.wardId);
+                        if (protector && ward && cmd.protectorSlot != null && cmd.wardSlot != null) {
+                            protector.slotNumber = cmd.protectorSlot;
+                            ward.slotNumber = cmd.wardSlot;
+                        }
+                        if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
+                    }
                     const nextCmd = this.remoteTimeline[cmdIndex + 1];
                     const hasMoreComboHits = nextCmd?.comboHit
                         && nextCmd.attackerId === cmd.attackerId
@@ -3354,6 +3468,15 @@ export class GameController {
                         cmd.effectId || 'ml_v2_power_slash',
                         cmd.level ?? 1
                     );
+                    if (cmd.protectSwap) {
+                        const protector = this.findUnit(cmd.protectorId) || target;
+                        const ward = this.findUnit(cmd.wardId);
+                        if (protector && ward && cmd.protectorSlot != null && cmd.wardSlot != null) {
+                            protector.slotNumber = cmd.protectorSlot;
+                            ward.slotNumber = cmd.wardSlot;
+                        }
+                        if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
+                    }
                     if (this.renderer?.playSkillEffect) {
                         const tPos = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
                         const cPos = attacker.pos3D || this.getUnitHome3D(attacker);
@@ -3389,6 +3512,15 @@ export class GameController {
                         targetAlive: cmd.targetAlive,
                     });
                 } else {
+                    if (cmd.protectSwap) {
+                        const protector = this.findUnit(cmd.protectorId) || target;
+                        const ward = this.findUnit(cmd.wardId);
+                        if (protector && ward && cmd.protectorSlot != null && cmd.wardSlot != null) {
+                            protector.slotNumber = cmd.protectorSlot;
+                            ward.slotNumber = cmd.wardSlot;
+                        }
+                        if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
+                    }
                     await this.performSkillSmooth(attacker, target, {
                         skillKey: cmd.skillKey,
                         effectId: cmd.effectId,
@@ -3516,7 +3648,8 @@ export class GameController {
                             unit.curMp = Math.max(0, (unit.curMp ?? 0) - mpCost);
                             let targetId = null;
                             const attackableEnemies = this.units.filter(u => u.side === 'red' && u.alive);
-                            const isSelfBuff = catalogMeta?.skillKind === 'v2_counter_stance';
+                            const isSelfBuff = catalogMeta?.skillKind === 'v2_counter_stance'
+                                || catalogMeta?.skillKind === 'v2_position_guard';
                             if (!isSelfBuff && catalogMeta?.skillKind !== 'v2_combo' && attackableEnemies.length > 0) {
                                 const validTargets = attackableEnemies.filter(t => !this.isTargetBlocked(t, unit));
                                 const finalTargets = validTargets.length > 0 ? validTargets : attackableEnemies;
@@ -3596,7 +3729,7 @@ export class GameController {
             }
         });
 
-        const orderedTimeline = this.commandQueue
+        const orderedTimeline = expandFlashStrikeTimeline(this.commandQueue
             .map(cmd => {
                 const unit = this.findUnit(cmd.attackerId);
                 return {
@@ -3604,7 +3737,7 @@ export class GameController {
                     agi: unit?.agi ?? 0,
                     attackerName: unit?.name ?? cmd.attackerName,
                 };
-            })
+            }))
             .sort((a, b) => compareBattleActionOrder(a, b, getSkillMeta));
 
         for (const action of orderedTimeline) {
@@ -3623,10 +3756,37 @@ export class GameController {
                         : (skillEntry?.level || action.level || 1);
                     applyCounterStanceBuff(attacker, level);
                 }
+                if (meta?.skillKind === 'v2_flash_strike' && action.flashPhase !== 'attack') {
+                    const isPetUnit = attacker.id.startsWith('player-pet') || attacker.id === 'pet-main'
+                        || (attacker.side === 'blue' && attacker.id.startsWith('pet-'));
+                    const isEnemyUnit = attacker.side === 'red';
+                    const useCmdSkillLevel = isPetUnit || isEnemyUnit || this.partyBattle;
+                    const skillEntry = useCmdSkillLevel ? null : this.getSkillEntry(action.skillKey);
+                    const level = useCmdSkillLevel
+                        ? (action.level || 1)
+                        : (skillEntry?.level || action.level || 1);
+                    applyDodgeStanceBuff(attacker, level);
+                }
+                if (meta?.skillKind === 'v2_position_guard') {
+                    const isPetUnit = attacker.id.startsWith('player-pet') || attacker.id === 'pet-main'
+                        || (attacker.side === 'blue' && attacker.id.startsWith('pet-'));
+                    const isEnemyUnit = attacker.side === 'red';
+                    const useCmdSkillLevel = isPetUnit || isEnemyUnit || this.partyBattle;
+                    const skillEntry = useCmdSkillLevel ? null : this.getSkillEntry(action.skillKey);
+                    const level = useCmdSkillLevel
+                        ? (action.level || 1)
+                        : (skillEntry?.level || action.level || 1);
+                    applyPositionGuardBuff(attacker, level);
+                }
             }
         }
 
-        for (const action of orderedTimeline) {
+        this._activeOrderedTimeline = orderedTimeline;
+
+        this._activeOrderedTimeline = orderedTimeline;
+        for (let actionIdx = 0; actionIdx < orderedTimeline.length; actionIdx++) {
+            const action = orderedTimeline[actionIdx];
+            this._timelineRemainingActions = orderedTimeline.slice(actionIdx + 1);
             const cmd = action;
             const attacker = this.findUnit(cmd.attackerId);
             if (!attacker || !attacker.alive) continue;
@@ -3701,6 +3861,10 @@ export class GameController {
                         } else {
                             await this.performV2CounterStanceSmooth(attacker, level, catalogMeta);
                         }
+                    } else if (catalogMeta.skillKind === 'v2_flash_strike') {
+                        await this.performV2FlashStrikeStanceSmooth(attacker, level, catalogMeta);
+                    } else if (catalogMeta.skillKind === 'v2_position_guard') {
+                        await this.performV2PositionGuardSmooth(attacker, level, catalogMeta);
                     } else if (catalogMeta.skillKind === 'v2_qi_bullet') {
                         if (!target || !target.alive) continue;
                         if (!this.partyBattle) {
@@ -3726,10 +3890,22 @@ export class GameController {
                         if (!target || !target.alive) continue;
                         if (!this.partyBattle) {
                             const attackElement = catalogMeta?.element || null;
-                            const targetAttrs = getTargetElementAttrs(target);
-                            const dmg = computeMagicDamageWithElement(level, attackElement, target, attacker);
+                            let guardTarget = target;
+                            const intercept = tryPositionGuardIntercept(attacker, target, this.units, { missed: false });
+                            if (intercept.intercepted) {
+                                await this.playPositionGuardInterceptFx(intercept.protector, intercept.ward);
+                                retargetActionsAfterProtect(
+                                    this._timelineRemainingActions,
+                                    target.id || target.unitId,
+                                    intercept.protector.id || intercept.protector.unitId,
+                                );
+                                this.recordSkillUse('ml_v2_position_guard');
+                                guardTarget = intercept.protector;
+                            }
+                            const targetAttrs = getTargetElementAttrs(guardTarget);
+                            const dmg = computeMagicDamageWithElement(level, attackElement, guardTarget, attacker);
                             const advantage = hasElementAdvantage(attackElement, targetAttrs);
-                            await this.performSkillSmooth(attacker, target, {
+                            await this.performSkillSmooth(attacker, guardTarget, {
                                 skillKey: cmd.skillKey,
                                 effectId: cmd.effectId || catalogMeta?.effectId,
                                 damage: dmg,
@@ -3750,17 +3926,29 @@ export class GameController {
                             }
                             const missed = !rollSkillHit(attacker, target, catalogMeta, level);
                             let dmg = 0;
+                            let skillTarget = target;
                             if (!missed) {
-                                dmg = computeSkillDamage(attacker, target, catalogMeta, level, Math.random, getPhysicalElementOptions(attacker, target));
+                                const intercept = tryPositionGuardIntercept(attacker, target, this.units, { missed: false });
+                                if (intercept.intercepted) {
+                                    await this.playPositionGuardInterceptFx(intercept.protector, intercept.ward);
+                                    retargetActionsAfterProtect(
+                                        this._timelineRemainingActions,
+                                        target.id || target.unitId,
+                                        intercept.protector.id || intercept.protector.unitId,
+                                    );
+                                    this.recordSkillUse('ml_v2_position_guard');
+                                    skillTarget = intercept.protector;
+                                }
+                                dmg = computeSkillDamage(attacker, skillTarget, catalogMeta, level, Math.random, getPhysicalElementOptions(attacker, skillTarget));
                             }
-                            await this.performSkillSmooth(attacker, target, {
+                            await this.performSkillSmooth(attacker, skillTarget, {
                                 skillKey: cmd.skillKey,
                                 effectId: cmd.effectId || catalogMeta?.effectId,
                                 damage: dmg,
                                 missed,
                                 isMagic: !!catalogMeta?.isMagic,
                                 level,
-                                advantage: !catalogMeta?.isMagic && hasPhysicalAdvantage(attacker, target),
+                                advantage: !catalogMeta?.isMagic && hasPhysicalAdvantage(attacker, skillTarget),
                             });
                         } else {
                             await this.performSkillSmooth(attacker, target, { ...cmd, level });
@@ -4313,7 +4501,9 @@ export class GameController {
         const anchors = this.skillFxAnchors(attacker, target);
 
         if (missed) {
-            if (this.renderer.trigger3DMissParticle) {
+            if (target?.dodgeStance) {
+                await this.playDodgeStanceEvadeFx(target, attacker);
+            } else if (this.renderer.trigger3DMissParticle) {
                 this.renderer.trigger3DMissParticle(targetPos3D);
             }
             return;
@@ -4661,6 +4851,15 @@ export class GameController {
                 ...(opts.meleeResolve || {}),
             });
             hpResolved = true;
+            if (!hit.missed) {
+                hit = await this.applyPositionGuardIfNeeded(
+                    attacker,
+                    { ...hit, target },
+                    this._timelineRemainingActions,
+                    opts.meleeResolve || null,
+                );
+                target = hit.target;
+            }
             opts = {
                 ...opts,
                 damage: hit.damage,
@@ -4887,7 +5086,19 @@ export class GameController {
                     hits = [resolveOne(target, null)];
                 }
 
-                const primaryHit = hits.find(h => h.target === target) || hits[0];
+                // 位置保護：命中後、扣血前攔截換位（閃避 miss 不觸發）
+                // 槍刺穿：只保護前排（pierceTargets[0]／hits[0]），後排不佔保護次數
+                if (opts.damage == null && !this.partyBattle) {
+                    const rem = this._timelineRemainingActions || null;
+                    const spearFrontOnly = usePierce && isSpearWeapon(attacker) && hits.length > 1;
+                    for (let hi = 0; hi < hits.length; hi++) {
+                        if (hits[hi].missed) continue;
+                        if (spearFrontOnly && hi > 0) continue;
+                        hits[hi] = await this.applyPositionGuardIfNeeded(attacker, hits[hi], rem);
+                    }
+                }
+
+                const primaryHit = hits.find(h => h.target === target || h.protected) || hits[0];
 
                 for (const h of hits) {
                     if (h.missed) {
@@ -5336,7 +5547,12 @@ export class GameController {
                 deferFinalize: false,
                 meleeResolve: {
                     rollHit: () => rollPhysicalHit(attacker, target, Math.random),
-                    computeHitDamage: () => computeV2ComboHitDamageWithCrit(attacker, target, level, Math.random, getPhysicalElementOptions(attacker, target)),
+                    computeHitDamage: () => computeV2ComboHitDamageWithCrit(
+                        attacker, target, level, Math.random, getPhysicalElementOptions(attacker, target)
+                    ),
+                    computeHitDamageFor: (prot) => computeV2ComboHitDamageWithCrit(
+                        attacker, prot, level, Math.random, getPhysicalElementOptions(attacker, prot)
+                    ),
                     physicalElementOptions: getPhysicalElementOptions(attacker, target),
                 },
                 advantage: hasPhysicalAdvantage(attacker, target),
@@ -5813,6 +6029,108 @@ export class GameController {
             skipChargeCamera: true,
         });
         attacker.isAttacking = false;
+    }
+
+    async performV2FlashStrikeStanceSmooth(attacker, level, meta = {}) {
+        if (!attacker) return;
+        const effectId = meta.effectId || 'ml_v2_counter_stance';
+
+        attacker.isAttacking = true;
+        applyDodgeStanceBuff(attacker, level);
+        if (this.renderer?.haltMenuCameraTransition) {
+            this.renderer.haltMenuCameraTransition();
+        }
+
+        await this.playTechChargeAtHome(attacker, attacker, effectId, level, null, {
+            skipChargeCamera: true,
+        });
+        attacker.isAttacking = false;
+    }
+
+    async performV2PositionGuardSmooth(attacker, level, meta = {}) {
+        if (!attacker) return;
+        const effectId = meta.effectId || 'ml_v2_counter_stance';
+
+        attacker.isAttacking = true;
+        applyPositionGuardBuff(attacker, level);
+        if (this.renderer?.haltMenuCameraTransition) {
+            this.renderer.haltMenuCameraTransition();
+        }
+
+        await this.playTechChargeAtHome(attacker, attacker, effectId, level, null, {
+            skipChargeCamera: true,
+        });
+        attacker.isAttacking = false;
+    }
+
+    /** 位置保護攔截：對話泡泡「!」+ 換位移動 */
+    async playPositionGuardInterceptFx(protector, ward) {
+        if (!protector || !ward) return;
+        if (this.renderer?.showUnitTrackedSpeechBubble) {
+            this.renderer.showUnitTrackedSpeechBubble(protector, '! ❗', 1400);
+        }
+        await delay(220);
+        const pHome = this.renderer.getSlot3D(protector.slotNumber);
+        const wHome = this.renderer.getSlot3D(ward.slotNumber);
+        if (this.renderer.getSideFromSlot) {
+            protector.side = this.renderer.getSideFromSlot(protector.slotNumber);
+            ward.side = this.renderer.getSideFromSlot(ward.slotNumber);
+        }
+        if (!protector.pos3D) this.initUnitPos3D(protector, false);
+        if (!ward.pos3D) this.initUnitPos3D(ward, false);
+        const frames = Math.max(10, Math.floor(COMBAT_MOVE_FRAMES * 0.45));
+        await Promise.all([
+            new Promise(r => this.moveSmooth3D(protector, pHome, r, frames)),
+            new Promise(r => this.moveSmooth3D(ward, wHome, r, frames)),
+        ]);
+    }
+
+    /**
+     * 命中確定後嘗試位置保護；成功則換位並把傷害轉到保護者。
+     * remainingActions：同回合後續指令，改打保護者（繼續攻擊該位置）。
+     * meleeResolveExtras：連擊等可傳 computeHitDamageFor(protector) 以正確重算傷害。
+     */
+    async applyPositionGuardIfNeeded(attacker, hit, remainingActions = null, meleeResolveExtras = null) {
+        if (!hit || hit.missed || this.partyBattle) return hit;
+        const ward = hit.target;
+        if (!ward) return hit;
+        const result = tryPositionGuardIntercept(attacker, ward, this.units, { missed: false });
+        if (!result.intercepted) return hit;
+
+        const wardId = ward.id || ward.unitId;
+        const protectorId = result.protector.id || result.protector.unitId;
+        await this.playPositionGuardInterceptFx(result.protector, result.ward);
+        retargetActionsAfterProtect(remainingActions, wardId, protectorId);
+        this.recordSkillUse('ml_v2_position_guard');
+
+        const extras = meleeResolveExtras && typeof meleeResolveExtras === 'object' ? { ...meleeResolveExtras } : {};
+        const phys = getPhysicalElementOptions(attacker, result.protector);
+        let computeHitDamage;
+        if (typeof extras.computeHitDamageFor === 'function') {
+            computeHitDamage = () => extras.computeHitDamageFor(result.protector);
+        }
+        delete extras.computeHitDamageFor;
+        delete extras.computeHitDamage;
+        delete extras.rollHit;
+        delete extras.physicalElementOptions;
+
+        const reroll = this.resolveLocalMeleeHit(attacker, result.protector, {
+            rollHit: () => true,
+            deferDeath: true,
+            deferHpUpdate: true,
+            physicalElementOptions: phys,
+            ...(computeHitDamage ? { computeHitDamage } : {}),
+            ...extras,
+        });
+        return {
+            ...hit,
+            ...reroll,
+            missed: false,
+            target: result.protector,
+            protected: true,
+            wardId,
+            protectorId,
+        };
     }
 
     async performV2MercyStrikeSmooth(attacker, target, level, meta = {}) {

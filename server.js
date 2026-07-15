@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_14_7_2026_11';
+const CLIENT_BUILD = 'ver_15_7_2026_12';
 
 const express = require('express');
 const https = require('https'); 
@@ -265,6 +265,12 @@ async function formatSkillRow(row, be, skillDb) {
     if (meta?.skillKind === 'v2_counter_stance' && typeof be.formatCounterStanceDescription === 'function') {
         description = be.formatCounterStanceDescription(level);
     }
+    if (meta?.skillKind === 'v2_flash_strike' && typeof be.formatFlashStrikeDescription === 'function') {
+        description = be.formatFlashStrikeDescription(level);
+    }
+    if (meta?.skillKind === 'v2_position_guard' && typeof be.formatPositionGuardDescription === 'function') {
+        description = be.formatPositionGuardDescription(level);
+    }
     return {
         playerSkillId: row.player_skill_id,
         skillId: row.skill_id,
@@ -456,6 +462,8 @@ function getSkillMetaFromCache(skillKey, skillCache) {
 function resolveSkillMpCost(skillMeta, level, be) {
     if (!skillMeta) return 0;
     if (skillMeta.skillKind === 'v2_combo' || skillMeta.skillKind === 'v2_power_slash' || skillMeta.skillKind === 'v2_counter_stance'
+        || skillMeta.skillKind === 'v2_flash_strike'
+        || skillMeta.skillKind === 'v2_position_guard'
         || skillMeta.skillKind === 'v2_qi_bullet') {
         if (be && typeof be.computeV2TechniqueMpCost === 'function') {
             return be.computeV2TechniqueMpCost(level || 1);
@@ -497,6 +505,8 @@ function skillShopDetailLabel(meta) {
     if (meta.skillKind === 'v2_power_slash') return `MP ${techniqueMpLabel(meta)} · 威力 140% · 命中-10%`;
     if (meta.skillKind === 'v2_combo') return `MP ${techniqueMpLabel(meta)} · 威力 70%×2`;
     if (meta.skillKind === 'v2_counter_stance') return `MP ${techniqueMpLabel(meta)} · 反擊+40%起 · 持續=技能Lv`;
+    if (meta.skillKind === 'v2_flash_strike') return `MP ${techniqueMpLabel(meta)} · 閃避+40%起 · 姿態後普攻`;
+    if (meta.skillKind === 'v2_position_guard') return `MP ${techniqueMpLabel(meta)} · 保護2次起 · 擋刀換位`;
     if (meta.skillKind === 'v2_mercy_strike') return 'MP 10起（每升Lv -1） · 致命留1HP';
     if (meta.skillKind === 'v2_magic') {
         const base = meta.baseMp ?? 10;
@@ -714,10 +724,24 @@ const calculateCombatStats = (bp) => {
     const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75);
     const minDmg = Math.max(1, f(atk * 0.1));
     const refAgi = 40;
-    const calcHit = (att, def) => {
-        const diff = (att || 0) - (def || 0);
-        return Math.max(5, Math.min(95, Math.floor(75 + diff * 0.7)));
+    const BASE_EVADE = 5;
+    const calcRelativeEvade = (defAgi, atkAgi) => {
+        const d = Number(defAgi) || 0;
+        const a = Number(atkAgi) || 0;
+        if (a <= 0) return d > 0 ? 100 : 0;
+        const ratio = d / a;
+        if (ratio <= 1) return 0;
+        const complete = Math.floor(ratio) - 1;
+        let bonus = 0;
+        for (let i = 0; i < complete; i++) bonus += 50 / Math.pow(2, i);
+        bonus += (ratio - Math.floor(ratio)) * (50 / Math.pow(2, complete));
+        return bonus;
     };
+    const calcEvade = (attAgi, defAgi, evadeBonus = 0, hitBonus = 0) => {
+        const raw = BASE_EVADE + (Number(evadeBonus) || 0) + calcRelativeEvade(defAgi, attAgi) - (Number(hitBonus) || 0);
+        return Math.max(5, Math.min(95, raw));
+    };
+    const calcHit = (att, def, evadeBonus = 0, hitBonus = 0) => 100 - calcEvade(att, def, evadeBonus, hitBonus);
     const hitVsRef = calcHit(agi, refAgi);
     const beHitVsRef = calcHit(refAgi, agi);
     return {
@@ -906,7 +930,7 @@ for (let floor = 5; floor <= 95; floor += 5) {
         stackable: false,
     };
 }
-for (let petCmdId = 101; petCmdId <= 120; petCmdId++) {
+for (let petCmdId = 101; petCmdId <= 122; petCmdId++) {
     ITEM_STACK_META[petCmdId] = { maxStack: 20, stackable: true, price: 100 };
 }
 for (let refineStoneId = 181; refineStoneId <= 190; refineStoneId++) {
@@ -1017,6 +1041,8 @@ const ITEM_SHOP_BUY_PRICES = {
     118: 100,
     119: 100,
     120: 100,
+    121: 100,
+    122: 100,
     301: 20,
     302: 40,
     311: 20,
@@ -1768,6 +1794,8 @@ const SKILL_SEED_DESCRIPTIONS = {
     ml_v2_combo: 'V2 連擊：每段 70% 傷害，隨機多段',
     ml_v2_power_slash: 'V2 強力斬：高傷低命中',
     ml_v2_counter_stance: 'V2 反擊：反擊率+40%起，持續回合=技能Lv',
+    ml_v2_flash_strike: 'V2 閃擊：先制閃避姿態+40%起，再對選定目標普攻',
+    ml_v2_position_guard: 'V2 位置保護：擋友方攻擊並換位自身承受，2次起',
     ml_v2_mercy_strike: 'V2 手下留情：儲氣後普攻，致命一擊留 1 HP',
     ml_v2_magic_earth: 'V2 地屬性固定傷害',
     ml_v2_magic_water: 'V2 水屬性固定傷害',
@@ -3180,7 +3208,9 @@ app.get('/shop-skills/:charId', async (req, res) => {
         const learned = await dbLearnedSkillKeys(charId);
         const catalog = shopKeys.map(key => {
             const meta = skillDb.getSkillMeta(key) || {};
-            const isTechnique = meta.skillKind === 'v2_combo' || meta.skillKind === 'v2_power_slash';
+            const isTechnique = meta.skillKind === 'v2_combo' || meta.skillKind === 'v2_power_slash'
+                || meta.skillKind === 'v2_counter_stance' || meta.skillKind === 'v2_flash_strike'
+                || meta.skillKind === 'v2_position_guard';
             const isMercy = meta.skillKind === 'v2_mercy_strike';
             const isScaledMp = isTechnique || meta.skillKind === 'v2_magic' || meta.skillKind === 'v2_group_magic' || meta.skillKind === 'v2_group_heal';
             return {
@@ -5691,6 +5721,45 @@ function resolveAttackTarget(attacker, targetId, session, be) {
     return target;
 }
 
+/** 位置保護：成功攔截後換位並把同回合後續目標改打保護者 */
+function applySessionProtectIntercept(session, attacker, target, be, {
+    missed = false,
+    actionsTail = null,
+    partyUnits = [],
+} = {}) {
+    if (missed || !target || !be?.tryPositionGuardIntercept) {
+        return { target, protectMeta: null };
+    }
+    const result = be.tryPositionGuardIntercept(attacker, target, session.unitState, { missed: false });
+    if (!result.intercepted) return { target, protectMeta: null };
+
+    const wardId = result.ward.unitId || result.ward.id;
+    const protectorId = result.protector.unitId || result.protector.id;
+    if (typeof be.retargetActionsAfterProtect === 'function') {
+        be.retargetActionsAfterProtect(actionsTail, wardId, protectorId);
+    }
+
+    const protectorMeta = partyUnits.find(p => p.unitId === protectorId);
+    const charId = protectorMeta?.char_id;
+    if (charId) {
+        if (!session.skillUses) session.skillUses = {};
+        if (!session.skillUses[charId]) session.skillUses[charId] = {};
+        session.skillUses[charId].ml_v2_position_guard =
+            (session.skillUses[charId].ml_v2_position_guard || 0) + 1;
+    }
+
+    return {
+        target: result.protector,
+        protectMeta: {
+            protectSwap: true,
+            protectorId,
+            wardId,
+            protectorSlot: result.protector.slotNumber,
+            wardSlot: result.ward.slotNumber,
+        },
+    };
+}
+
 function getUnitAtSlot(session, slotNumber) {
     const slot = parseInt(slotNumber, 10);
     if (!slot) return null;
@@ -5838,6 +5907,27 @@ async function simulateRound(battleId) {
     });
     }
 
+    const expandedActions = [];
+    for (const act of actions) {
+        const skillMeta = act.skillKey ? skillDb.getSkillMeta(act.skillKey) : null;
+        if (act.type === 'skill' && skillMeta?.skillKind === 'v2_flash_strike' && !act.flashPhase) {
+            expandedActions.push({ ...act, flashPhase: 'stance', buffOnly: true });
+            expandedActions.push({
+                attackerId: act.attackerId,
+                attackerName: act.attackerName,
+                type: 'attack',
+                targetId: act.targetId,
+                agi: act.agi,
+                fromFlashStrike: true,
+                level: act.level,
+            });
+            continue;
+        }
+        expandedActions.push(act);
+    }
+    actions.length = 0;
+    actions.push(...expandedActions);
+
     actions.sort((a, b) => be.compareBattleActionOrder(a, b, (key) => skillDb.getSkillMeta(key)));
 
     // 防禦指令先標記（同 client）；防禦中物理必中
@@ -5860,12 +5950,38 @@ async function simulateRound(battleId) {
                     be.applyCounterStanceBuff(u, level);
                 }
             }
+            if (skillMeta?.skillKind === 'v2_flash_strike' && act.flashPhase !== 'attack') {
+                const u = getSessionUnit(session, act.attackerId);
+                if (u) {
+                    const partyMeta = partyUnits.find(p => p.unitId === act.attackerId);
+                    const isPetAttacker = u.isPet || String(act.attackerId || '').startsWith('pet-');
+                    const isEnemyAttacker = u.side === 'red';
+                    const useCmdSkillLevel = isPetAttacker || isEnemyAttacker;
+                    const skillEntry = useCmdSkillLevel ? null : getSkillMetaFromCache(act.skillKey, partyMeta?.skills);
+                    const level = useCmdSkillLevel ? (act.level || 1) : (skillEntry?.level || act.level || 1);
+                    be.applyDodgeStanceBuff(u, level);
+                }
+            }
+            if (skillMeta?.skillKind === 'v2_position_guard') {
+                const u = getSessionUnit(session, act.attackerId);
+                if (u) {
+                    const partyMeta = partyUnits.find(p => p.unitId === act.attackerId);
+                    const isPetAttacker = u.isPet || String(act.attackerId || '').startsWith('pet-');
+                    const isEnemyAttacker = u.side === 'red';
+                    const useCmdSkillLevel = isPetAttacker || isEnemyAttacker;
+                    const skillEntry = useCmdSkillLevel ? null : getSkillMetaFromCache(act.skillKey, partyMeta?.skills);
+                    const level = useCmdSkillLevel ? (act.level || 1) : (skillEntry?.level || act.level || 1);
+                    be.applyPositionGuardBuff(u, level);
+                }
+            }
         }
     });
 
     const timeline = [];
     const fledNotifyIds = [];
-    for (const act of actions) {
+    for (let actIdx = 0; actIdx < actions.length; actIdx++) {
+        const act = actions[actIdx];
+        const actionsTail = actions.slice(actIdx + 1);
         const attacker = getSessionUnit(session, act.attackerId);
         if (!attacker || !attacker.alive) continue;
 
@@ -6246,6 +6362,49 @@ async function simulateRound(battleId) {
                 continue;
             }
 
+            if (skillMeta.skillKind === 'v2_flash_strike') {
+                be.applyDodgeStanceBuff(attacker, level);
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'skill',
+                    skillKey: act.skillKey,
+                    effectId: skillMeta.effectId || act.effectId || 'ml_v2_counter_stance',
+                    targetId: attacker.unitId,
+                    agi: act.agi,
+                    level,
+                    flashPhase: 'stance',
+                    buffOnly: true,
+                    damage: 0,
+                    missed: false,
+                    isMagic: false,
+                    targetHpAfter: attacker.hp,
+                    targetAlive: attacker.alive,
+                });
+                continue;
+            }
+
+            if (skillMeta.skillKind === 'v2_position_guard') {
+                be.applyPositionGuardBuff(attacker, level);
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'skill',
+                    skillKey: act.skillKey,
+                    effectId: skillMeta.effectId || act.effectId || 'ml_v2_counter_stance',
+                    targetId: attacker.unitId,
+                    agi: act.agi,
+                    level,
+                    buffOnly: true,
+                    damage: 0,
+                    missed: false,
+                    isMagic: false,
+                    targetHpAfter: attacker.hp,
+                    targetAlive: attacker.alive,
+                });
+                continue;
+            }
+
             if (skillMeta.skillKind === 'v2_combo') {
                 const hitCount = be.computeV2ComboHitCount(level);
                 let comboLockedTargetId = null;
@@ -6274,8 +6433,19 @@ async function simulateRound(battleId) {
                     }
                     if (!target?.alive || (target?.hp ?? 0) <= 0) break;
                     if (!attacker.alive) break;
-                    comboLockedTargetId = target.unitId;
-                    const isLastHit = i >= hitCount - 1;
+                    // 鎖定「原本要打嘅人」；保護換位後仍對原目標續連擊，方便再保護他人
+                    const intendedTargetId = target.unitId;
+                    comboLockedTargetId = intendedTargetId;
+                    const peekMissed = !be.rollPhysicalHit(attacker, target, rng);
+                    let protectPack = { protectMeta: null };
+                    if (!peekMissed) {
+                        protectPack = applySessionProtectIntercept(session, attacker, target, be, {
+                            missed: false,
+                            actionsTail,
+                            partyUnits,
+                        });
+                        target = protectPack.target;
+                    }
                     const physicalElementOptions = {
                         monsterDb: MonsterDB,
                         attackerHeroEle: resolveSessionHeroEle(session, attacker),
@@ -6285,7 +6455,7 @@ async function simulateRound(battleId) {
                     const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, physicalElementOptions.targetHeroEle);
                     const hit = applySessionMeleeHit(session, attacker, target, rng, be, {
                         deferDeath: false,
-                        rollHit: () => be.rollPhysicalHit(attacker, target, rng),
+                        rollHit: () => !peekMissed,
                         computeHitDamage: () => be.computeV2ComboHitDamageWithCrit(attacker, target, level, rng, physicalElementOptions),
                         physicalElementOptions,
                     });
@@ -6309,6 +6479,7 @@ async function simulateRound(battleId) {
                         advantage: be.hasPhysicalElementAdvantage(attackerAttrs, targetAttrs),
                         targetHpAfter: hit.targetHpAfter,
                         targetAlive: hit.targetAlive,
+                        ...(protectPack.protectMeta || {}),
                     });
                 }
                 continue;
@@ -6401,8 +6572,21 @@ async function simulateRound(battleId) {
             if (!target) continue;
 
             if (skillMeta.skillKind === 'v2_power_slash') {
-                const pierceTargets = be.getSpearColumnPierceTargets(target, session.unitState);
-                const list = pierceTargets.length ? pierceTargets : [target];
+                let pierceTargets = be.getSpearColumnPierceTargets(target, session.unitState);
+                let list = pierceTargets.length ? pierceTargets : [target];
+                let front = list[0];
+                const frontMissed = !be.rollV2PowerSlashHit(attacker, front, level, rng);
+                let protectPack = { protectMeta: null };
+                if (!frontMissed) {
+                    protectPack = applySessionProtectIntercept(session, attacker, front, be, {
+                        missed: false,
+                        actionsTail,
+                        partyUnits,
+                    });
+                    front = protectPack.target;
+                    pierceTargets = be.getSpearColumnPierceTargets(front, session.unitState);
+                    list = pierceTargets.length ? pierceTargets : [front];
+                }
                 const splashHits = [];
                 let primaryHit = null;
                 list.forEach((t, idx) => {
@@ -6414,7 +6598,9 @@ async function simulateRound(battleId) {
                     const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
                     const targetAttrs = be.getUnitElementAttributes(t, MonsterDB, physicalElementOptions.targetHeroEle);
                     const hit = applySessionMeleeHit(session, attacker, t, rng, be, {
-                        rollHit: () => be.rollV2PowerSlashHit(attacker, t, level, rng),
+                        rollHit: idx === 0
+                            ? () => !frontMissed
+                            : () => be.rollV2PowerSlashHit(attacker, t, level, rng),
                         computeHitDamage: () => be.computeV2PowerSlashDamageWithCrit(attacker, t, level, rng, physicalElementOptions),
                         physicalElementOptions,
                     });
@@ -6451,6 +6637,7 @@ async function simulateRound(battleId) {
                     targetAlive: primaryHit.targetAlive,
                     pierceHits: splashHits,
                     simultaneousPierce: true,
+                    ...(protectPack.protectMeta || {}),
                 });
                 continue;
             }
@@ -6490,19 +6677,26 @@ async function simulateRound(battleId) {
             }
 
             if (skillMeta.skillKind === 'v2_magic') {
-                const wasAlive = target.alive;
-                const heroEle = resolveSessionHeroEle(session, target);
-                const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, heroEle);
+                let magicTarget = target;
+                const protectPack = applySessionProtectIntercept(session, attacker, magicTarget, be, {
+                    missed: false,
+                    actionsTail,
+                    partyUnits,
+                });
+                magicTarget = protectPack.target;
+                const wasAlive = magicTarget.alive;
+                const heroEle = resolveSessionHeroEle(session, magicTarget);
+                const targetAttrs = be.getUnitElementAttributes(magicTarget, MonsterDB, heroEle);
                 const attackElement = skillMeta.element || null;
                 const dmg = be.computeV2MagicDamage(level, attackElement, targetAttrs);
                 const advantage = be.hasElementAdvantage(attackElement, targetAttrs);
-                target.hp = Math.max(0, target.hp - dmg);
-                if (target.hp <= 0) target.alive = false;
-                if (wasAlive && !target.alive && target.side === 'red') {
+                magicTarget.hp = Math.max(0, magicTarget.hp - dmg);
+                if (magicTarget.hp <= 0) magicTarget.alive = false;
+                if (wasAlive && !magicTarget.alive && magicTarget.side === 'red') {
                     session.kills.push({
                         killerUnitId: attacker.unitId,
-                        victimUnitId: target.unitId,
-                        monsterKey: target.monsterKey,
+                        victimUnitId: magicTarget.unitId,
+                        monsterKey: magicTarget.monsterKey,
                     });
                 }
                 timeline.push({
@@ -6511,39 +6705,50 @@ async function simulateRound(battleId) {
                     type: 'skill',
                     skillKey: act.skillKey,
                     effectId: skillMeta.effectId || act.effectId,
-                    targetId: target.unitId,
+                    targetId: magicTarget.unitId,
                     agi: act.agi,
                     damage: dmg,
                     missed: false,
                     isMagic: true,
                     level,
                     advantage,
-                    targetHpAfter: target.hp,
-                    targetAlive: target.alive,
+                    targetHpAfter: magicTarget.hp,
+                    targetAlive: magicTarget.alive,
+                    ...(protectPack.protectMeta || {}),
                 });
                 continue;
             }
 
             const wasAlive = target.alive;
             const missed = !be.rollSkillHit(attacker, target, skillMeta, level, rng);
+            let skillTarget = target;
+            let protectPack = { protectMeta: null };
+            if (!missed) {
+                protectPack = applySessionProtectIntercept(session, attacker, target, be, {
+                    missed: false,
+                    actionsTail,
+                    partyUnits,
+                });
+                skillTarget = protectPack.target;
+            }
             let dmg = 0;
             const physicalElementOptions = {
                 monsterDb: MonsterDB,
                 attackerHeroEle: resolveSessionHeroEle(session, attacker),
-                targetHeroEle: resolveSessionHeroEle(session, target),
+                targetHeroEle: resolveSessionHeroEle(session, skillTarget),
             };
             const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
-            const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, physicalElementOptions.targetHeroEle);
+            const targetAttrs = be.getUnitElementAttributes(skillTarget, MonsterDB, physicalElementOptions.targetHeroEle);
             if (!missed) {
-                dmg = be.computeSkillDamage(attacker, target, skillMeta, level, rng, physicalElementOptions);
-                target.hp = Math.max(0, target.hp - dmg);
-                if (target.hp <= 0) target.alive = false;
+                dmg = be.computeSkillDamage(attacker, skillTarget, skillMeta, level, rng, physicalElementOptions);
+                skillTarget.hp = Math.max(0, skillTarget.hp - dmg);
+                if (skillTarget.hp <= 0) skillTarget.alive = false;
             }
-            if (!missed && wasAlive && !target.alive && target.side === 'red') {
+            if (!missed && wasAlive && !skillTarget.alive && skillTarget.side === 'red') {
                 session.kills.push({
                     killerUnitId: attacker.unitId,
-                    victimUnitId: target.unitId,
-                    monsterKey: target.monsterKey,
+                    victimUnitId: skillTarget.unitId,
+                    monsterKey: skillTarget.monsterKey,
                 });
             }
             timeline.push({
@@ -6552,35 +6757,43 @@ async function simulateRound(battleId) {
                 type: 'skill',
                 skillKey: act.skillKey,
                 effectId: skillMeta.effectId || act.effectId,
-                targetId: target.unitId,
+                targetId: skillTarget.unitId,
                 agi: act.agi,
                 damage: dmg,
                 missed,
                 isMagic: !!skillMeta.isMagic,
                 advantage: !skillMeta.isMagic && be.hasPhysicalElementAdvantage(attackerAttrs, targetAttrs),
-                targetHpAfter: target.hp,
-                targetAlive: target.alive,
+                targetHpAfter: skillTarget.hp,
+                targetAlive: skillTarget.alive,
+                ...(protectPack.protectMeta || {}),
             });
             continue;
         }
 
         if (act.type !== 'attack') continue;
 
-        const target = resolveAttackTarget(attacker, act.targetId, session, be);
+        let target = resolveAttackTarget(attacker, act.targetId, session, be);
         if (!target) continue;
 
         const isMagic = !!act.isMagic;
-        const physicalElementOptions = {
-            monsterDb: MonsterDB,
-            attackerHeroEle: resolveSessionHeroEle(session, attacker),
-            targetHeroEle: resolveSessionHeroEle(session, target),
-        };
-        const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
-        const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, physicalElementOptions.targetHeroEle);
 
+        // 槍：只保護該列前排（pierce 列表 index 0），後排不觸發、不扣次數
         if (!isMagic && be.isSpearWeapon(attacker)) {
-            const pierceTargets = be.getSpearColumnPierceTargets(target, session.unitState);
-            const list = pierceTargets.length ? pierceTargets : [target];
+            let pierceTargets = be.getSpearColumnPierceTargets(target, session.unitState);
+            let list = pierceTargets.length ? pierceTargets : [target];
+            let front = list[0];
+            const peekMissed = !be.rollPhysicalHit(attacker, front, rng, false);
+            let protectPack = { protectMeta: null };
+            if (!peekMissed) {
+                protectPack = applySessionProtectIntercept(session, attacker, front, be, {
+                    missed: false,
+                    actionsTail,
+                    partyUnits,
+                });
+                front = protectPack.target;
+                pierceTargets = be.getSpearColumnPierceTargets(front, session.unitState);
+                list = pierceTargets.length ? pierceTargets : [front];
+            }
             const splashHits = [];
             let primaryHit = null;
             list.forEach((t, idx) => {
@@ -6591,7 +6804,10 @@ async function simulateRound(battleId) {
                 };
                 const aAttrs = be.getUnitElementAttributes(attacker, MonsterDB, pe.attackerHeroEle);
                 const tAttrs = be.getUnitElementAttributes(t, MonsterDB, pe.targetHeroEle);
-                const hit = applySessionMeleeHit(session, attacker, t, rng, be, { physicalElementOptions: pe });
+                const hit = applySessionMeleeHit(session, attacker, t, rng, be, {
+                    physicalElementOptions: pe,
+                    rollHit: idx === 0 ? () => !peekMissed : undefined,
+                });
                 if (idx > 0) hit.counterChain = [];
                 const entry = {
                     targetId: t.unitId,
@@ -6623,13 +6839,32 @@ async function simulateRound(battleId) {
                 pierceHits: splashHits,
                 simultaneousPierce: true,
                 weaponClass: attacker.weaponClass || null,
+                ...(protectPack.protectMeta || {}),
             });
             continue;
         }
 
+        const peekMissed = isMagic ? false : !be.rollPhysicalHit(attacker, target, rng, false);
+        let protectPack = { protectMeta: null };
+        if (!peekMissed) {
+            protectPack = applySessionProtectIntercept(session, attacker, target, be, {
+                missed: false,
+                actionsTail,
+                partyUnits,
+            });
+            target = protectPack.target;
+        }
+        const physicalElementOptions = {
+            monsterDb: MonsterDB,
+            attackerHeroEle: resolveSessionHeroEle(session, attacker),
+            targetHeroEle: resolveSessionHeroEle(session, target),
+        };
+        const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
+        const targetAttrs = be.getUnitElementAttributes(target, MonsterDB, physicalElementOptions.targetHeroEle);
+
         const hit = isMagic
             ? (() => {
-                const missed = !be.rollPhysicalHit(attacker, target, rng, true);
+                const missed = peekMissed;
                 let dmg = 0;
                 let isCrit = false;
                 if (!missed) {
@@ -6650,7 +6885,10 @@ async function simulateRound(battleId) {
                     targetAlive: target.alive,
                 };
             })()
-            : applySessionMeleeHit(session, attacker, target, rng, be, { physicalElementOptions });
+            : applySessionMeleeHit(session, attacker, target, rng, be, {
+                physicalElementOptions,
+                rollHit: () => !peekMissed,
+            });
 
         timeline.push({
             attackerId: act.attackerId,
@@ -6668,11 +6906,13 @@ async function simulateRound(battleId) {
             targetAlive: hit.targetAlive,
             weaponClass: attacker.weaponClass || null,
             rangedStay: be.isRangedWeapon(attacker),
+            ...(protectPack.protectMeta || {}),
         });
     }
 
     session.unitState.forEach(u => { u.isDefending = false; });
     be.tickCounterStanceRound(session.unitState);
+    be.tickDodgeStanceRound(session.unitState);
 
     const blueAlive = session.unitState.some(u => u.side === 'blue' && u.alive);
     const redAlive = session.unitState.some(u => u.side === 'red' && u.alive);
@@ -6733,6 +6973,8 @@ async function settlePartyBattleExp(session, win) {
             ? Math.max(0, session.skillUses[charId].ml_recover) : 0;
         const groupHealUses = charId && session.skillUses?.[charId]?.ml_v2_group_heal
             ? Math.max(0, session.skillUses[charId].ml_v2_group_heal) : 0;
+        const protectUses = charId && session.skillUses?.[charId]?.ml_v2_position_guard
+            ? Math.max(0, session.skillUses[charId].ml_v2_position_guard) : 0;
         let heroExp = killExp;
         let healCharExp = 0;
 
@@ -6760,6 +7002,7 @@ async function settlePartyBattleExp(session, win) {
                         healCharExp = be.computeHealCharExpFromUses(level, {
                             ml_recover: recoverUses,
                             ml_v2_group_heal: groupHealUses,
+                            ml_v2_position_guard: protectUses,
                         });
                         heroExp = killExp + healCharExp + partyBonusExp;
                         if (petId) {

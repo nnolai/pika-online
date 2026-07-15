@@ -368,6 +368,18 @@ window.PIKA_EN = {
       "descFrom": "將寵物一格「防禦」指令改為「魔法精修 Lv1」（被動 +5 魔法；抽中時防禦）。",
       "description": "Changes one pet command slot. Defense -> Magic Refine Lv1 (+5 MAG passive; defends when picked)."
     },
+    "121": {
+      "from": "主動閃擊指令書（攻擊）",
+      "name": "Active Flash Strike Tome (Attack)",
+      "descFrom": "將寵物一格「攻擊」指令改為「主動閃擊 Lv1」。",
+      "description": "Changes one pet command slot. Attack -> Active Flash Strike Lv1."
+    },
+    "122": {
+      "from": "位置保護指令書（攻擊）",
+      "name": "Position Guard Tome (Attack)",
+      "descFrom": "將寵物一格「攻擊」指令改為「位置保護 Lv1」。",
+      "description": "Changes one pet command slot. Attack -> Position Guard Lv1."
+    },
     "181": {
       "from": "寵物精鍊石 Lv1",
       "name": "Pet Refine Stone Lv1",
@@ -1419,6 +1431,18 @@ window.PIKA_EN = {
       "name": "Counter",
       "descFrom": "鬥技。原位儲氣，進入主動反擊姿態。反擊率 +40% 起（每升 Lv +5%），反擊威力 110% 起。持續回合 = 技能 Lv。MP 5 起，每升 Lv +5。每次使用 +10 技能 EXP。",
       "description": "Counter stance. Boost counter rate and power for several turns."
+    },
+    "ml_v2_flash_strike": {
+      "from": "閃擊",
+      "name": "Flash Strike",
+      "descFrom": "鬥技。先制紅儲氣進入閃避姿態（閃避 +40% 起，每升 Lv +5%，持續 = 技能 Lv），之後依敏捷對選定目標普通攻擊。MP 5 起，每升 Lv +5。每次使用 +10 技能 EXP。",
+      "description": "Preemptive red charge into dodge stance (+40% evade, +5%/Lv, lasts skill Lv), then a normal attack on the chosen target by AGI order."
+    },
+    "ml_v2_position_guard": {
+      "from": "位置保護",
+      "name": "Position Guard",
+      "descFrom": "鬥技。先制。紅儲氣進入保護姿態，保護我方並自身主動承受傷害。起初可保護 2 次（每升 Lv +1 次）。槍攻擊只保護該列前排；連擊每段可保護他人並各扣 1 次（自身受擊／閃避不觸發）。每次成功保護 +人物 EXP（同回復）。MP 5 起，每升 Lv +5。每次施放 +10 技能 EXP。",
+      "description": "Preemptive protect stance. Guard allies and take hits (2 charges base, +1/Lv). Spears: only front-row. Combo: each hit can protect others and cost a charge (not self/dodge). Each protect grants char EXP like Recover."
     },
     "ml_v2_qi_bullet": {
       "from": "氣功彈",
@@ -2818,6 +2842,7 @@ window.PIKA_EN = {
     "暴擊率": "Crit Rate",
     "反擊率": "Counter Rate",
     "基礎暴擊/反擊 = 5%；裝備武器會額外加成命中、暴擊、反擊。": "Base crit/counter = 5%. Weapons add hit, crit, and counter.",
+    "基礎閃避/暴擊/反擊 = 5%；基礎命中 = 0%。命中與閃避保底各 5%。裝備會額外加成命中、暴擊、反擊、閃避。": "Base dodge/crit/counter = 5%; base hit = 0%. Hit and dodge each floor at 5%. Gear adds hit, crit, counter, and dodge.",
     "元素屬性": "Elements",
     "地": "Earth",
     "水": "Water",

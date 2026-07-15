@@ -1105,6 +1105,13 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         }
     }
 
+    trigger3DDodgeGhost(position3D) {
+        const { x, y } = this.project3DToScreen(position3D);
+        if (this.attackEffects?.handleDodgeGhost) {
+            this.attackEffects.handleDodgeGhost(x, y);
+        }
+    }
+
     trigger3DLabelText(position3D, text, color = '#FFB300', fontSize = 36) {
         const pos = { ...position3D, y: (position3D?.y ?? 0) + 1.2 };
         const { x, y } = this.project3DToScreen(pos);

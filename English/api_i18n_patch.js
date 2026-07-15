@@ -52,6 +52,8 @@
 
         if (key === 'ml_v2_counter_stance' && entry.description) {
             entry.description = translateCounterStanceDescription(entry.description, catalog);
+        } else if (key === 'ml_v2_flash_strike' && catalog?.description) {
+            entry.description = catalog.description;
         } else if (catalog && catalog.description) {
             entry.description = catalog.description;
         } else if (entry.description && byZh[entry.description]) {
