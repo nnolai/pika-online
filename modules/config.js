@@ -73,5 +73,6 @@ export const npcs = [
         "有人專尾刀，有人打輔助都得！",
         "人越多升級越快～",
         "快啲搵朋友一齊冒險啦！"
-    ] }
+    ] },
+    { id: "寶箱幽靈", gx: 45, gy: 8, icon_id: 7, flipX: false, color: "#e91e63", msg: "", msgTime: 0, action: "daily_lottery", lines: [] }
 ];

@@ -6,7 +6,7 @@ export const TUTORIAL_STEPS = [
     'prompt', 'spawn_guide', 'click_chief', 'after_chief', 'open_book', 'equip_gear', 'equip_tip',
     'open_pets', 'deploy_pet', 'zoom_out', 'zoom_in', 'zoom_done', 'party_exp_talk',
     'open_action', 'join_party_mode', 'click_guide', 'party_formed', 'follow_east', 'enter_map004',
-    'dungeon_rotate', 'dungeon_zoom', 'dungeon_tip', 'walk_encounter', 'battle_start', 'battle_position', 'battle_attack', 'battle_win',
+    'dungeon_rotate', 'dungeon_zoom', 'dungeon_tip', 'walk_encounter', 'battle_start', 'battle_attack', 'battle_item', 'battle_win',
     'add_bp', 'logout_town', 'hospital', 'sell_mark', 'water_intro', 'buy_water',
     'guard_north', 'guard_east', 'guard_south', 'choose_class', 'learn_skill',
     'adventure_quest', 'passive_intro', 'pet_shop_intro', 'reward_ring', 'complete',
@@ -86,7 +86,12 @@ export const TUTORIAL_DIALOGUE = {
         banner: '👆 點擊新手解說員加入隊伍',
     },
     party_formed: {
-        lines: ['組隊成功！我係隊長，你跟住我行就得。', '隊伍行路會排成一條火車，好得意㗎～', '等陣入咗隱藏迷宮（地下城），記得保持跟隊，唔好亂走！'],
+        lines: [
+            '組隊成功！我係隊長，你跟住我行就得。',
+            '呢粒係 Lv1 封印球～用嚟捉野生寵物！',
+            '封印球 LV 愈高，捉寵愈易成功。之後戰鬥會教你點用～',
+            '隊伍行路會排成一條火車，入地下城記得跟隊！',
+        ],
         banner: '跟緊隊長向東行',
     },
     follow_east: {
@@ -114,22 +119,22 @@ export const TUTORIAL_DIALOGUE = {
     battle_start: {
         lines: ['遇敵啦！一隻 Lv1 妖草曼陀羅～', '戰鬥係回合制：你同寵物輪流行動。', '我企 3 號位做隊長，你係隊員～'],
     },
-    battle_position: {
-        lines: [
-            '戰鬥入面可以按「位置」自己調位，亦可以出技能同防禦。',
-            '記住：防禦可以減傷，但防禦時無法閃避敵人攻擊！',
-            '我每回合都會幫大家回血，放心打啦～',
-        ],
-    },
     battle_attack: {
-        lines: ['跟住按攻擊，再點選敵人。', '打中佢就會扣 HP，多打幾下就贏！'],
+        lines: ['而家教攻擊～按「攻擊」，再點選敵人。', '教學期間只能用攻擊同物品，其他掣暫時唔得！'],
         banner: '按「攻擊」→ 點敵人',
+    },
+    battle_item: {
+        lines: [
+            '跟住學用物品～開物品欄，揀封印球，再點敵人！',
+            '敵人血愈低，封印愈易成功；今次保證捉到～',
+        ],
+        banner: '按「物品」→ 封印球 → 點敵人',
     },
     battle_win: {
         level2Lines: [
-            '贏啦！做得好～',
-            '每隻怪嘅 EXP 只計尾刀——今次無論你定寵物打死，經驗都計落你度。',
-            '如果同真人組隊，就要同隊友協調邊個搶尾刀啦！',
+            '封印成功！做得好～',
+            '捉到嘅寵物會入你背包，之後可以派出戰。',
+            '每隻怪嘅 EXP 只計尾刀——今次經驗計落你度。',
             '你而家應該升咗 Lv2，仲有 5 點 BP 可以分配！',
         ],
         banner: '按左下角 Book 加 BP',

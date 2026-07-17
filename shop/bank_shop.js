@@ -115,7 +115,7 @@ function playCoinSound() {
 }
 
 function playDeclineSound() {
-    try { window.playSfx?.('decline'); } catch (_) {}
+    try { window.playSfx?.('ui_click'); } catch (_) {}
 }
 
 function drawShadowText(text, x, y, font, color, align = 'left') {

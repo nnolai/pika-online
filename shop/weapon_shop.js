@@ -187,35 +187,11 @@ function getPlayerCharId() {
 }
 
 function playCoinSound() {
-    try {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(987.77, audioCtx.currentTime);
-        osc.frequency.setValueAtTime(1318.51, audioCtx.currentTime + 0.08);
-        gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.35);
-    } catch (e) {}
+    try { window.playSfx?.('coin'); } catch (_) {}
 }
 
 function playDeclineSound() {
-    try {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(200, audioCtx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(120, audioCtx.currentTime + 0.15);
-        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.2);
-    } catch (e) {}
+    try { window.playSfx?.('ui_click'); } catch (_) {}
 }
 
 function showToast(msg) {
@@ -2772,7 +2748,7 @@ export function initWeaponShop() {
     window.__weaponShopTutorialSkillMenuRect = () => {
         const p = MAIN_PANEL;
         const startY = p.y + MAIN_OPTS_START;
-        const rowY = startY + 3 * MAIN_ROW_H;
+        const rowY = startY + 4 * MAIN_ROW_H;
         return { x: p.x + 10, y: rowY - 4, w: p.w - 20, h: MAIN_ROW_H - 4 };
     };
 

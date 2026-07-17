@@ -92,6 +92,8 @@ const SOCKET_EVENTS = [
     'party_encounter_start', 'battle_timeline', 'battle_decision_open', 'party_battle_end',
     'life_dark_ritual_ok',
     'pvp_battle_start', 'pvp_error', 'pvp_notify',
+    'social_invite', 'social_invite_result', 'social_invite_expired',
+    'trade_invite_accepted', 'pvp_invite_accepted',
     'friend_message', 'friend_added', 'disconnect', 'error',
 ];
 
@@ -477,6 +479,30 @@ function attachSocketHandlers(sock) {
 
     sock.on('pvp_notify', (data) => {
         if (onPvpNotifyCb) onPvpNotifyCb(data);
+    });
+
+    sock.on('social_invite', (data) => {
+        if (window.SocialInviteUI?.show) window.SocialInviteUI.show(data);
+    });
+    sock.on('social_invite_result', (data) => {
+        if (window.SocialInviteUI?.onResult) window.SocialInviteUI.onResult(data);
+    });
+    sock.on('social_invite_expired', () => {
+        if (window.SocialInviteUI?.hide) window.SocialInviteUI.hide();
+    });
+    sock.on('trade_invite_accepted', (data) => {
+        if (socket && socket.connected) {
+            socket.emit('trade_start', {
+                targetId: data.targetId,
+                targetCharId: data.targetCharId,
+                skipInvite: true,
+            });
+        }
+    });
+    sock.on('pvp_invite_accepted', (data) => {
+        if (socket && socket.connected && data?.targetId) {
+            socket.emit('pvp_start', { targetId: data.targetId, skipInvite: true });
+        }
     });
 
     sock.on('friend_message', async (data) => {
@@ -1034,15 +1060,21 @@ export function sendBattleAnimationDone(battleId, round) {
     }
 }
 
-export function sendPvpStart(targetId) {
+export function sendPvpStart(targetId, opts = {}) {
     if (socket && socket.connected && targetId) {
-        socket.emit('pvp_start', { targetId });
+        socket.emit('pvp_start', { targetId, skipInvite: !!opts.skipInvite });
     }
 }
 
-export function sendTradeStart(targetId, targetCharId) {
+export function sendTradeStart(targetId, targetCharId, opts = {}) {
     if (socket && socket.connected && (targetId || targetCharId)) {
-        socket.emit('trade_start', { targetId, targetCharId });
+        socket.emit('trade_start', { targetId, targetCharId, skipInvite: !!opts.skipInvite });
+    }
+}
+
+export function sendSocialInviteResponse(inviteId, accept) {
+    if (socket && socket.connected && inviteId) {
+        socket.emit('social_invite_response', { inviteId, accept: !!accept });
     }
 }
 
@@ -1109,6 +1141,7 @@ if (typeof window !== 'undefined') {
     window.sendBattleAnimationDone = sendBattleAnimationDone;
     window.sendPvpStart = sendPvpStart;
     window.sendTradeStart = sendTradeStart;
+    window.sendSocialInviteResponse = sendSocialInviteResponse;
     window.sendTradeUpdate = sendTradeUpdate;
     window.sendTradeLock = sendTradeLock;
     window.sendTradeUnlock = sendTradeUnlock;

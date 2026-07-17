@@ -116,29 +116,15 @@ function playTone(freq, start, dur, type, gainVal) {
 }
 
 function playHealSound() {
-    playTone(523.25, 0, 0.18, 'sine', 0.08);
-    playTone(659.25, 0.12, 0.18, 'sine', 0.07);
-    playTone(783.99, 0.24, 0.28, 'sine', 0.06);
+    try { window.playSfx?.('magic_heal'); } catch (_) {}
 }
 
 function playCoinPaySound() {
-    playTone(987.77, 0, 0.25, 'sine', 0.06);
+    try { window.playSfx?.('coin'); } catch (_) {}
 }
 
 function playDeclineSound() {
-    try {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(200, audioCtx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(120, audioCtx.currentTime + 0.15);
-        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.2);
-    } catch (e) {}
+    try { window.playSfx?.('ui_click'); } catch (_) {}
 }
 
 function calcMpHealCost(p) {

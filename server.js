@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_16_7_2026_3';
+const CLIENT_BUILD = 'ver_18_7_2026_2';
 
 const express = require('express');
 const https = require('https'); 
@@ -32,6 +32,7 @@ const {
 const craftCfg = require('./skill/weapon_craft_config.js');
 const armorCraftCfg = require('./skill/armor_craft_config.js');
 const potionCraftCfg = require('./skill/potion_craft_config.js');
+const DailyLotteryCore = require('./modules/daily_lottery_core.js');
 
 let BE = null;
 let SkillDB = null;
@@ -1519,6 +1520,8 @@ const VILLAGE_CHIEF_ITEMS = [27, 28, 29, 30];
 const TUTORIAL_DONE_KEY = 'newbie_tutorial_done';
 const TUTORIAL_DONE_PERIOD = 'lifetime';
 const TUTORIAL_GOLD_KEY = 'tutorial_water_gold';
+const TUTORIAL_SEAL_BALL_KEY = 'tutorial_seal_ball';
+const TUTORIAL_SEAL_BALL_ITEM = 34;
 const TUTORIAL_RING_ITEM = 31;
 const VILLAGE_CHIEF_MAX_PETS = 5;
 const VILLAGE_CHIEF_REQUIRED_BAG = 4;
@@ -2405,6 +2408,26 @@ async function ensureSkillSchema() {
     } catch (err) {
         if (err.code !== 'ER_DUP_FIELDNAME') throw err;
     }
+    try {
+        await dbPromise.query(`
+            CREATE TABLE IF NOT EXISTS Player_Settings (
+              char_id int(11) NOT NULL,
+              bgm_volume tinyint(3) UNSIGNED NOT NULL DEFAULT 5,
+              sfx_volume tinyint(3) UNSIGNED NOT NULL DEFAULT 5,
+              party_invite varchar(16) NOT NULL DEFAULT 'always',
+              trade_invite varchar(16) NOT NULL DEFAULT 'always',
+              pvp_invite varchar(16) NOT NULL DEFAULT 'ask',
+              friend_invite varchar(16) NOT NULL DEFAULT 'always',
+              opening_camera varchar(16) NOT NULL DEFAULT 'default',
+              enemy_select_camera varchar(8) NOT NULL DEFAULT 'on',
+              battle_camera varchar(16) NOT NULL DEFAULT 'default',
+              updated_at timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+              PRIMARY KEY (char_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        `);
+    } catch (err) {
+        console.warn('[ensurePlayerSettingsTable]', err.message || err);
+    }
 }
 
 async function upsertSkillDefinition(skillKey, run = dbRun) {
@@ -2863,7 +2886,48 @@ app.post('/update-pet-battle-result', async (req, res) => {
     }
 });
 
-/** 單人戰鬥封印成功後寫入寵物 */
+/** 單人戰鬥使用道具後扣背包（成功／失敗都要扣；封印球必扣） */
+app.post('/battle-consume-item', async (req, res) => {
+    const { charId, username, itemId } = req.body || {};
+    const ownerId = Number(charId);
+    const uname = String(username || '').trim();
+    const id = Number(itemId);
+    if (!ownerId || !uname || !Number.isFinite(id)) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id, username FROM users WHERE id = ?', [ownerId]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            const ownerName = userRows[0].username || uname;
+            const itemDef = getItemDef(id) || {};
+            const effect = ITEM_USE_EFFECTS[id] || itemDef.effect || {};
+            const isCaptureBall = itemDef.type === 'capture_ball';
+            const isHpItem = Number(effect.hp || 0) > 0 && !isCaptureBall;
+            const isMpItem = Number(effect.mp || 0) > 0 && !isCaptureBall;
+            if (!isCaptureBall && !isHpItem && !isMpItem) {
+                return { success: false, message: '此道具不能在戰鬥中使用' };
+            }
+            const itemLabel = itemDef.name || getItemDisplayName(id) || '道具';
+            await lockBagItemRows(all, ownerName, id);
+            const deduct = await deductBagItemsQty(all, run, ownerName, id, 1, itemLabel);
+            if (!deduct.success) {
+                return { success: false, message: deduct.message || '道具不足' };
+            }
+            return { success: true, itemId: id, qty: 1 };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(ownerId);
+        res.json(result);
+    } catch (err) {
+        console.error('[battle-consume-item]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+/** 單人戰鬥封印成功後寫入寵物（球已由 /battle-consume-item 扣除） */
 app.post('/battle-capture-pet', async (req, res) => {
     const {
         charId, username, monsterKey, name, level, hp, mp, maxHp, maxMp, scale, skin, attributes, skills, bp,
@@ -3160,6 +3224,152 @@ app.post('/guard-water-deliver', async (req, res) => {
     }
 });
 
+app.get('/daily-lottery-status', async (req, res) => {
+    const charId = parseInt(req.query.charId, 10);
+    const { username } = req.query;
+    if (!charId || !username) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const userRows = await dbAll('SELECT id FROM users WHERE id = ? AND username = ?', [charId, username]);
+        if (userRows.length === 0) {
+            return res.status(404).json({ success: false, message: '找不到角色' });
+        }
+        const periodKey = getDailyPeriodKey();
+        const rows = await dbAll(
+            'SELECT quest_key FROM Player_Daily_Quests WHERE char_id = ? AND period_key = ?',
+            [charId, periodKey]
+        );
+        const completedSet = new Set(rows.map((r) => r.quest_key));
+        const waterComplete = DailyLotteryCore.GUARD_KEYS.every((k) => completedSet.has(k));
+        const alreadyDrawn = completedSet.has(DailyLotteryCore.LOTTERY_QUEST_KEY);
+        res.json({
+            success: true,
+            periodKey,
+            waterComplete,
+            alreadyDrawn,
+            canSpin: waterComplete && !alreadyDrawn,
+        });
+    } catch (err) {
+        console.error('[API /daily-lottery-status]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/daily-lottery-spin', async (req, res) => {
+    const { charId, username, omega0, wheelAngle0, radiusNorm, tangentialSpeed } = req.body || {};
+    const cid = parseInt(charId, 10);
+    if (!cid || !username) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const periodKey = getDailyPeriodKey();
+
+        let spinOmega = Number(omega0);
+        if (!Number.isFinite(spinOmega) || spinOmega <= 0) {
+            spinOmega = DailyLotteryCore.omegaFromSwipe({
+                tangentialSpeed,
+                radiusNorm,
+            });
+        }
+        if (!(spinOmega > 0)) {
+            return res.status(400).json({ success: false, message: '要順時針轉呀～', code: 'need_clockwise' });
+        }
+
+        const sim = DailyLotteryCore.simulateSpin(spinOmega, wheelAngle0);
+        if (!sim.ok) {
+            return res.status(400).json({ success: false, message: '要順時針轉呀～', code: 'need_clockwise' });
+        }
+
+        const localAngle = DailyLotteryCore.localAngleUnderPointer(sim.finalAngle);
+        const prizeKey = DailyLotteryCore.prizeKeyAtLocalAngle(localAngle);
+        const resolved = DailyLotteryCore.resolvePrize(prizeKey);
+        const segmentIndex = DailyLotteryCore.segmentIndexByKey(prizeKey);
+
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id, gold FROM users WHERE id = ? AND username = ?', [cid, username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+
+            const questRows = await all(
+                'SELECT quest_key FROM Player_Daily_Quests WHERE char_id = ? AND period_key = ?',
+                [cid, periodKey]
+            );
+            const completedSet = new Set(questRows.map((r) => r.quest_key));
+            for (const key of DailyLotteryCore.GUARD_KEYS) {
+                if (!completedSet.has(key)) {
+                    return { success: false, message: '請先完成今日三門送水任務', code: 'water_incomplete' };
+                }
+            }
+            if (completedSet.has(DailyLotteryCore.LOTTERY_QUEST_KEY)) {
+                return { success: false, message: '今日已經抽過獎啦（朝早六點後重置）', code: 'already_drawn' };
+            }
+
+            let gold = userRows[0].gold ?? 0;
+            const goldGain = Number(resolved.gold) || 0;
+            if (goldGain > 0) {
+                gold += goldGain;
+                await run('UPDATE users SET gold = ? WHERE id = ?', [gold, cid]);
+            }
+
+            let grantedItems = [];
+            if (resolved.grants && resolved.grants.length) {
+                const granted = await grantStackableItems(username, resolved.grants, { all, run });
+                if (granted.shortfall && Object.keys(granted.shortfall).length > 0) {
+                    const err = new Error('BAG_FULL');
+                    err.code = 'BAG_FULL';
+                    throw err;
+                }
+                grantedItems = Array.isArray(granted) ? granted : (granted.items || granted);
+            }
+
+            await run(
+                'INSERT INTO Player_Daily_Quests (char_id, quest_key, period_key) VALUES (?, ?, ?)',
+                [cid, DailyLotteryCore.LOTTERY_QUEST_KEY, periodKey]
+            );
+
+            const rewardLabelParts = [];
+            if (goldGain > 0) rewardLabelParts.push(`${goldGain}G`);
+            for (const g of resolved.grants || []) {
+                rewardLabelParts.push(`${getItemDisplayName(g.itemId)}×${g.qty}`);
+            }
+
+            return {
+                success: true,
+                periodKey,
+                prizeKey,
+                segmentIndex,
+                finalAngle: sim.finalAngle,
+                duration: sim.duration,
+                deltaAngle: sim.deltaAngle,
+                gold,
+                goldGain,
+                grants: resolved.grants || [],
+                grantedItems,
+                rewardLabel: rewardLabelParts.join('、') || prizeKey,
+                itemId: resolved.itemId ?? null,
+                level: resolved.level ?? null,
+            };
+        });
+
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        if (err && err.code === 'BAG_FULL') {
+            return res.status(400).json({
+                success: false,
+                message: '背包空位唔夠呀！整理一下再嚟轉寶箱啦。',
+                code: 'bag_full',
+            });
+        }
+        console.error('[API /daily-lottery-spin]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
 app.get('/village-chief-gift-status', async (req, res) => {
     const charId = parseInt(req.query.charId, 10);
     const { username } = req.query;
@@ -3372,6 +3582,41 @@ app.post('/tutorial-grant-gold', async (req, res) => {
     }
 });
 
+app.post('/tutorial-grant-seal-ball', async (req, res) => {
+    const { charId, username } = req.body;
+    const cid = parseInt(charId, 10);
+    const uname = String(username || '').trim();
+    if (!cid || !uname) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT id, username FROM users WHERE id = ?', [cid]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            const owner = userRows[0].username || uname;
+
+            const doneRows = await all(
+                'SELECT id FROM Player_Daily_Quests WHERE char_id = ? AND quest_key = ? AND period_key = ?',
+                [cid, TUTORIAL_SEAL_BALL_KEY, TUTORIAL_DONE_PERIOD]
+            );
+            if (doneRows.length > 0) {
+                return { success: true, alreadyGranted: true, itemId: TUTORIAL_SEAL_BALL_ITEM, qty: 1 };
+            }
+
+            await grantShopItem(owner, TUTORIAL_SEAL_BALL_ITEM, 1, { all, run });
+            await run(
+                'INSERT INTO Player_Daily_Quests (char_id, quest_key, period_key) VALUES (?, ?, ?)',
+                [cid, TUTORIAL_SEAL_BALL_KEY, TUTORIAL_DONE_PERIOD]
+            );
+            return { success: true, itemId: TUTORIAL_SEAL_BALL_ITEM, qty: 1 };
+        });
+        res.json(result);
+    } catch (err) {
+        console.error('[API /tutorial-grant-seal-ball]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
 app.get('/adventure-quest-status', async (req, res) => {
     const charId = parseInt(req.query.charId, 10);
     const { username } = req.query;
@@ -3576,6 +3821,108 @@ app.post('/set-show-adv-title', async (req, res) => {
         });
     } catch (err) {
         console.error('[API /set-show-adv-title]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+const PLAYER_SETTINGS_DEFAULTS = {
+    bgm_volume: 5,
+    sfx_volume: 5,
+    party_invite: 'always',
+    trade_invite: 'always',
+    pvp_invite: 'ask',
+    friend_invite: 'always',
+    opening_camera: 'default',
+    enemy_select_camera: 'on',
+    battle_camera: 'default',
+};
+
+const INVITE_POLICY_SET = new Set(['always', 'ask', 'deny']);
+const CAMERA_SHOT_SET = new Set(['default', 'shot1', 'shot2', 'shot3']);
+const ON_OFF_SET = new Set(['on', 'off']);
+
+function normalizePlayerSettingsRow(row) {
+    const s = { ...PLAYER_SETTINGS_DEFAULTS, ...(row || {}) };
+    s.bgm_volume = Math.max(0, Math.min(10, parseInt(s.bgm_volume, 10) || 5));
+    s.sfx_volume = Math.max(0, Math.min(10, parseInt(s.sfx_volume, 10) || 5));
+    if (!INVITE_POLICY_SET.has(s.party_invite)) s.party_invite = 'always';
+    if (!INVITE_POLICY_SET.has(s.trade_invite)) s.trade_invite = 'always';
+    if (!INVITE_POLICY_SET.has(s.pvp_invite)) s.pvp_invite = 'ask';
+    if (!INVITE_POLICY_SET.has(s.friend_invite)) s.friend_invite = 'always';
+    if (!CAMERA_SHOT_SET.has(s.opening_camera)) s.opening_camera = 'default';
+    if (!ON_OFF_SET.has(s.enemy_select_camera)) s.enemy_select_camera = 'on';
+    if (!CAMERA_SHOT_SET.has(s.battle_camera)) s.battle_camera = 'default';
+    delete s.char_id;
+    delete s.updated_at;
+    return s;
+}
+
+async function getPlayerSettings(charId) {
+    const cid = parseInt(charId, 10);
+    if (!cid) return { ...PLAYER_SETTINGS_DEFAULTS };
+    try {
+        const rows = await dbAll('SELECT * FROM Player_Settings WHERE char_id = ?', [cid]);
+        if (!rows || !rows[0]) return { ...PLAYER_SETTINGS_DEFAULTS };
+        return normalizePlayerSettingsRow(rows[0]);
+    } catch (err) {
+        console.warn('[getPlayerSettings]', err.message || err);
+        return { ...PLAYER_SETTINGS_DEFAULTS };
+    }
+}
+
+app.get('/player-settings/:charId', async (req, res) => {
+    const cid = parseInt(req.params.charId, 10);
+    if (!cid) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        const settings = await getPlayerSettings(cid);
+        res.json({ success: true, settings });
+    } catch (err) {
+        console.error('[API GET /player-settings]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/player-settings', async (req, res) => {
+    const body = req.body || {};
+    const cid = parseInt(body.charId, 10);
+    if (!cid) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        const cur = await getPlayerSettings(cid);
+        const next = { ...cur };
+        if (body.bgm_volume != null) next.bgm_volume = Math.max(0, Math.min(10, parseInt(body.bgm_volume, 10)));
+        if (body.sfx_volume != null) next.sfx_volume = Math.max(0, Math.min(10, parseInt(body.sfx_volume, 10)));
+        if (body.party_invite != null && INVITE_POLICY_SET.has(body.party_invite)) next.party_invite = body.party_invite;
+        if (body.trade_invite != null && INVITE_POLICY_SET.has(body.trade_invite)) next.trade_invite = body.trade_invite;
+        if (body.pvp_invite != null && INVITE_POLICY_SET.has(body.pvp_invite)) next.pvp_invite = body.pvp_invite;
+        if (body.friend_invite != null && INVITE_POLICY_SET.has(body.friend_invite)) next.friend_invite = body.friend_invite;
+        if (body.opening_camera != null && CAMERA_SHOT_SET.has(body.opening_camera)) next.opening_camera = body.opening_camera;
+        if (body.enemy_select_camera != null && ON_OFF_SET.has(body.enemy_select_camera)) next.enemy_select_camera = body.enemy_select_camera;
+        if (body.battle_camera != null && CAMERA_SHOT_SET.has(body.battle_camera)) next.battle_camera = body.battle_camera;
+
+        await dbRun(
+            `INSERT INTO Player_Settings
+                (char_id, bgm_volume, sfx_volume, party_invite, trade_invite, pvp_invite, friend_invite,
+                 opening_camera, enemy_select_camera, battle_camera)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                bgm_volume = VALUES(bgm_volume),
+                sfx_volume = VALUES(sfx_volume),
+                party_invite = VALUES(party_invite),
+                trade_invite = VALUES(trade_invite),
+                pvp_invite = VALUES(pvp_invite),
+                friend_invite = VALUES(friend_invite),
+                opening_camera = VALUES(opening_camera),
+                enemy_select_camera = VALUES(enemy_select_camera),
+                battle_camera = VALUES(battle_camera)`,
+            [
+                cid, next.bgm_volume, next.sfx_volume,
+                next.party_invite, next.trade_invite, next.pvp_invite, next.friend_invite,
+                next.opening_camera, next.enemy_select_camera, next.battle_camera,
+            ]
+        );
+        res.json({ success: true, settings: next });
+    } catch (err) {
+        console.error('[API POST /player-settings]', err);
         res.status(500).json({ success: false, message: err.message || 'DB error' });
     }
 });
@@ -6720,27 +7067,35 @@ app.post('/friends/add', async (req, res) => {
     if (!charId || !targetCharId) return res.status(400).json({ success: false, message: '參數不全' });
     if (charId === targetCharId) return res.status(400).json({ success: false, message: '無法加自己為好友' });
     try {
-        const result = await withTransaction(async ({ all, run }) => {
-            const targetRows = await all('SELECT id, char_name FROM users WHERE id = ?', [targetCharId]);
-            if (targetRows.length === 0) return { success: false, message: '找不到該角色' };
-            const myCount = (await all('SELECT COUNT(*) AS cnt FROM Player_Friends WHERE char_id = ?', [charId]))[0]?.cnt ?? 0;
-            const theirCount = (await all('SELECT COUNT(*) AS cnt FROM Player_Friends WHERE char_id = ?', [targetCharId]))[0]?.cnt ?? 0;
-            if (myCount >= FRIEND_MAX) return { success: false, message: '你的好友已滿（上限 30 位）' };
-            if (theirCount >= FRIEND_MAX) return { success: false, message: '對方好友已滿（上限 30 位）' };
-            const existing = await all(
-                'SELECT 1 FROM Player_Friends WHERE char_id = ? AND friend_char_id = ?',
-                [charId, targetCharId]
-            );
-            if (existing.length > 0) return { success: false, message: '已是好友' };
-            await run('INSERT INTO Player_Friends (char_id, friend_char_id) VALUES (?, ?)', [charId, targetCharId]);
-            await run('INSERT INTO Player_Friends (char_id, friend_char_id) VALUES (?, ?)', [targetCharId, charId]);
-            const myRows = await all('SELECT char_name FROM users WHERE id = ?', [charId]);
-            return {
-                success: true,
-                targetName: targetRows[0].char_name,
-                fromName: myRows[0]?.char_name || '玩家',
-            };
-        });
+        const policy = await getInvitePolicyForChar(targetCharId, 'friend_invite');
+        if (policy === 'deny') {
+            return res.json({ success: false, message: '對方拒絕好友邀請' });
+        }
+        if (policy === 'ask') {
+            const targetSock = findSocketByCharId(targetCharId);
+            if (!targetSock) {
+                return res.json({ success: false, message: '對方離線，無法發送邀請' });
+            }
+            const fromSock = findSocketByCharId(charId);
+            const fromName = fromSock?.data?.name || fromSock?.data?.char_name || '玩家';
+            const inv = createSocialInvite({
+                type: 'friend',
+                fromSocketId: fromSock?.id || null,
+                toSocketId: targetSock.id,
+                fromCharId: charId,
+                toCharId: targetCharId,
+                fromName,
+            });
+            targetSock.emit('social_invite', {
+                inviteId: inv.inviteId,
+                type: 'friend',
+                fromName,
+                fromCharId: charId,
+                message: `${fromName} 想加你為好友`,
+            });
+            return res.json({ success: true, pending: true, message: '已發送好友邀請，等待對方回應' });
+        }
+        const result = await executeFriendAdd(charId, targetCharId);
         if (result.success) {
             emitToCharId(targetCharId, 'friend_added', {
                 fromCharId: charId,
@@ -6913,6 +7268,105 @@ async function broadcastOnlineCount() {
 const MAX_PARTY_SIZE = 5;
 const playerPartyMap = new Map();
 const parties = new Map();
+const pendingSocialInvites = new Map();
+const SOCIAL_INVITE_TTL_MS = 30000;
+
+function makeSocialInviteId() {
+    return `inv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function clearSocialInvite(inviteId) {
+    const inv = pendingSocialInvites.get(inviteId);
+    if (!inv) return;
+    if (inv.timeoutId) clearTimeout(inv.timeoutId);
+    pendingSocialInvites.delete(inviteId);
+}
+
+function createSocialInvite(payload) {
+    const inviteId = makeSocialInviteId();
+    const inv = { ...payload, inviteId, createdAt: Date.now() };
+    inv.timeoutId = setTimeout(() => {
+        const cur = pendingSocialInvites.get(inviteId);
+        if (!cur) return;
+        pendingSocialInvites.delete(inviteId);
+        try {
+            io.to(cur.fromSocketId).emit('social_invite_result', {
+                inviteId,
+                type: cur.type,
+                accepted: false,
+                reason: '對方未回應（超時）',
+            });
+            io.to(cur.toSocketId).emit('social_invite_expired', { inviteId });
+        } catch (_) {}
+    }, SOCIAL_INVITE_TTL_MS);
+    pendingSocialInvites.set(inviteId, inv);
+    return inv;
+}
+
+async function getInvitePolicyForChar(charId, field) {
+    const settings = await getPlayerSettings(charId);
+    return settings[field] || 'ask';
+}
+
+function executePartyJoin(joinerSocket, targetId) {
+    if (!targetId || targetId === joinerSocket.id) {
+        joinerSocket.emit('party_error', { message: '無法加入自己的隊伍' });
+        return false;
+    }
+    const targetSocket = io.sockets.sockets.get(targetId);
+    if (!targetSocket) {
+        joinerSocket.emit('party_error', { message: '對方已離線' });
+        return false;
+    }
+    removePlayerFromParty(joinerSocket.id);
+    let partyId = playerPartyMap.get(targetId);
+    let party;
+    if (!partyId) {
+        partyId = targetId;
+        party = { id: partyId, leaderId: targetId, memberIds: [] };
+        parties.set(partyId, party);
+        playerPartyMap.set(targetId, partyId);
+    } else {
+        party = parties.get(partyId);
+    }
+    if (!party) {
+        joinerSocket.emit('party_error', { message: '隊伍不存在' });
+        return false;
+    }
+    if (party.memberIds.length >= MAX_PARTY_SIZE - 1) {
+        joinerSocket.emit('party_error', { message: '隊伍已滿（最多 5 人）' });
+        return false;
+    }
+    if (joinerSocket.id === party.leaderId || party.memberIds.includes(joinerSocket.id)) return false;
+    party.memberIds.push(joinerSocket.id);
+    playerPartyMap.set(joinerSocket.id, partyId);
+    broadcastParty(party);
+    return true;
+}
+
+async function executeFriendAdd(charId, targetCharId) {
+    return withTransaction(async ({ all, run }) => {
+        const targetRows = await all('SELECT id, char_name FROM users WHERE id = ?', [targetCharId]);
+        if (targetRows.length === 0) return { success: false, message: '找不到該角色' };
+        const myCount = (await all('SELECT COUNT(*) AS cnt FROM Player_Friends WHERE char_id = ?', [charId]))[0]?.cnt ?? 0;
+        const theirCount = (await all('SELECT COUNT(*) AS cnt FROM Player_Friends WHERE char_id = ?', [targetCharId]))[0]?.cnt ?? 0;
+        if (myCount >= FRIEND_MAX) return { success: false, message: '你的好友已滿（上限 30 位）' };
+        if (theirCount >= FRIEND_MAX) return { success: false, message: '對方好友已滿（上限 30 位）' };
+        const existing = await all(
+            'SELECT 1 FROM Player_Friends WHERE char_id = ? AND friend_char_id = ?',
+            [charId, targetCharId]
+        );
+        if (existing.length > 0) return { success: false, message: '已是好友' };
+        await run('INSERT INTO Player_Friends (char_id, friend_char_id) VALUES (?, ?)', [charId, targetCharId]);
+        await run('INSERT INTO Player_Friends (char_id, friend_char_id) VALUES (?, ?)', [targetCharId, charId]);
+        const myRows = await all('SELECT char_name FROM users WHERE id = ?', [charId]);
+        return {
+            success: true,
+            targetName: targetRows[0].char_name,
+            fromName: myRows[0]?.char_name || '玩家',
+        };
+    });
+}
 
 function getSocketName(socketId) {
     const s = io.sockets.sockets.get(socketId);
@@ -9662,7 +10116,7 @@ async function setupTradeSideUser(side, socket) {
 }
 
 function registerTradeHandlers(socket) {
-    socket.on('trade_start', async ({ targetId, targetCharId }) => {
+    socket.on('trade_start', async ({ targetId, targetCharId, skipInvite }) => {
         try {
             if ((!targetId && !targetCharId) || targetId === socket.id) {
                 return socket.emit('trade_error', { message: '無法與自己交易' });
@@ -9690,6 +10144,33 @@ function registerTradeHandlers(socket) {
                 emitTradeOpenToSocket(existing, socket.id);
                 emitTradeState(existing);
                 return;
+            }
+
+            if (!skipInvite) {
+                const policy = await getInvitePolicyForChar(targetUser.charId, 'trade_invite');
+                if (policy === 'deny') {
+                    return socket.emit('trade_error', { message: '對方拒絕交易邀請' });
+                }
+                if (policy === 'ask') {
+                    const fromName = myUser.charName || socket.data?.name || '玩家';
+                    const inv = createSocialInvite({
+                        type: 'trade',
+                        fromSocketId: socket.id,
+                        toSocketId: resolvedTargetId,
+                        fromCharId: myUser.charId,
+                        toCharId: targetUser.charId,
+                        fromName,
+                        targetId: resolvedTargetId,
+                    });
+                    targetSocket.emit('social_invite', {
+                        inviteId: inv.inviteId,
+                        type: 'trade',
+                        fromName,
+                        fromId: socket.id,
+                        message: `${fromName} 想與你交易`,
+                    });
+                    return socket.emit('trade_error', { message: '已發送交易邀請，等待對方回應' });
+                }
             }
 
             if (isSocketInTrade(socket.id)) {
@@ -9911,27 +10392,114 @@ io.on('connection', socket => {
         io.emit('player_update', { player: socket.data });
     });
 
-    socket.on('party_join', ({ targetId }) => {
+    socket.on('party_join', async ({ targetId }) => {
         if (!targetId || targetId === socket.id) return socket.emit('party_error', { message: '無法加入自己的隊伍' });
         const targetSocket = io.sockets.sockets.get(targetId);
         if (!targetSocket) return socket.emit('party_error', { message: '對方已離線' });
 
-        removePlayerFromParty(socket.id);
-        let partyId = playerPartyMap.get(targetId), party;
-        if (!partyId) {
-            partyId = targetId;
-            party = { id: partyId, leaderId: targetId, memberIds: [] };
-            parties.set(partyId, party);
-            playerPartyMap.set(targetId, partyId);
-        } else { party = parties.get(partyId); }
+        const targetCharId = targetSocket.data?.char_id;
+        const policy = targetCharId ? await getInvitePolicyForChar(targetCharId, 'party_invite') : 'always';
+        if (policy === 'deny') {
+            return socket.emit('party_error', { message: '對方拒絕組隊邀請' });
+        }
+        if (policy === 'ask') {
+            const fromName = socket.data?.name || socket.data?.char_name || '玩家';
+            const inv = createSocialInvite({
+                type: 'party',
+                fromSocketId: socket.id,
+                toSocketId: targetId,
+                fromCharId: socket.data?.char_id,
+                toCharId: targetCharId,
+                fromName,
+                targetId,
+            });
+            targetSocket.emit('social_invite', {
+                inviteId: inv.inviteId,
+                type: 'party',
+                fromName,
+                fromId: socket.id,
+                message: `${fromName} 想加入你的隊伍`,
+            });
+            return socket.emit('party_error', { message: '已發送組隊邀請，等待對方回應' });
+        }
+        executePartyJoin(socket, targetId);
+    });
 
-        if (!party) return socket.emit('party_error', { message: '隊伍不存在' });
-        if (party.memberIds.length >= MAX_PARTY_SIZE - 1) return socket.emit('party_error', { message: '隊伍已滿（最多 5 人）' });
-        if (socket.id === party.leaderId || party.memberIds.includes(socket.id)) return;
+    socket.on('social_invite_response', async ({ inviteId, accept }) => {
+        const inv = pendingSocialInvites.get(inviteId);
+        if (!inv) {
+            return socket.emit('social_invite_result', { inviteId, accepted: false, reason: '邀請已失效' });
+        }
+        if (socket.id !== inv.toSocketId) {
+            return socket.emit('social_invite_result', { inviteId, accepted: false, reason: '無權回應此邀請' });
+        }
+        clearSocialInvite(inviteId);
+        if (!accept) {
+            if (inv.fromSocketId) {
+                io.to(inv.fromSocketId).emit('social_invite_result', {
+                    inviteId,
+                    type: inv.type,
+                    accepted: false,
+                    reason: '對方拒絕了邀請',
+                });
+            }
+            return;
+        }
 
-        party.memberIds.push(socket.id);
-        playerPartyMap.set(socket.id, partyId);
-        broadcastParty(party);
+        try {
+            if (inv.type === 'party') {
+                const fromSock = io.sockets.sockets.get(inv.fromSocketId);
+                if (!fromSock) {
+                    return socket.emit('social_invite_result', { inviteId, accepted: false, reason: '對方已離線' });
+                }
+                executePartyJoin(fromSock, inv.targetId || inv.toSocketId);
+                io.to(inv.fromSocketId).emit('social_invite_result', { inviteId, type: 'party', accepted: true });
+            } else if (inv.type === 'friend') {
+                const result = await executeFriendAdd(inv.fromCharId, inv.toCharId);
+                if (result.success) {
+                    emitToCharId(inv.toCharId, 'friend_added', {
+                        fromCharId: inv.fromCharId,
+                        fromName: result.fromName,
+                    });
+                    if (inv.fromSocketId) {
+                        io.to(inv.fromSocketId).emit('social_invite_result', {
+                            inviteId, type: 'friend', accepted: true, message: `已與 ${result.targetName} 成為好友`,
+                        });
+                    }
+                } else if (inv.fromSocketId) {
+                    io.to(inv.fromSocketId).emit('social_invite_result', {
+                        inviteId, type: 'friend', accepted: false, reason: result.message,
+                    });
+                }
+            } else if (inv.type === 'trade') {
+                const fromSock = io.sockets.sockets.get(inv.fromSocketId);
+                const toSock = io.sockets.sockets.get(inv.toSocketId);
+                if (!fromSock || !toSock) {
+                    return io.to(inv.fromSocketId).emit('social_invite_result', {
+                        inviteId, type: 'trade', accepted: false, reason: '對方已離線',
+                    });
+                }
+                fromSock.emit('trade_invite_accepted', {
+                    targetId: inv.toSocketId,
+                    targetCharId: inv.toCharId,
+                });
+                io.to(inv.fromSocketId).emit('social_invite_result', { inviteId, type: 'trade', accepted: true });
+            } else if (inv.type === 'pvp') {
+                const fromSock = io.sockets.sockets.get(inv.fromSocketId);
+                if (!fromSock) {
+                    return socket.emit('social_invite_result', { inviteId, accepted: false, reason: '對方已離線' });
+                }
+                fromSock.emit('pvp_invite_accepted', { targetId: inv.targetId || inv.toSocketId });
+                io.to(inv.fromSocketId).emit('social_invite_result', { inviteId, type: 'pvp', accepted: true });
+            }
+        } catch (e) {
+            console.error('[social_invite_response]', e);
+            if (inv.fromSocketId) {
+                io.to(inv.fromSocketId).emit('social_invite_result', {
+                    inviteId, type: inv.type, accepted: false, reason: '處理邀請失敗',
+                });
+            }
+        }
     });
 
     socket.on('party_leave', () => { removePlayerFromParty(socket.id); });
@@ -10051,7 +10619,7 @@ io.on('connection', socket => {
         if (session.partyUnits.every(u => !!session.commands[u.unitId])) finalizeBattleSession(data.battleId);
     });
 
-    socket.on('pvp_start', async ({ targetId }) => {
+    socket.on('pvp_start', async ({ targetId, skipInvite }) => {
         try {
             if (!targetId || targetId === socket.id) {
                 return socket.emit('pvp_error', { message: '無法與自己切磋' });
@@ -10067,6 +10635,39 @@ io.on('connection', socket => {
             }
             if (partyActiveBattles.has(playerPartyMap.get(socket.id))) {
                 return socket.emit('pvp_error', { message: '組隊戰鬥中無法切磋' });
+            }
+
+            const targetSocket = io.sockets.sockets.get(targetId);
+            if (!targetSocket) {
+                return socket.emit('pvp_error', { message: '對方已離線' });
+            }
+
+            if (!skipInvite) {
+                const targetCharId = targetSocket.data?.char_id;
+                const policy = targetCharId ? await getInvitePolicyForChar(targetCharId, 'pvp_invite') : 'ask';
+                if (policy === 'deny') {
+                    return socket.emit('pvp_error', { message: '對方拒絕對戰邀請' });
+                }
+                if (policy === 'ask') {
+                    const fromName = socket.data?.name || socket.data?.char_name || '玩家';
+                    const inv = createSocialInvite({
+                        type: 'pvp',
+                        fromSocketId: socket.id,
+                        toSocketId: targetId,
+                        fromCharId: socket.data?.char_id,
+                        toCharId: targetCharId,
+                        fromName,
+                        targetId,
+                    });
+                    targetSocket.emit('social_invite', {
+                        inviteId: inv.inviteId,
+                        type: 'pvp',
+                        fromName,
+                        fromId: socket.id,
+                        message: `${fromName} 想與你對戰`,
+                    });
+                    return socket.emit('pvp_error', { message: '已發送對戰邀請，等待對方回應' });
+                }
             }
 
             const challengerPartyId = playerPartyMap.get(socket.id);

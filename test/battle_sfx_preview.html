@@ -755,7 +755,6 @@
   /** 連擊命中：一下金屬砍人打擊 */
   function sfxComboMetalSlash() {
     const t = now();
-    // Blade cut whoosh
     bpNoise(t, 0.07, 3200, 4.5, 0.2);
     const slash = ctx.createOscillator();
     slash.type = 'sawtooth';
@@ -764,12 +763,48 @@
     const sg = envGain(0.14, 0.003, 0.09, t);
     slash.connect(sg); sg.connect(out());
     slash.start(t); slash.stop(t + 0.11);
-    // Metal hit clang
     osc('sine', 1850, t + 0.01, 0.08, 0.12, 0.001);
     osc('triangle', 980, t + 0.015, 0.1, 0.1, 0.002);
     bpNoise(t + 0.01, 0.05, 2400, 6, 0.1);
-    // Flesh underhit
     lpNoise(t + 0.02, 0.08, 380, 0.14);
+  }
+
+  /** 強力斬：更重、更長前段氣刃 */
+  function sfxPowerSlash() {
+    const t = now();
+    const src = noiseSrc(t, 0.18);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.Q.value = 1.4;
+    filt.frequency.setValueAtTime(400, t);
+    filt.frequency.exponentialRampToValueAtTime(2400, t + 0.16);
+    const wg = envGain(0.14, 0.02, 0.16, t);
+    connectChain(src, filt, wg, out());
+    osc('sawtooth', 180, t, 0.16, 0.1, 0.02);
+    const hit = t + 0.14;
+    bpNoise(hit, 0.1, 2800, 3.5, 0.22);
+    const slash = ctx.createOscillator();
+    slash.type = 'sawtooth';
+    slash.frequency.setValueAtTime(520, hit);
+    slash.frequency.exponentialRampToValueAtTime(70, hit + 0.18);
+    const sg = envGain(0.22, 0.004, 0.18, hit);
+    slash.connect(sg); sg.connect(out());
+    slash.start(hit); slash.stop(hit + 0.22);
+    osc('sine', 120, hit, 0.2, 0.2, 0.006);
+    osc('triangle', 60, hit, 0.22, 0.16, 0.01);
+    lpNoise(hit + 0.02, 0.12, 350, 0.18);
+  }
+
+  /** 連擊示意：專屬砍 + 劍 */
+  function sfxComboWithWeaponDemo() {
+    sfxComboMetalSlash();
+    sfxSword();
+  }
+
+  /** 強力斬示意：專屬氣刃 + 劍 */
+  function sfxPowerWithWeaponDemo() {
+    sfxPowerSlash();
+    sfxSword();
   }
 
   // ========== E. Flee ==========
@@ -938,7 +973,10 @@
         { name: '空手 · 肉擊', desc: '悶肉 bang（無金屬）', fn: sfxUnarmed },
         { name: '閃避／未命中', desc: '擦過 whoosh', fn: sfxMiss },
         { name: '爆擊', desc: '重擊 + 火花上行', fn: sfxCrit },
-        { name: '連擊砍擊', desc: '一下金屬砍人打擊', fn: sfxComboMetalSlash },
+        { name: '連擊砍擊', desc: 'combo_slash 專屬金屬砍', fn: sfxComboMetalSlash },
+        { name: '連擊+武器', desc: 'combo_slash + 劍同時', fn: sfxComboWithWeaponDemo },
+        { name: '強力斬', desc: 'power_slash 重氣刃', fn: sfxPowerSlash },
+        { name: '強力斬+武器', desc: 'power_slash + 劍同時', fn: sfxPowerWithWeaponDemo },
       ]
     },
     {

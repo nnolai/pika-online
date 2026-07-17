@@ -1394,6 +1394,7 @@ function initBookSystem() {
             this.renderMainMenu();
             el.style.display = 'block';
             setTimeout(() => { el.classList.add('active'); }, 10);
+            try { window.playSfx?.('menu_open'); } catch (_) {}
             window.TutorialSystem?.onEvent?.('book_opened');
             window.TutorialSystem?.refreshSpotlight?.();
             
@@ -1415,6 +1416,7 @@ function initBookSystem() {
                 '<div class="menu-item" id="book-menu-pets" onclick="BookSystem.action(\'我的寵物\')">🐾 ' + _tx('我的寵物') + '</div>' +
                 '<div class="menu-item" id="book-menu-mora-shop" onclick="BookSystem.action(\'摩拉商城\')">💎 ' + _tx('摩拉商城') + '</div>' +
                 '<div class="menu-item" onclick="BookSystem.action(\'我的好友\')">👥 ' + _tx('我的好友') + '</div>' +
+                '<div class="menu-item" onclick="BookSystem.action(\'系統設定\')">⚙️ ' + _tx('系統設定') + '</div>' +
                 '<div class="menu-item" id="book-menu-logout" onclick="BookSystem.action(\'登出回城\')">🏠 ' + _tx('登出回城') + '</div>' +
                 '<div style="text-align:center; margin-top:8px; cursor:pointer; font-size:11px; font-weight:bold; color:#8a6f48;" onclick="BookSystem.close()">[ ' + _tx('關閉手冊') + ' ]</div>';
             window.TutorialSystem?.refreshSpotlight?.();
@@ -4394,6 +4396,192 @@ function initBookSystem() {
             return ud.char_id || ud.id || null;
         },
 
+        _defaultSettings: function() {
+            return {
+                bgm_volume: 5,
+                sfx_volume: 5,
+                party_invite: 'always',
+                trade_invite: 'always',
+                pvp_invite: 'ask',
+                friend_invite: 'always',
+                opening_camera: 'default',
+                enemy_select_camera: 'on',
+                battle_camera: 'default',
+            };
+        },
+
+        _settingsSaveTimer: null,
+        _settingsSavePromise: null,
+
+        fetchPlayerSettings: async function() {
+            const charId = this._getCharId();
+            if (!charId) return this._defaultSettings();
+            try {
+                const res = await fetch(this.API_BASE + '/player-settings/' + charId);
+                const data = await res.json();
+                if (data.success && data.settings) {
+                    window.PlayerSettings = data.settings;
+                    if (typeof window.applyAudioVolumesFromSettings === 'function') {
+                        window.applyAudioVolumesFromSettings(data.settings);
+                    }
+                    return data.settings;
+                }
+            } catch (e) {
+                console.warn('[settings]', e);
+            }
+            return window.PlayerSettings || this._defaultSettings();
+        },
+
+        savePlayerSettings: async function(partial, opts = {}) {
+            const charId = this._getCharId();
+            if (!charId) {
+                return { success: false, message: 'no charId' };
+            }
+            const cur = { ...(window.PlayerSettings || this._defaultSettings()), ...partial };
+            window.PlayerSettings = cur;
+            if (partial.bgm_volume != null && typeof window.setBgmVolume === 'function') {
+                window.setBgmVolume(partial.bgm_volume);
+            }
+            if (partial.sfx_volume != null && typeof window.setSfxVolume === 'function') {
+                window.setSfxVolume(partial.sfx_volume);
+            }
+            const doPost = async () => {
+                try {
+                    const payload = { charId, ...window.PlayerSettings };
+                    const res = await fetch(this.API_BASE + '/player-settings', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload),
+                    });
+                    const data = await res.json().catch(() => null);
+                    if (data?.success && data.settings) {
+                        window.PlayerSettings = data.settings;
+                    }
+                    return data || { success: false };
+                } catch (e) {
+                    console.warn('[settings save]', e);
+                    return { success: false, message: String(e && e.message || e) };
+                }
+            };
+            clearTimeout(this._settingsSaveTimer);
+            this._settingsSaveTimer = null;
+            if (opts.immediate) {
+                this._settingsSavePromise = doPost();
+                return this._settingsSavePromise;
+            }
+            this._settingsSavePromise = new Promise((resolve) => {
+                this._settingsSaveTimer = setTimeout(async () => {
+                    this._settingsSaveTimer = null;
+                    resolve(await doPost());
+                }, 280);
+            });
+            return this._settingsSavePromise;
+        },
+
+        flushPlayerSettings: async function() {
+            clearTimeout(this._settingsSaveTimer);
+            this._settingsSaveTimer = null;
+            // 返回時一律立即寫入 SQL（唔依賴 debounce 狀態）
+            return this.savePlayerSettings({}, { immediate: true });
+        },
+
+        returnFromSettings: async function() {
+            await this.flushPlayerSettings();
+            this.renderMainMenu();
+        },
+
+        _settingsChoiceRow: function(label, key, options, current) {
+            let html = '<div style="margin:8px 0 4px;font-size:12px;font-weight:bold;color:#5c4030;">' + label + '</div>';
+            html += '<div style="display:flex;flex-wrap:wrap;gap:4px;">';
+            options.forEach(function(opt) {
+                const sel = current === opt.value;
+                html += '<button type="button" onclick="BookSystem.onSettingChoice(\'' + key + '\',\'' + opt.value + '\')" ' +
+                    'style="flex:1;min-width:72px;padding:5px 4px;font-size:11px;border-radius:6px;cursor:pointer;' +
+                    (sel
+                        ? 'background:#8a6f48;color:#fff;border:1px solid #5c4030;'
+                        : 'background:#f5e6c4;color:#3d2514;border:1px solid #bdab8c;') +
+                    '">' + opt.label + '</button>';
+            });
+            html += '</div>';
+            return html;
+        },
+
+        onSettingChoice: function(key, value) {
+            try { window.playUiClick?.() || window.playSfx?.('ui_click'); } catch (_) {}
+            const patch = {};
+            patch[key] = value;
+            this.savePlayerSettings(patch);
+            // 用本地 cache 重繪，避免 GET 蓋掉尚未寫入 DB 的變更
+            this._renderSettingsFromLocal();
+        },
+
+        onSettingVolume: function(kind, value) {
+            const n = parseInt(value, 10);
+            const patch = {};
+            if (kind === 'bgm') {
+                patch.bgm_volume = n;
+                if (typeof window.setBgmVolume === 'function') window.setBgmVolume(n);
+            } else {
+                patch.sfx_volume = n;
+                if (typeof window.setSfxVolume === 'function') window.setSfxVolume(n);
+                if (typeof window.playSfx === 'function') window.playSfx('ui_click');
+            }
+            const label = document.getElementById('settings-' + kind + '-val');
+            if (label) label.textContent = String(n);
+            this.savePlayerSettings(patch);
+        },
+
+        _renderSettingsFromLocal: function() {
+            const s = { ...this._defaultSettings(), ...(window.PlayerSettings || {}) };
+            this._paintSettingsPage(s);
+        },
+
+        _paintSettingsPage: function(s) {
+            const menu = document.getElementById('parchment-menu');
+            if (!menu) return;
+            const inviteOpts = [
+                { value: 'always', label: '總是答應' },
+                { value: 'ask', label: '總是詢問' },
+                { value: 'deny', label: '總是拒絕' },
+            ];
+            const camOpts = [
+                { value: 'default', label: '默應' },
+                { value: 'shot1', label: '分鏡1' },
+                { value: 'shot2', label: '分鏡2' },
+                { value: 'shot3', label: '分鏡3' },
+            ];
+            const onOffOpts = [
+                { value: 'on', label: '開' },
+                { value: 'off', label: '關' },
+            ];
+            let html = '<div class="menu-title">⚙️ 系統設定</div>';
+            html += '<div style="max-height:420px;overflow-y:auto;padding:4px 2px 8px;">';
+            html += '<div style="margin:6px 0;font-size:12px;font-weight:bold;color:#5c4030;">背景音樂 <span id="settings-bgm-val">' + s.bgm_volume + '</span>/10</div>';
+            html += '<input type="range" min="0" max="10" step="1" value="' + s.bgm_volume + '" ' +
+                'style="width:100%;accent-color:#8a6f48;" oninput="BookSystem.onSettingVolume(\'bgm\', this.value)">';
+            html += '<div style="margin:10px 0 6px;font-size:12px;font-weight:bold;color:#5c4030;">遊戲聲效 <span id="settings-sfx-val">' + s.sfx_volume + '</span>/10</div>';
+            html += '<input type="range" min="0" max="10" step="1" value="' + s.sfx_volume + '" ' +
+                'style="width:100%;accent-color:#8a6f48;" oninput="BookSystem.onSettingVolume(\'sfx\', this.value)">';
+            html += this._settingsChoiceRow('別人加入隊伍', 'party_invite', inviteOpts, s.party_invite);
+            html += this._settingsChoiceRow('別人提出交易', 'trade_invite', inviteOpts, s.trade_invite);
+            html += this._settingsChoiceRow('別人提出對戰', 'pvp_invite', inviteOpts, s.pvp_invite);
+            html += this._settingsChoiceRow('別人加入好友', 'friend_invite', inviteOpts, s.friend_invite);
+            html += this._settingsChoiceRow('開場動態鏡頭', 'opening_camera', camOpts, s.opening_camera);
+            html += this._settingsChoiceRow('選敵分鏡', 'enemy_select_camera', onOffOpts, s.enemy_select_camera);
+            html += this._settingsChoiceRow('戰鬥畫面鏡頭', 'battle_camera', camOpts, s.battle_camera);
+            html += '</div>';
+            html += '<div class="menu-item" style="margin-top:8px;" onclick="BookSystem.returnFromSettings()">⬅️ 返回</div>';
+            menu.innerHTML = html;
+        },
+
+        renderSettingsPage: async function() {
+            this.petAnimationManager.stop();
+            const menu = document.getElementById('parchment-menu');
+            menu.innerHTML = '<div class="menu-title">⚙️ 系統設定</div><div style="text-align:center;padding:16px;">載入中...</div>';
+            const s = await this.fetchPlayerSettings();
+            this._paintSettingsPage(s);
+        },
+
         fetchFriends: async function() {
             const charId = this._getCharId();
             if (!charId) return { success: false, friends: [], count: 0, max: this.FRIEND_MAX };
@@ -4572,6 +4760,7 @@ function initBookSystem() {
             else if (type === '我的寵物') this.renderPetPage();
             else if (type === '摩拉商城') this.renderMoraShopPage();
             else if (type === '我的好友') this.renderFriendsPage();
+            else if (type === '系統設定') this.renderSettingsPage();
             else if (type === '登出回城') {
                 this.close();
                 if (typeof window.returnToGameplay === 'function') {

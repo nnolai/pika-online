@@ -2586,6 +2586,8 @@ export const map004Config = {
         this.three.moveDurationMs = durationMs || getMap004StepDuration(this.three.px, this.three.py, nGX, nGY);
         this.three.moveFromParty = !!opts.fromParty;
 
+        if (typeof window.playSfx === 'function') window.playSfx('footstep');
+
         if (window.player) {
             if (!opts.fromParty && (!window.player.positionHistory || window.player.positionHistory.length === 0)) {
                 window.player.positionHistory = [[this.three.px, this.three.py], [this.three.px, this.three.py]];

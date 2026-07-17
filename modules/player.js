@@ -152,6 +152,7 @@ export function tryStepMove(dx, dy, timestamp, opts = {}) {
     player.targetGridX = newTargetX;
     player.targetGridY = newTargetY;
     player.lastMoveTime = Date.now();
+    if (typeof window.playSfx === 'function') window.playSfx('footstep');
 
     // 👑 萬能解算：根據 dx, dy 的組合，精準判定魔力寶貝正宗 8 個方向！
     if (dx === 0 && dy > 0)  player.currentView = "front";       // 正面向下

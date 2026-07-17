@@ -2,7 +2,7 @@ import { connectToServer, sendPlayerState, sendBattleStatus, onPlayersUpdated, o
 import * as network from './network.js';
 import { renderLoop, captureBattleBackground, isSnapshotMostlyBlank, onPlayerListUpdate, removePlayerSprite, setMap003CloudCanvasVisible } from './rendering.js';
 import { initPlayer, player, setMapTransitionCallback, updatePlayerMovement, interpolatePlayerPosition, initInput, checkEncounter, joyInput } from './player.js';
-import { initChat, addChatMessage, addVoiceChatMessage, applyChatBubble, applyVoiceChatBubble, resolveVoiceUrl, autoPlayVoiceRow, preloadVoiceAudioBlob } from './chat.js';
+import { initChat, addChatMessage, addVoiceChatMessage, applyChatBubble, applyVoiceChatBubble, resolveVoiceUrl } from './chat.js';
 import { initParty, updatePartyFollow } from './party.js';
 import { initGather, resolveBattleBubbleEmoji, setBattleBubbleEmoji, clearBattleBubbleEmoji } from './gather.js';
 import { initCraftMode } from './craft_mode.js';
@@ -139,6 +139,7 @@ function resolveBattlePet(pet) {
 
 export async function startBattle(tierInfo) {
     if (window.isBattling) await forceCleanupBattleUi();
+    if (typeof window.playSfx === 'function') window.playSfx('encounter_glass');
     const encounter = tierInfo?.tierInfo || tierInfo || {};
     let battleSkills = Array.isArray(window.playerSkills) ? window.playerSkills : [];
     if (!battleSkills.length && player.char_id) {
@@ -254,11 +255,83 @@ function loadAllSkinAssets() {
 const bgm = document.getElementById('bgm');
 const bgmSource = document.getElementById('bgm-source');
 let previousBgmSrc = null;
+let bgmPlayGen = 0;
+let bgmDesiredSrc = null;
+
+function applyBgmVolumeToElement() {
+    if (!bgm) return;
+    const vol = typeof window.getBgmVolume === 'function'
+        ? window.getBgmVolume()
+        : (window.PlayerSettings?.bgm_volume ?? 5);
+    const level = Math.max(0, Math.min(10, Number(vol)));
+    const safe = Number.isFinite(level) ? level : 5;
+    bgm.volume = safe / 10;
+}
+
+function getBgmTrackAttr() {
+    if (!bgmSource) return '';
+    return bgmSource.getAttribute('src') || '';
+}
 
 function setBgmSource(musicSrc) {
     if (!bgm || !bgmSource || !musicSrc) return;
-    const normalizedSrc = window.location.origin + '/' + musicSrc;
-    if (bgmSource.src !== normalizedSrc) { bgmSource.src = musicSrc; bgm.load(); bgm.play().catch(e => {}); }
+
+    const gen = ++bgmPlayGen;
+    bgmDesiredSrc = musicSrc;
+    applyBgmVolumeToElement();
+
+    const currentAttr = getBgmTrackAttr();
+    const normalizedSrc = new URL(musicSrc, window.location.href).href;
+    const sameTrack = currentAttr === musicSrc;
+    const isBattleTrack = musicSrc.includes('battle_bgm');
+    // Map BGM must not start during battle; battle BGM must still play
+    const blockedByBattle = !!window.isBattling && !isBattleTrack;
+
+    const playNow = () => {
+        if (gen !== bgmPlayGen) return;
+        if (blockedByBattle) return;
+        applyBgmVolumeToElement();
+        const p = bgm.play();
+        if (p && typeof p.then === 'function') {
+            p.catch(() => {});
+        }
+    };
+
+    const waitThenPlay = () => {
+        if (gen !== bgmPlayGen) return;
+        if (bgm.readyState >= 2) {
+            playNow();
+            return;
+        }
+        const onReady = () => {
+            if (gen !== bgmPlayGen) return;
+            bgm.removeEventListener('canplay', onReady);
+            playNow();
+        };
+        bgm.addEventListener('canplay', onReady);
+    };
+
+    if (sameTrack) {
+        // Already loading / loaded this track — never call play() while readyState<2
+        if (!bgm.paused && bgm.readyState >= 2) return;
+        waitThenPlay();
+        return;
+    }
+
+    // Different track: set src once (setting bgm.src loads; avoid double load()/pause race)
+    const onReady = () => {
+        if (gen !== bgmPlayGen) return;
+        bgm.removeEventListener('canplay', onReady);
+        playNow();
+    };
+    bgm.addEventListener('canplay', onReady);
+    bgmSource.setAttribute('src', musicSrc);
+    try {
+        bgm.src = normalizedSrc;
+    } catch (_) {
+        bgmSource.src = musicSrc;
+        bgm.load();
+    }
 }
 
 function playBGM(mapId) {
@@ -269,22 +342,33 @@ function playBGM(mapId) {
     if (musicSrc) setBgmSource(musicSrc);
 }
 
-function playBattleBGM() { if (!previousBgmSrc) previousBgmSrc = bgmSource.src; setBgmSource('music/battle_bgm.mp3'); }
-function restoreMapBGM() { 
-    if (previousBgmSrc) { 
-        if (bgmSource.src !== previousBgmSrc) { 
-            bgmSource.src = previousBgmSrc; 
-            bgm.load(); 
-            bgm.play().catch(e => {}); 
-        } 
-        previousBgmSrc = null; 
-    } else if (window.currentMapConfig?.mapId) { 
-        playBGM(window.currentMapConfig.mapId); 
-    } 
+function playBattleBGM() {
+    const attr = getBgmTrackAttr();
+    if (!previousBgmSrc && attr) previousBgmSrc = attr;
+    else if (!previousBgmSrc && bgm?.currentSrc) previousBgmSrc = bgm.currentSrc;
+    setBgmSource('music/battle_bgm.mp3');
+}
+function restoreMapBGM() {
+    if (previousBgmSrc) {
+        const src = previousBgmSrc;
+        previousBgmSrc = null;
+        if (src.includes('map003') || src.includes('map003_bgm')) setBgmSource('music/map003_bgm2.mp3');
+        else if (src.includes('map004') || src.includes('map004_bgm')) setBgmSource('music/map004_bgm.mp3');
+        else if (src.includes('battle_bgm')) {
+            if (window.currentMapConfig?.mapId) playBGM(window.currentMapConfig.mapId);
+        } else if (src.startsWith('music/')) {
+            setBgmSource(src);
+        } else if (window.currentMapConfig?.mapId) {
+            playBGM(window.currentMapConfig.mapId);
+        }
+    } else if (window.currentMapConfig?.mapId) {
+        playBGM(window.currentMapConfig.mapId);
+    }
 }
 
 window.playBattleBGM = playBattleBGM;
 window.restoreMapBGM = restoreMapBGM;
+window.applyBgmVolumeToElement = applyBgmVolumeToElement;
 
 let mapTransitionInFlight = false;
 export function isMapTransitionInFlight() {
@@ -602,11 +686,8 @@ async function initGame() {
                 const label = durationSec ? `🔊 ${durationSec.toFixed(1)} Sec` : '🔊';
                 window.__battleChatBubble(playerData, label);
             }
-            const row = addVoiceChatMessage(playerData, resolvedUrl, durationSec, false);
-            if (row?.audio) {
-                await preloadVoiceAudioBlob(row.audio, audioUrl);
-            }
-            autoPlayVoiceRow(row);
+            // Network: show 🔊 only — download+play on tap (no autoplay / no preload).
+            addVoiceChatMessage(playerData, resolvedUrl, durationSec, false);
         });
         connectToServer();
         window.addEventListener('pagehide', sendBattleSettleBeacon);
@@ -621,7 +702,23 @@ async function initGame() {
             });
         }
         setConnectionStatusUI('connecting');
-        if (bgm) bgm.volume = 0.5;
+        applyBgmVolumeToElement();
+        if (player.char_id) {
+            fetch(`https://molai.mycloudnas.com:3001/player-settings/${player.char_id}`)
+                .then((res) => res.json())
+                .then((data) => {
+                    if (!data?.success || !data.settings) return;
+                    window.PlayerSettings = data.settings;
+                    if (typeof window.applyAudioVolumesFromSettings === 'function') {
+                        window.applyAudioVolumesFromSettings(data.settings);
+                    }
+                    applyBgmVolumeToElement();
+                    if (!window.isBattling && window.currentMapConfig?.mapId) {
+                        playBGM(window.currentMapConfig.mapId);
+                    }
+                })
+                .catch((e) => console.warn('[player-settings]', e));
+        }
         tryStartTutorial().catch((e) => console.warn('[Tutorial]', e));
         requestAnimationFrame(gameLoop);
     } catch (error) { console.error("Game init failed:", error); setConnectionStatusUI('offline'); requestAnimationFrame(gameLoop); }
@@ -742,12 +839,28 @@ function gameLoop(timestamp) {
 
 function unlockAudio() {
     window.__pikaAudioUnlocked = true;
-    if (bgm?.paused) {
-        bgm.play().catch(() => {});
-        window.removeEventListener('click', unlockAudio);
-        window.removeEventListener('touchstart', unlockAudio);
-    }
+    applyBgmVolumeToElement();
+    const startBgm = () => {
+        if (window.isBattling) {
+            if (typeof window.playBattleBGM === 'function') window.playBattleBGM();
+            return;
+        }
+        if (window.currentMapConfig?.mapId) {
+            playBGM(window.currentMapConfig.mapId);
+        } else if (bgmDesiredSrc) {
+            setBgmSource(bgmDesiredSrc);
+        }
+    };
+    // Resume Web Audio if possible; BGM stays on HTML <audio> (mobile-safe).
+    const unlockSfx = typeof window.unlockSfxAudio === 'function'
+        ? window.unlockSfxAudio()
+        : Promise.resolve();
+    Promise.resolve(unlockSfx).finally(() => {
+        startBgm();
+    });
+    // Keep gesture listeners: first unlock often races autoplay / map not ready.
 }
+window.addEventListener('pointerdown', unlockAudio);
 window.addEventListener('click', unlockAudio);
 window.addEventListener('touchstart', unlockAudio, { passive: true });
 

@@ -186,6 +186,7 @@ function initActionSystem() {
             if (window.BookSystem && typeof window.BookSystem.close === 'function') {
                 window.BookSystem.close();
             }
+            if (typeof window.playSfx === 'function') window.playSfx('menu_open');
             if (!document.getElementById('action-parchment-menu')) {
                 const menu = document.createElement('div');
                 menu.id = 'action-parchment-menu';
@@ -238,7 +239,7 @@ function initActionSystem() {
                 '<div class="action-menu-item" onclick="ActionSystem.action(\'加入好友\')">➕ 加入好友</div>' +
                 '<div class="action-menu-item" onclick="ActionSystem.action(\'提出交易\')">💱 提出交易</div>' +
                 '<div class="action-menu-item" onclick="ActionSystem.action(\'對戰玩家\')">⚔️ 對戰玩家</div>' +
-                '<div style="text-align:center; margin-top:8px; cursor:pointer; font-size:11px; font-weight:bold; color:#8a6f48;" onclick="ActionSystem.close()">[ 關閉 ]</div>';
+                '<div class="action-menu-item" style="text-align:center; margin-top:8px; font-size:11px;" onclick="ActionSystem.close()">[ 關閉 ]</div>';
         },
 
         action: function(type) {

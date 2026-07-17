@@ -6,7 +6,7 @@ import { player } from './player.js';
 import { startBattle } from './battle_launcher.js';
 import { dispatchViewportChange } from './viewport.js';
 
-export const VOICE_CHAT_REV = 6;
+export const VOICE_CHAT_REV = 14;
 
 const chatBox = document.getElementById('chat-area');
 const chatInput = document.getElementById('chat-msg');
@@ -20,8 +20,6 @@ const VOICE_MAX_MS = 5000;
 const VOICE_MIN_MS = 400;
 const VOICE_COOLDOWN_MS = 5000;
 const VOICE_MIN_BYTES = 100;
-const VOICE_PLAY_RETRY_MS = 300;
-const VOICE_PLAY_MAX_ATTEMPTS = 3;
 const VOICE_CANCEL_SLIDE_PX = 80;
 const VOICE_API_ORIGIN = 'https://molai.mycloudnas.com:3001';
 
@@ -209,8 +207,15 @@ function injectVoiceChatStyles() {
 
 function unlockGameAudio() {
     window.__pikaAudioUnlocked = true;
+    if (typeof window.unlockSfxAudio === 'function') {
+        try { window.unlockSfxAudio(); } catch (_) {}
+    }
+    if (typeof window.playBGM === 'function' && window.currentMapConfig?.mapId && !window.isBattling) {
+        window.playBGM(window.currentMapConfig.mapId);
+        return;
+    }
     const bgm = document.getElementById('bgm');
-    if (bgm?.paused) {
+    if (bgm?.paused && !window.isBattling) {
         bgm.play().catch(() => {});
     }
 }
@@ -458,54 +463,18 @@ function cancelVoiceRecording() {
     }
 }
 
-function waitForAudioReady(audio, timeoutMs = 8000) {
-    return new Promise((resolve, reject) => {
-        if (audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
-            resolve();
-            return;
+/**
+ * Chrome-recommended unlock: call load() under the user gesture so a later
+ * play() after await fetch is allowed. Do NOT play()+pause() here — that
+ * races and causes AbortError on the voice element / media pipeline.
+ */
+function unlockVoicePlaybackFromGesture(prepareEl) {
+    window.__pikaAudioUnlocked = true;
+    try {
+        if (prepareEl && typeof prepareEl.load === 'function') {
+            prepareEl.load();
         }
-        let done = false;
-        const finish = (ok) => {
-            if (done) return;
-            done = true;
-            audio.removeEventListener('canplay', onReady);
-            audio.removeEventListener('canplaythrough', onReady);
-            audio.removeEventListener('loadeddata', onReady);
-            audio.removeEventListener('error', onError);
-            clearTimeout(timer);
-            ok ? resolve() : reject(new Error('audio load failed'));
-        };
-        const onReady = () => finish(true);
-        const onError = () => finish(false);
-        const timer = setTimeout(() => finish(false), timeoutMs);
-        audio.addEventListener('canplay', onReady);
-        audio.addEventListener('canplaythrough', onReady);
-        audio.addEventListener('loadeddata', onReady);
-        audio.addEventListener('error', onError);
-        if (audio.networkState === HTMLMediaElement.NETWORK_EMPTY || audio.error) {
-            try { audio.load(); } catch (_e) { finish(false); }
-        }
-    });
-}
-
-async function playVoiceWithRetry(audio, maxAttempts = VOICE_PLAY_MAX_ATTEMPTS) {
-    let lastErr = null;
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        try {
-            await waitForAudioReady(audio);
-            await audio.play();
-            return;
-        } catch (err) {
-            lastErr = err;
-            if (attempt < maxAttempts - 1) {
-                await new Promise((resolve) => setTimeout(resolve, VOICE_PLAY_RETRY_MS));
-                if (audio.error || audio.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
-                    try { audio.load(); } catch (_e) { /* ignore */ }
-                }
-            }
-        }
-    }
-    throw lastErr || new Error('audio play failed');
+    } catch (_e) { /* ignore */ }
 }
 
 function setReplayPlayingState(replayBtn, durationEl, durationSec, playing) {
@@ -516,36 +485,177 @@ function setReplayPlayingState(replayBtn, durationEl, durationSec, playing) {
     if (durationEl) durationEl.classList.toggle('playing', playing);
 }
 
+function clearAllVoicePlayingUI() {
+    if (!chatBox) return;
+    chatBox.querySelectorAll('.chat-voice-replay').forEach((btn) => {
+        btn.classList.remove('playing');
+        const sec = parseFloat(btn.dataset.durationSec || '');
+        updateReplayButtonLabel(btn, Number.isFinite(sec) ? sec : null, false);
+    });
+    chatBox.querySelectorAll('.chat-voice-duration.playing').forEach((el) => {
+        el.classList.remove('playing');
+    });
+}
+
+function stopRowVoicePlayer(rowAudio) {
+    if (!rowAudio) return;
+    const prev = rowAudio._pikaVoicePlayer;
+    if (prev) {
+        try { prev.onended = null; } catch (_e) { /* ignore */ }
+        try { prev.pause(); } catch (_e) { /* ignore */ }
+        untrackVoiceAudio(prev);
+        rowAudio._pikaVoicePlayer = null;
+    }
+}
+
+function pauseBgmForVoice() {
+    const bgm = document.getElementById('bgm');
+    if (!bgm || bgm.paused) return null;
+    try { bgm.pause(); } catch (_e) { return null; }
+    return bgm;
+}
+
+function resumeBgmAfterVoice(bgm) {
+    if (!bgm || window.isBattling) return;
+    const p = bgm.play();
+    if (p && typeof p.then === 'function') p.catch(() => {});
+}
+
+async function ensureVoiceBlobUrl(rowAudio, url) {
+    if (rowAudio.dataset.blobUrl && String(rowAudio.dataset.blobUrl).startsWith('blob:')) {
+        return rowAudio.dataset.blobUrl;
+    }
+    if (String(url).startsWith('blob:')) {
+        rowAudio.dataset.blobUrl = url;
+        return url;
+    }
+    if (rowAudio._pikaDlPromise) return rowAudio._pikaDlPromise;
+
+    rowAudio._pikaDlPromise = (async () => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`fetch ${res.status}`);
+        const ab = await res.arrayBuffer();
+        if (!ab || ab.byteLength < 50) throw new Error(`voice too small (${ab ? ab.byteLength : 0}b)`);
+        const mime = res.headers.get('content-type') || 'audio/webm';
+        const blobUrl = URL.createObjectURL(new Blob([ab], { type: mime }));
+        rowAudio.dataset.blobUrl = blobUrl;
+        rowAudio._pikaVoiceBytes = ab.byteLength;
+        return blobUrl;
+    })().finally(() => {
+        rowAudio._pikaDlPromise = null;
+    });
+
+    return rowAudio._pikaDlPromise;
+}
+
+/**
+ * Chrome pattern: load() under gesture → fetch blob → src=blob → play().
+ * Never pause()/load() the player between play() and the playing event.
+ * Temporarily pause BGM so it cannot interrupt the voice play pipeline.
+ */
+async function playVoiceHtmlBlob(rowAudio, url, onPlaying) {
+    // Fresh element (not display:none row <audio>) — avoids hidden-media quirks.
+    const player = new Audio();
+    try { player.setAttribute('playsinline', 'true'); player.playsInline = true; } catch (_e) { /* ignore */ }
+    player.preload = 'auto';
+    player.volume = 1;
+    player.muted = false;
+
+    // Gesture unlock BEFORE any await (Chrome: load() allows later play).
+    unlockVoicePlaybackFromGesture(player);
+
+    const blobUrl = await ensureVoiceBlobUrl(rowAudio, url);
+
+    // Stop previous voice only (not during an in-flight play on this new player).
+    stopRowVoicePlayer(rowAudio);
+
+    const bgm = pauseBgmForVoice();
+    rowAudio._pikaVoicePlayer = player;
+    trackVoiceAudio(player);
+
+    player.src = blobUrl;
+    // Do NOT call player.load() here — src assignment already loads; extra load() → AbortError.
+
+    try {
+        await player.play();
+    } catch (err) {
+        // AbortError: almost always pause/load race. One clean retry after canplay, no load().
+        if (err && err.name === 'AbortError') {
+            await new Promise((resolve, reject) => {
+                const t = setTimeout(() => reject(err), 5000);
+                const go = () => {
+                    clearTimeout(t);
+                    player.play().then(resolve).catch(reject);
+                };
+                if (player.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) go();
+                else player.addEventListener('canplay', go, { once: true });
+                player.addEventListener('error', () => {
+                    clearTimeout(t);
+                    reject(new Error('media error'));
+                }, { once: true });
+            });
+        } else {
+            resumeBgmAfterVoice(bgm);
+            untrackVoiceAudio(player);
+            rowAudio._pikaVoicePlayer = null;
+            throw err;
+        }
+    }
+
+    if (typeof onPlaying === 'function') onPlaying();
+
+    const restore = () => {
+        untrackVoiceAudio(player);
+        if (rowAudio._pikaVoicePlayer === player) rowAudio._pikaVoicePlayer = null;
+        resumeBgmAfterVoice(bgm);
+    };
+    player.addEventListener('ended', restore, { once: true });
+
+    return player;
+}
+
 async function playVoiceElement(audio, replayBtn, durationEl, options = {}) {
     const { isUserClick = false } = options;
     if (!audio) return;
-    unlockGameAudio();
     const durationSec = parseFloat(replayBtn?.dataset.durationSec || '') || null;
 
-    audio.volume = 1;
-    audio.playsInline = true;
-    audio.muted = false;
-    audio.currentTime = 0;
-    trackVoiceAudio(audio);
-
-    try {
-        setReplayPlayingState(replayBtn, durationEl, durationSec, true);
-        await playVoiceWithRetry(audio);
-    } catch (_err) {
-        setReplayPlayingState(replayBtn, durationEl, durationSec, false);
-        untrackVoiceAudio(audio);
-        if (isUserClick) {
-            addSystemChatMessage('語音播放失敗，請再點 🔊');
-        } else {
-            console.warn('[VoiceChat] autoplay failed', _err);
-        }
+    const rawUrl = audio.dataset.blobUrl
+        || audio.dataset.voiceUrl
+        || audio.dataset.serverUrl
+        || audio.getAttribute('src')
+        || '';
+    if (!rawUrl) {
+        if (isUserClick) addSystemChatMessage('語音播放失敗，請再點 🔊');
         return;
     }
+    const url = String(rawUrl).startsWith('blob:') ? rawUrl : resolveVoiceUrl(rawUrl);
 
-    audio.onended = () => {
+    clearAllVoicePlayingUI();
+
+    if (isUserClick && replayBtn) {
+        const sec = durationSec && Number.isFinite(durationSec) ? durationSec.toFixed(1) : null;
+        replayBtn.textContent = sec ? `🔊 ${sec}s …` : '🔊 …';
+    }
+
+    const clearPlaying = () => {
         setReplayPlayingState(replayBtn, durationEl, durationSec, false);
-        untrackVoiceAudio(audio);
     };
+
+    try {
+        if (!isUserClick) {
+            // Autoplay disabled for chat voice.
+            return;
+        }
+        const player = await playVoiceHtmlBlob(audio, url, () => {
+            setReplayPlayingState(replayBtn, durationEl, durationSec, true);
+        });
+        player.addEventListener('ended', clearPlaying, { once: true });
+    } catch (_err) {
+        clearPlaying();
+        stopRowVoicePlayer(audio);
+        if (replayBtn) updateReplayButtonLabel(replayBtn, durationSec, false);
+        addSystemChatMessage('語音播放失敗，請再點 🔊');
+    }
 }
 
 function beginVoiceRecordingAttempt() {
@@ -669,7 +779,7 @@ async function finishVoiceRecording() {
     const row = addVoiceChatMessage(player, blobUrl, durationSec, true);
     if (row?.audio) {
         row.audio.dataset.blobUrl = blobUrl;
-        playVoiceElement(row.audio, row.replayBtn, row.durationEl, { isUserClick: false });
+        // Local blob stays available for tap-to-play; do not autoplay (saves surprise + gesture policy).
     }
 
     chatSending = true;
@@ -709,21 +819,22 @@ export async function preloadVoiceAudioBlob(audio, remoteUrl) {
 }
 
 export function autoPlayVoiceRow(row) {
-    if (!row?.audio) return;
-    playVoiceElement(row.audio, row.replayBtn, row.durationEl, { isUserClick: false });
+    // Autoplay disabled (network + autoplay policy). Tap 🔊 to play.
+    void row;
 }
 
 export async function playVoiceUrl(audioUrl, durationSec = null, isUserClick = false) {
     if (!audioUrl) return null;
-    unlockGameAudio();
     const url = resolveVoiceUrl(audioUrl);
-    const audio = new Audio(url);
+    const audio = new Audio();
+    try { audio.setAttribute('playsinline', 'true'); audio.playsInline = true; } catch (_e) { /* ignore */ }
     audio.volume = 1;
-    audio.playsInline = true;
     audio.muted = false;
+    unlockVoicePlaybackFromGesture(audio);
+    audio.src = url;
     trackVoiceAudio(audio);
     try {
-        await playVoiceWithRetry(audio);
+        await audio.play();
     } catch (_err) {
         if (isUserClick) {
             addSystemChatMessage('語音播放失敗，請再點 🔊');
@@ -957,9 +1068,19 @@ export function addVoiceChatMessage(playerData, audioUrl, durationSec = null, is
     durationEl.textContent = durationSec ? formatVoiceDuration(durationSec) : '';
 
     const audio = document.createElement('audio');
-    setAudioSrc(audio, audioUrl);
-    audio.preload = 'auto';
     audio.playsInline = true;
+    audio.preload = 'none';
+    const isBlob = String(audioUrl).startsWith('blob:');
+    if (isBlob) {
+        // Own message: local blob only (no network until upload finishes / server swap).
+        setAudioSrc(audio, audioUrl);
+        audio.dataset.blobUrl = audioUrl;
+    } else {
+        // Remote: store URL only — download on first tap (network saving).
+        const resolved = resolveVoiceUrl(audioUrl);
+        audio.dataset.voiceUrl = resolved;
+        audio.dataset.serverUrl = resolved;
+    }
 
     audio.addEventListener('loadedmetadata', () => {
         if (audio.duration && Number.isFinite(audio.duration)) {
@@ -969,12 +1090,19 @@ export function addVoiceChatMessage(playerData, audioUrl, durationSec = null, is
         }
     });
 
-    replayBtn.addEventListener('click', () => {
-        const serverUrl = audio.dataset.serverUrl;
-        if (serverUrl && audio.src.startsWith('blob:')) {
-            setAudioSrc(audio, serverUrl);
+    // Pre-download on press (no play/pause unlock — that caused AbortError races).
+    replayBtn.addEventListener('pointerdown', () => {
+        const pending = audio.dataset.voiceUrl || audio.dataset.serverUrl;
+        if (pending && !audio.dataset.blobUrl) {
+            ensureVoiceBlobUrl(audio, pending).catch(() => {});
         }
-        playVoiceElement(audio, replayBtn, durationEl, { isUserClick: true });
+    });
+
+    replayBtn.addEventListener('click', () => {
+        if (replayBtn.dataset.busy === '1') return;
+        replayBtn.dataset.busy = '1';
+        playVoiceElement(audio, replayBtn, durationEl, { isUserClick: true })
+            .finally(() => { delete replayBtn.dataset.busy; });
     });
 
     messageElement.appendChild(playerName);

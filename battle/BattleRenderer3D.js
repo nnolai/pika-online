@@ -849,15 +849,43 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         return poolList[Math.floor(Math.random() * poolList.length)];
     }
 
+    _resolveCameraShotIndex(setting) {
+        if (setting === 'shot1') return 0;
+        if (setting === 'shot2') return 1;
+        if (setting === 'shot3') return 2;
+        return null;
+    }
+
+    _getOpeningEntrancePool() {
+        const idx = this._resolveCameraShotIndex(window.PlayerSettings?.opening_camera);
+        if (idx != null && BATTLE_ENTRANCE_POOLS[idx]) {
+            return JSON.parse(JSON.stringify(BATTLE_ENTRANCE_POOLS[idx]));
+        }
+        const randomIndex = Math.floor(Math.random() * BATTLE_ENTRANCE_POOLS.length);
+        return JSON.parse(JSON.stringify(BATTLE_ENTRANCE_POOLS[randomIndex]));
+    }
+
     _buildFollowupPool() {
         return [...POST_BATTLE_FOLLOWUP_POOLS];
     }
 
     _buildEntryRandomPool() {
+        const idx = this._resolveCameraShotIndex(window.PlayerSettings?.opening_camera);
+        if (idx != null && BATTLE_ENTRANCE_POOLS[idx]) {
+            return [{
+                name: `開場分鏡 shot${idx + 1}`,
+                kind: 'entrance_sequence',
+                shots: BATTLE_ENTRANCE_POOLS[idx],
+            }];
+        }
         return [...ENTRY_ORBIT_TEMPLATES];
     }
 
     _buildBattleCinematicPool() {
+        const idx = this._resolveCameraShotIndex(window.PlayerSettings?.battle_camera);
+        if (idx != null && BATTLE_ATTACK_CAMERA_POOLS[idx]) {
+            return [{ ...BATTLE_ATTACK_CAMERA_POOLS[idx], kind: 'attack' }];
+        }
         return [...BATTLE_CINEMATIC_POOLS];
     }
 
@@ -1746,11 +1774,11 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         const currentCam = { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z };
         const currentLook = { x: this.controls.target.x, y: this.controls.target.y, z: this.controls.target.z };
         
-        const randomIndex = Math.floor(Math.random() * BATTLE_ENTRANCE_POOLS.length);
-        const selectedEntrancePool = JSON.parse(JSON.stringify(BATTLE_ENTRANCE_POOLS[randomIndex]));
+        const selectedEntrancePool = this._getOpeningEntrancePool();
         const targetStartShot = selectedEntrancePool[0];
+        const openingSetting = window.PlayerSettings?.opening_camera || 'default';
         
-        console.log(`🎬 [3D渲染器] 按下取消：觸發 0.6 秒鏡頭拉回第 [${randomIndex + 1}] 號風格隨機開場運鏡！`);
+        console.log(`🎬 [3D渲染器] 按下取消：觸發 0.6 秒鏡頭拉回開場運鏡（opening_camera=${openingSetting}）！`);
         
         this.hasUserManipulatedCamera = false; 
 
@@ -1852,6 +1880,11 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
     }
 
     playAttackMenuTransition(units, onTransitionComplete, options = {}) {
+        if (window.PlayerSettings?.enemy_select_camera === 'off') {
+            console.log('🎬 [3D渲染器] enemy_select_camera=off：跳過選敵運鏡');
+            if (onTransitionComplete) onTransitionComplete();
+            return;
+        }
         this._playTargetMenuTransition(
             units,
             ATTACK_TARGET_CAMERA_SEQUENCE,

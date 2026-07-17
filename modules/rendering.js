@@ -588,6 +588,12 @@ export async function handleNpcClick(npc) {
             return;
         }
 
+        if (npc.action === 'daily_lottery') {
+            const { handleDailyLotteryClick } = await import('./daily_lottery.js');
+            await handleDailyLotteryClick(npc);
+            return;
+        }
+
         const lines = npc.lines || [];
         playNpcLines(npc, lines);
     } catch {

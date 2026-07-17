@@ -65,6 +65,7 @@ let dungeonCamPending = false;
 let zoomBaseline = null;
 let zoomCompletePending = false;
 let waterGoldGranted = false;
+let sealBallGranted = false;
 let stepUiBusy = false;
 let pendingStepId = null;
 let escortArrived = false;
@@ -81,7 +82,7 @@ const ESCORT_RESET_STEPS = [
     'learn_skill', 'adventure_quest',
 ];
 
-const BATTLE_TUTORIAL_STEPS = ['battle_start', 'battle_position', 'battle_attack'];
+const BATTLE_TUTORIAL_STEPS = ['battle_start', 'battle_attack', 'battle_item'];
 
 let battleWinLevelReady = false;
 let battleWonHandling = false;
@@ -243,6 +244,7 @@ function saveSession() {
             bpAddsThisStep,
             tutorialMapSteps,
             waterGoldGranted,
+            sealBallGranted,
             escortArrived,
             hospitalHpDone,
             hospitalPetDone,
@@ -818,11 +820,12 @@ async function handleMarkSoldTutorial() {
 
 function migrateSessionStep(step) {
     if (step === 'dungeon_camera') return 'dungeon_rotate';
+    if (step === 'battle_position') return 'battle_attack';
     return step;
 }
 
 function isAutoStep(stepId) {
-    return ['after_chief', 'equip_tip', 'zoom_done', 'party_formed', 'enter_map004', 'dungeon_tip', 'battle_start', 'battle_position', 'reward_ring'].includes(stepId);
+    return ['after_chief', 'equip_tip', 'zoom_done', 'party_formed', 'enter_map004', 'dungeon_tip', 'battle_start', 'reward_ring'].includes(stepId);
 }
 
 async function runStepUI(stepId) {
@@ -889,9 +892,15 @@ async function runStepUI(stepId) {
         if (!zoomHintEarly) setupStepHints(stepId);
 
         if (stepId === 'spawn_guide') spawnGuideNearPlayer();
-        if (stepId === 'party_formed') setupTutorialParty();
+        if (stepId === 'party_formed') {
+            setupTutorialParty();
+            await grantTutorialSealBall();
+        }
         if (stepId === 'follow_east') startFollowEast();
         if (stepId === 'walk_encounter') startWalkEncounterDemo();
+        if (stepId === 'battle_item') {
+            showBanner(getStepDialogue('battle_item')?.banner || '按「物品」→ 封印球 → 點敵人');
+        }
         if (stepId === 'water_intro') {
             await grantTutorialGold();
             await advanceStep();
@@ -1032,6 +1041,46 @@ async function grantTutorialGold() {
     }
 }
 
+async function grantTutorialSealBall() {
+    if (sealBallGranted) {
+        addChatMessage({ name: '系統' }, '🔮 已獲得 Lv1 封印球（教學獎勵）');
+        return;
+    }
+    const charId = getCharId();
+    const username = getUsername();
+    if (!charId || !username) return;
+    try {
+        const res = await fetch(`${API_BASE}/tutorial-grant-seal-ball`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ charId, username }),
+        });
+        const data = await res.json();
+        if (data.success || data.alreadyGranted) {
+            sealBallGranted = true;
+            addChatMessage({ name: '系統' }, '🔮 獲得 Lv1 封印球 ×1！');
+            saveSession();
+            try {
+                await window.BookSystem?.loadPlayerInventoryFromServer?.();
+            } catch (_) { /* ignore */ }
+        }
+    } catch (e) {
+        console.warn('[Tutorial] grant seal ball failed', e);
+    }
+}
+
+async function handleWaterBoughtDone() {
+    showBanner('✅ 已買齊 3 支水！');
+    clearSpotlight();
+    if (window.isInWellShop && typeof window.exitWellShop === 'function') {
+        window.exitWellShop();
+        await new Promise((r) => setTimeout(r, 900));
+    }
+    clearSpotlight();
+    escortArrived = false;
+    await advanceStep();
+}
+
 async function completeTutorial() {
     const charId = getCharId();
     const username = getUsername();
@@ -1164,9 +1213,16 @@ export function onTutorialEvent(event, payload) {
         void handleBattleWonTutorial(payload);
         return;
     }
-    if (event === 'battle_position' && currentStep === 'battle_position') { advanceStep(); return; }
     if (event === 'battle_attack' && currentStep === 'battle_attack') {
         showBanner('👆 點選敵人');
+        return;
+    }
+    if (event === 'battle_attack_rounds_done' && currentStep === 'battle_attack') {
+        void goToStep('battle_item');
+        return;
+    }
+    if (event === 'battle_item' && currentStep === 'battle_item') {
+        showBanner('👆 揀封印球 → 點敵人');
         return;
     }
     if (event === 'bp_done' && currentStep === 'add_bp') { advanceStep(); return; }
@@ -1258,8 +1314,7 @@ export function onTutorialEvent(event, payload) {
         waterTutorialPhase = 'browse';
         saveSession();
         if (waterBuyCount >= 3) {
-            showBanner('✅ 已買齊 3 支水！');
-            setTimeout(() => advanceStep(), 600);
+            void handleWaterBoughtDone();
         } else {
             showBanner(`💧 已買 ${waterBuyCount}/3 支，再買 ${3 - waterBuyCount} 支`);
             refreshWellShopSpotlight();
@@ -1427,7 +1482,7 @@ export function allowGameAction(action) {
         adventure_quest: ['adventure_quest'],
         pet_shop: ['pet_shop_intro'],
         armor_shop: ['passive_intro'],
-        battle_menu: ['battle_attack'],
+        battle_menu: ['battle_attack', 'battle_item'],
         book_equip: ['equip_gear'],
         book_pet: ['open_pets', 'deploy_pet'],
         book_bp: ['add_bp'],
@@ -1447,6 +1502,7 @@ export async function tryStartTutorial() {
         bpAddsThisStep = sess.bpAddsThisStep || 0;
         tutorialMapSteps = sess.tutorialMapSteps || 0;
         waterGoldGranted = sess.waterGoldGranted || false;
+        sealBallGranted = sess.sealBallGranted || false;
         escortArrived = sess.escortArrived || false;
         hospitalHpDone = sess.hospitalHpDone || false;
         hospitalPetDone = sess.hospitalPetDone || false;

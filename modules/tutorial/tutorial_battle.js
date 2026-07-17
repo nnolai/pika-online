@@ -18,7 +18,9 @@ export function buildTutorialBattleTierInfo() {
         }],
         minHeroExpGain: 5,
         disableFlee: true,
-        allowedMenus: ['attack'],
+        allowedMenus: ['attack', 'item'],
+        tutorialCaptureGuaranteed: true,
+        tutorialEnemyMinHp: 1,
     };
 }
 
