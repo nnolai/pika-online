@@ -15,7 +15,7 @@ const REFINEMENT_PCT_PER_LEVEL = 5;
 const BP_REFINEMENT_PER_LEVEL = 5;
 const MP_RECOVERY_BASE_PCT = 10;
 const MP_RECOVERY_PCT_PER_LEVEL = 4;
-const MP_RECOVERY_COOLDOWN_MS = 10 * 60 * 1000;
+const MP_RECOVERY_COOLDOWN_MS = 5 * 60 * 1000;
 const SKILL_MAX_LEVEL = 10;
 
 const SKILL_CATALOG = {
@@ -87,7 +87,7 @@ const SKILL_CATALOG = {
         skillKey: 'life_meditate', name: '冥想', category: 'life', subCategory: 'support',
         baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
         skillKind: 'meditate',
-        description: '非戰鬥專用。原地冥想回復 MP，回復量隨技能等級提升；每 10 分鐘可用一次。',
+        description: '非戰鬥專用。原地冥想回復 MP，回復量隨技能等級提升；每 5 分鐘可用一次。',
     },
     life_dark_ritual: {
         skillKey: 'life_dark_ritual', name: '黑暗儀式', category: 'life', subCategory: 'support',
@@ -303,7 +303,7 @@ const SKILL_CATALOG = {
         skillKey: 'life_mp_recovery', name: '魔力恢復', category: 'life', subCategory: 'support',
         baseMp: 0, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
         skillKind: 'mp_recovery',
-        description: '被動。每 10 分鐘自動回復自身 10% 上限 MP；每升 Lv 額外 +4% 回復比例。',
+        description: '被動。每 5 分鐘可回復自身 10% 上限 MP；每升 Lv 額外 +4% 回復比例。',
     },
     life_stamina_mastery: {
         skillKey: 'life_stamina_mastery', name: '體力精通', category: 'life', subCategory: 'mastery',

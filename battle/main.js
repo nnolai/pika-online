@@ -201,7 +201,12 @@ const COUNTER_STANCE_PRE_HIT_MS = 350;
 const COUNTER_STANCE_POST_HIT_MS = 100;
 const GROUP_MAGIC_SPLASH_DELAY_MS = 350;
 
-const delay = ms => new Promise(r => setTimeout(r, ms));
+function getBattlePlaybackSpeed() {
+    const n = Number(window.battlePlaybackSpeed);
+    if (!Number.isFinite(n)) return 1;
+    return Math.max(1, Math.min(3, Math.floor(n)));
+}
+const delay = ms => new Promise(r => setTimeout(r, Math.max(1, ms / getBattlePlaybackSpeed())));
 const clampPetScale = (v, fallback = 1) => {
     const n = Number(v);
     const base = Number.isFinite(n) ? n : Number(fallback);
@@ -487,8 +492,9 @@ export class GameController {
         this.commandQueue = [];
         this.currentDecisionIndex = 0;
         this.battleId = null;
-        this.partyBattle = false;
-        this.pvpBattle = false;
+        this.partyBattle = !!tierInfo?.partyBattle;
+        this.pvpBattle = !!tierInfo?.pvpBattle;
+        this.petLadder = !!tierInfo?.petLadder;
         this.partyLeaderId = null;
         this.controlledUnitId = null;
         this.partyMembers = [];
@@ -1245,6 +1251,15 @@ export class GameController {
     applyDecisionWindow(deadlineMs) {
         if (!deadlineMs || this._exitedBattle) return;
         this.pendingDecisionDeadlineMs = null;
+        if (this.petLadder) {
+            // 伺服器會自動推進回合；客戶端只隱藏選單並等待 timeline
+            this.gameState.phase = 'decision';
+            if (this.menuZone) this.menuZone.style.display = 'none';
+            if (this.gridWrapper) this.gridWrapper.style.display = 'none';
+            if (this.timerDisplayEl) this.timerDisplayEl.style.display = 'none';
+            this.waitingForTimeline = true;
+            return;
+        }
         this.startTurnCountdown(deadlineMs);
         this.startDecisionPhase();
     }
@@ -1273,7 +1288,12 @@ export class GameController {
         this._petSettlementResults = [];
         this.partyBattle = !!this.tierInfo?.partyBattle;
         this.pvpBattle = !!this.tierInfo?.pvpBattle;
+        this.petLadder = !!(this.tierInfo?.petLadder);
         this.partyLeaderId = this.tierInfo?.partyLeaderId || null;
+        if (this.petLadder) {
+            window.battlePlaybackSpeed = window.battlePlaybackSpeed || 1;
+            this.ensurePetLadderSpeedButtons();
+        }
         this.battleId = this.tierInfo?.battleId || null;
         this.partyMembers = Array.isArray(this.tierInfo?.partyMembers) ? this.tierInfo.partyMembers : [];
         this.enemyDefinitions = Array.isArray(this.tierInfo?.enemies) ? this.tierInfo.enemies : null;
@@ -1707,6 +1727,52 @@ export class GameController {
         this.gridWrapper.appendChild(btn);
     }
 
+    ensurePetLadderSpeedButtons() {
+        const container = document.getElementById('gameCanvas-container');
+        if (!container) return;
+        let bar = document.getElementById('pet-ladder-speed-bar');
+        if (bar) bar.remove();
+        bar = document.createElement('div');
+        bar.id = 'pet-ladder-speed-bar';
+        bar.style.cssText = [
+            'position:absolute', 'top:6px', 'right:6px', 'z-index:10050',
+            'display:flex', 'gap:4px', 'pointer-events:auto',
+        ].join(';');
+        const cur = getBattlePlaybackSpeed();
+        [1, 2, 3].forEach((spd) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = `${spd}X`;
+            btn.dataset.speed = String(spd);
+            btn.style.cssText = [
+                'min-width:36px', 'height:26px', 'padding:0 6px',
+                'border:1px solid #5c3a21', 'border-radius:4px',
+                'font:bold 12px "Microsoft JhengHei"',
+                'cursor:pointer',
+                spd === cur ? 'background:#b15b00;color:#fff' : 'background:rgba(245,230,196,0.92);color:#2b1a0a',
+            ].join(';');
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                window.battlePlaybackSpeed = spd;
+                bar.querySelectorAll('button').forEach((b) => {
+                    const s = Number(b.dataset.speed);
+                    b.style.background = s === spd ? '#b15b00' : 'rgba(245,230,196,0.92)';
+                    b.style.color = s === spd ? '#fff' : '#2b1a0a';
+                });
+                try { playBattleSfx('ui_click'); } catch (_) {}
+            };
+            bar.appendChild(btn);
+        });
+        container.appendChild(bar);
+        this.petLadderSpeedBar = bar;
+    }
+
+    removePetLadderSpeedButtons() {
+        const bar = document.getElementById('pet-ladder-speed-bar');
+        if (bar) bar.remove();
+        this.petLadderSpeedBar = null;
+    }
+
     createBattleMenu() {
         const container = document.getElementById('gameCanvas-container');
         
@@ -1727,7 +1793,10 @@ export class GameController {
         const gridWrapper = document.createElement('div');
         gridWrapper.id = 'battle-grid-wrapper';
         gridWrapper.style = "display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; height: 100%; pointer-events: auto;";
-        if (this.isGatherFleeOnly()) {
+        if (this.petLadder || this.tierInfo?.petLadder) {
+            // 寵物天梯：無主角指令選單
+            this.gridWrapper = gridWrapper;
+        } else if (this.isGatherFleeOnly()) {
             this.gridWrapper = gridWrapper;
             this.buildGatherFleeGrid();
         } else {
@@ -1761,6 +1830,9 @@ export class GameController {
         this.menuZone = menuZone;
         this.gridWrapper = gridWrapper;
         this.cancelButton = cancelBtn;
+        if (this.petLadder || this.tierInfo?.petLadder) {
+            this.ensurePetLadderSpeedButtons();
+        }
     }
 
     startDecisionPhase() {
@@ -3067,6 +3139,31 @@ export class GameController {
         const activePet = this.tierInfo?.pet || window.player?.active_pet;
         const petName = activePet?.name || activePet?.pet_name || '寵物';
 
+        if (this.petLadder && this.endPayload) {
+            const mine = Array.isArray(this.endPayload.settlements)
+                ? this.endPayload.settlements.find(s => s.socketId === window.myId)
+                : null;
+            const result = this.endPayload.petLadderResult || {};
+            return {
+                win: !!this.endPayload.win,
+                heroName,
+                petName: '寵物天梯',
+                heroExp: 0,
+                petExp: 0,
+                heroKills: 0,
+                petKills: 0,
+                heroLeveledUp: false,
+                petLeveledUp: false,
+                lootItems: [],
+                skillExpReport: [],
+                pvpBattle: true,
+                petLadder: true,
+                goldAwarded: mine?.goldAwarded ?? result.goldAwarded ?? 0,
+                defensePending: mine?.defensePending ?? result.defensePending ?? 0,
+                ranksChanged: !!(mine?.ranksChanged ?? result.ranksChanged),
+            };
+        }
+
         if (this.pvpBattle && this.endPayload) {
             return {
                 win: !!this.endPayload.win,
@@ -3214,6 +3311,19 @@ export class GameController {
     }
 
     _buildBattleResultHtml(summary) {
+        if (summary.petLadder) {
+            const lines = [];
+            if (summary.win) {
+                lines.push(summary.goldAwarded > 0 ? `挑戰成功！獲得 ${summary.goldAwarded}G` : '挑戰成功！');
+                if (summary.ranksChanged) lines.push('天梯位置已更新');
+                else lines.push('位置維持不變');
+            } else {
+                lines.push('挑戰失敗');
+                if (summary.defensePending > 0) lines.push(`對手獲得守層獎勵 ${summary.defensePending}G（待領）`);
+                if (summary.ranksChanged) lines.push('天梯位置已對調');
+            }
+            return `<div class="br-empty">${lines.join('<br>')}</div>`;
+        }
         if (summary.pvpBattle) {
             return '<div class="br-empty">切磋結束（不結算 HP/MP/EXP）</div>';
         }
@@ -3315,9 +3425,11 @@ export class GameController {
             const overlay = document.createElement('div');
             overlay.id = 'battle-result-overlay';
             const titleClass = summary.win ? '' : ' defeat';
-            const titleText = summary.pvpBattle
-                ? (summary.win ? '切磋勝利！' : '切磋落敗')
-                : (summary.win ? '勝利！' : '戰敗');
+            const titleText = summary.petLadder
+                ? (summary.win ? '天梯勝利！' : '天梯落敗')
+                : summary.pvpBattle
+                    ? (summary.win ? '切磋勝利！' : '切磋落敗')
+                    : (summary.win ? '勝利！' : '戰敗');
 
             const bodyHtml = this._buildBattleResultHtml(summary);
 
@@ -4147,7 +4259,11 @@ export class GameController {
             if (typeof window.sendPlayerState === 'function' && window.player) {
                 window.sendPlayerState({ ...window.player, mp: data.mp, hp: data.hp ?? window.player.hp });
             }
-            const toast = data.message || `採集成功，得到 ${data.itemName || '素材'} x1`;
+            const expGain = Number(data.skillExpGained) || 0;
+            let toast = data.message || `採集成功，得到 ${data.itemName || '素材'} x${data.qty || 1}`;
+            if (expGain > 0 && !/技能EXP/.test(toast)) {
+                toast += `，技能EXP +${expGain}`;
+            }
             try {
                 const { addSystemChatMessage } = await import('../modules/chat.js');
                 addSystemChatMessage(toast);
@@ -5834,6 +5950,7 @@ export class GameController {
                 computeHitDamage: () => computeQiBulletDamageWithCrit(attacker, target, Math.random, physOpts),
                 deferDeath: true,
                 deferHpUpdate: true,
+                skipCounter: true, // 氣功彈屬遠攻，不可被反擊
             });
             hpResolved = true;
             hit = {
@@ -6869,7 +6986,19 @@ export class GameController {
         const summary = this.buildBattleResultSummary(win);
         await this.showBattleResultOverlay(summary);
 
-        if (this.pvpBattle && !isFled) {
+        if (this.petLadder && !isFled) {
+            if (summary.win && summary.goldAwarded > 0 && window.player) {
+                window.player.gold = (Number(window.player.gold) || 0) + Number(summary.goldAwarded);
+            }
+            try {
+                const { addSystemChatMessage } = await import('../modules/chat.js');
+                const resultText = summary.win ? '勝利' : '落敗';
+                const goldNote = summary.win && summary.goldAwarded
+                    ? `，獲得 ${summary.goldAwarded}G`
+                    : '';
+                addSystemChatMessage(`寵物天梯：${resultText}${goldNote}`);
+            } catch (e) { /* ignore */ }
+        } else if (this.pvpBattle && !isFled) {
             try {
                 const { addSystemChatMessage } = await import('../modules/chat.js');
                 const resultText = summary.win ? '勝利' : '落敗';
@@ -6886,27 +7015,31 @@ export class GameController {
         }
         this.shutdownBattleCanvas();
 
+        if (this.petLadder || window._petLadderBattleActive) {
+            window._petLadderBattleActive = false;
+            this.removePetLadderSpeedButtons();
+            if (typeof window.refreshWindmillShopAfterBattle === 'function') {
+                try { await window.refreshWindmillShopAfterBattle(); } catch (e) { /* ignore */ }
+            }
+        }
+
         if (win && this.tierInfo?.floor5GuardBattle
             && window.currentMapConfig?.mapId === 'map004'
-            && window.currentMapConfig.currentLevel === 5
             && typeof window.currentMapConfig.onFloor5GuardVictory === 'function') {
             window.currentMapConfig.onFloor5GuardVictory();
         }
         if (win && this.tierInfo?.floor10GuardBattle
             && window.currentMapConfig?.mapId === 'map004'
-            && window.currentMapConfig.currentLevel === 10
             && typeof window.currentMapConfig.onFloor10GuardVictory === 'function') {
             window.currentMapConfig.onFloor10GuardVictory();
         }
         if (win && this.tierInfo?.floor15GuardBattle
             && window.currentMapConfig?.mapId === 'map004'
-            && window.currentMapConfig.currentLevel === 15
             && typeof window.currentMapConfig.onFloor15GuardVictory === 'function') {
             window.currentMapConfig.onFloor15GuardVictory();
         }
         if (win && this.tierInfo?.floor20GuardBattle
             && window.currentMapConfig?.mapId === 'map004'
-            && window.currentMapConfig.currentLevel === 20
             && typeof window.currentMapConfig.onFloor20GuardVictory === 'function') {
             window.currentMapConfig.onFloor20GuardVictory();
         }
@@ -6923,6 +7056,7 @@ export class GameController {
             this.resultOverlayEl.remove();
             this.resultOverlayEl = null;
         }
+        this.removePetLadderSpeedButtons();
         const bcvs = document.getElementById(this.renderer?.canvas?.id || 'battleCanvas');
         if (bcvs) bcvs.style.display = 'none';
         if (this.timerDisplayEl) this.timerDisplayEl.style.display = 'none';

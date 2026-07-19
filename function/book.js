@@ -3762,11 +3762,11 @@ function initBookSystem() {
                     if (cs.hpBonus) extra += ' · HP上限 +' + cs.hpBonus;
                     if (cs.defBonus) extra += ' · 防禦 +' + cs.defBonus;
                     if (cs.appraiseMaxLvl) extra = ' · 可鑑 Lv' + cs.appraiseMaxLvl;
-                    if (cs.meditateMp) extra = ' · 冥想 +' + cs.meditateMp + ' MP · 冷卻10分';
+                    if (cs.meditateMp) extra = ' · 冥想 +' + cs.meditateMp + ' MP · 冷卻5分';
                     if (cs.darkRitualHint) extra = ' · ' + cs.darkRitualHint;
                     if (cs.gatherHint) extra = ' · ' + cs.gatherHint;
                     if (cs.craftHint) extra = ' · ' + cs.craftHint;
-                    if (cs.recoveryPct) extra = ' · 回復 ' + cs.recoveryPct + '%上限MP · 冷卻10分';
+                    if (cs.recoveryPct) extra = ' · 回復 ' + cs.recoveryPct + '%上限MP · 冷卻5分';
                     if (cs.hitPct) extra = ' · 命中 +' + cs.hitPct + '%';
                     if (cs.evadePct) extra = ' · 閃避 +' + cs.evadePct + '%';
                     if (cs.critPct) extra = ' · 暴擊 +' + cs.critPct + '%';
@@ -4126,6 +4126,10 @@ function initBookSystem() {
                     alert('連線未就緒');
                 }
                 return;
+            }
+
+            if (skillKey === 'life_meditate' || skillKey === 'life_mp_recovery') {
+                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
             }
 
             try {

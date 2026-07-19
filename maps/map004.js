@@ -321,13 +321,13 @@ function generateAuthoritativeLayer5() {
 
 function resolveThemeIndex(level) {
     if (level === 5) return 5;
-    if (level >= 6 && level <= 20) return level;
+    if (level >= 6 && level <= 21) return level;
     return level;
 }
 
 function resolveLayerGenerator(level) {
     if (level === 5) return generateAuthoritativeLayer5;
-    if (level >= 6 && level <= 20) {
+    if (level >= 6 && level <= 21) {
         const deepGen = resolveDeepLayerGenerator(level);
         if (deepGen) return deepGen;
     }
@@ -687,6 +687,7 @@ export const map004Config = {
         18: DEEP_ELEMENT_THEMES[18],
         19: DEEP_ELEMENT_THEMES[19],
         20: DEEP_ELEMENT_THEMES[20],
+        21: DEEP_ELEMENT_THEMES[21],
     },
     collisionMapData: [],
     wallSeedData: [],
@@ -886,6 +887,14 @@ export const map004Config = {
             monsters: ['monster_016', 'monster_028', 'monster_027', 'monster_021', 'monster_019'],
             quantity: [3, 6],
             level: 20,
+        },
+        '21': {
+            rate: 0.06,
+            monsters: ['monster_016', 'monster_028', 'monster_027', 'monster_021', 'monster_019'],
+            featuredMonster: 'monster_016',
+            featuredRate: 0.8,
+            quantity: [3, 6],
+            level: 21,
         },
     },
     loadedChunks: new Set(),
@@ -2072,10 +2081,8 @@ export const map004Config = {
         if (this.floor10BossCleared) return;
         this.floor10BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第十層地下城！返去安全村莊！');
-        if (typeof window.executeMapTransition === 'function') {
-            window.executeMapTransition('map003', 48, 26);
-        }
+        alert('🎉 恭喜征服第十層地下城！進入第 11 層！');
+        this.ascendToFloor(11, { silent: true });
     },
 
     getFloor15GuardTierInfo: function() {
@@ -2109,7 +2116,8 @@ export const map004Config = {
         if (this.floor15BossCleared) return;
         this.floor15BossCleared = true;
         this.disposeFloorNpcs();
-        this.ascendToFloor(16);
+        alert('🎉 恭喜征服第十五層地下城！進入第 16 層！');
+        this.ascendToFloor(16, { silent: true });
     },
 
     getFloor20GuardTierInfo: function() {
@@ -2143,10 +2151,8 @@ export const map004Config = {
         if (this.floor20BossCleared) return;
         this.floor20BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第二十層地下城！返去安全村莊！');
-        if (typeof window.executeMapTransition === 'function') {
-            window.executeMapTransition('map003', 48, 26);
-        }
+        alert('🎉 恭喜征服第二十層地下城！進入第 21 層！');
+        this.ascendToFloor(21, { silent: true });
     },
 
     disposePortalSprite: function() {
@@ -3125,7 +3131,7 @@ export const map004Config = {
     checkPortalTrigger: function(x, y) {
         if (this.currentLevel === 5 || this.currentLevel === 10 || this.currentLevel === 15 || this.currentLevel === 20 || !this.nextLevelPortal.active) return;
         if (x !== this.nextLevelPortal.gridX || y !== this.nextLevelPortal.gridY) return;
-        if (this.currentLevel < 20) {
+        if (this.currentLevel < 21) {
             this.ascendToFloor(this.currentLevel + 1);
         }
     },

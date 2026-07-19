@@ -59,5 +59,7 @@ export const map003Config = {
         { type: 'armor_shop', x: 31, y: 18 },
         { type: 'grocery_shop', x: 15, y: 32 },
         { type: 'bank_shop', x: 40, y: 11 },
+        { type: 'windmill_shop', x: 12, y: 14 },
+        { type: 'windmill_shop', x: 13, y: 14 },
     ]
 };

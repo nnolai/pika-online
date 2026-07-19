@@ -33,6 +33,7 @@ export const DEEP_ELEMENT_THEMES = {
     18: { name: '曜紅', wall: '#ff5566', wallDark: '#2b090f', floor: '#17070a' },
     19: { name: '金砂', wall: '#ffd24a', wallDark: '#2b2108', floor: '#1b1507' },
     20: { name: '終焉', wall: '#ff3bd1', wallDark: '#290822', floor: '#160712' },
+    21: { name: '余燼', wall: '#ff8a3b', wallDark: '#2a1208', floor: '#170c08' },
 };
 
 export const DEEP_FLOOR_PORTAL_CANDIDATES = {
@@ -50,6 +51,8 @@ export const DEEP_FLOOR_PORTAL_CANDIDATES = {
     17: [[90, 90], [12, 12], [50, 92]],
     18: [[90, 14], [14, 90], [50, 86]],
     19: [[88, 50], [50, 88], [12, 86]],
+    20: [[86, 14], [14, 86], [90, 50]],
+    21: [[90, 88], [12, 14], [50, 90]],
 };
 
 export function generateAuthoritativeLayer6() {
@@ -283,6 +286,23 @@ export function generateAuthoritativeLayer20() {
     return grid;
 }
 
+export function generateAuthoritativeLayer21() {
+    const W = 100, H = 100;
+    const grid = makeBorderedGrid(W, H);
+    for (let r = 2; r < H - 2; r++) {
+        for (let c = 2; c < W - 2; c++) {
+            if (Math.abs(r - c) === 12 && r > 10 && r < 90) grid[r][c] = 1;
+            if (Math.abs((r + c) - 100) === 12 && r > 10 && r < 90) grid[r][c] = 1;
+            if ((r * 5 + c * 7) % 23 === 0 && r > 8 && r < 92 && c > 8 && c < 92) grid[r][c] = 1;
+            if (r % 11 === 0 && c > 10 && c < 90) grid[r][c] = 1;
+        }
+    }
+    carveArena(grid, 42, 42, 58, 58);
+    carveArena(grid, 3, 3, 10, 10);
+    carveArena(grid, 86, 46, 95, 54);
+    return grid;
+}
+
 const DEEP_GENERATORS = {
     6: generateAuthoritativeLayer6,
     7: generateAuthoritativeLayer7,
@@ -299,6 +319,7 @@ const DEEP_GENERATORS = {
     18: generateAuthoritativeLayer18,
     19: generateAuthoritativeLayer19,
     20: generateAuthoritativeLayer20,
+    21: generateAuthoritativeLayer21,
 };
 
 export function resolveDeepLayerGenerator(level) {
@@ -306,6 +327,6 @@ export function resolveDeepLayerGenerator(level) {
 }
 
 export function resolveDeepThemeIndex(level) {
-    if (level >= 6 && level <= 20) return level;
+    if (level >= 6 && level <= 21) return level;
     return null;
 }

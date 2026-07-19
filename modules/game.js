@@ -1,4 +1,4 @@
-import { connectToServer, sendPlayerState, sendBattleStatus, onPlayersUpdated, onPlayerDisconnected, onConnectionLost, onChat, onChatVoice, onPartyEncounterStart, onPvpBattleStart, onPvpError, onPvpNotify, onBattleTimeline, onBattleDecisionOpen, myId, allPlayers, updateRemotePlayers, sendMove, getRemotePlayerInterpolation, getOnlineRosterForDisplay, setConnectionStatusUI } from './network.js';
+import { connectToServer, sendPlayerState, sendBattleStatus, onPlayersUpdated, onPlayerDisconnected, onConnectionLost, onChat, onChatVoice, onPartyEncounterStart, onPvpBattleStart, onPetLadderBattleStart, onPvpError, onPvpNotify, onBattleTimeline, onBattleDecisionOpen, myId, allPlayers, updateRemotePlayers, sendMove, getRemotePlayerInterpolation, getOnlineRosterForDisplay, setConnectionStatusUI } from './network.js';
 import * as network from './network.js';
 import { renderLoop, captureBattleBackground, isSnapshotMostlyBlank, onPlayerListUpdate, removePlayerSprite, setMap003CloudCanvasVisible } from './rendering.js';
 import { initPlayer, player, setMapTransitionCallback, updatePlayerMovement, interpolatePlayerPosition, initInput, checkEncounter, joyInput } from './player.js';
@@ -16,7 +16,7 @@ import { GameController } from '../battle/main.js';
 import { MonsterDB } from '../battle/MonsterDB.js';
 import { resolveBeastKingDeployPets } from '../battle/BattleEngine.js';
 import { BattleTransitionEffects } from '../battle/battle_transition_effects.js';
-import { initHospital, startHospitalEntry, exitHospital, initWeaponShop, startWeaponShopEntry, exitWeaponShop, initMagicShop, startMagicShopEntry, exitMagicShop, initAdventureShop, startAdventureShopEntry, exitAdventureShop, initWellShop, openWellShop, exitWellShop, initItemShop, startItemShopEntry, exitItemShop, initPetShop, startPetShopEntry, exitPetShop, initArmorShop, startArmorShopEntry, exitArmorShop, initGroceryShop, startGroceryShopEntry, exitGroceryShop, initBankShop, startBankShopEntry, exitBankShop } from './shop_registry.js';
+import { initHospital, startHospitalEntry, exitHospital, initWeaponShop, startWeaponShopEntry, exitWeaponShop, initMagicShop, startMagicShopEntry, exitMagicShop, initAdventureShop, startAdventureShopEntry, exitAdventureShop, initWellShop, openWellShop, exitWellShop, initItemShop, startItemShopEntry, exitItemShop, initPetShop, startPetShopEntry, exitPetShop, initArmorShop, startArmorShopEntry, exitArmorShop, initGroceryShop, startGroceryShopEntry, exitGroceryShop, initBankShop, startBankShopEntry, exitBankShop, initWindmillShop, startWindmillShopEntry, exitWindmillShop } from './shop_registry.js';
 import { initGuardQuest } from './guard_quest.js';
 import { getAdvTitleLabel } from './adventure_rank.js';
 import { returnToGameplay, playReloginFadeIn } from './relogin.js';
@@ -202,6 +202,7 @@ export async function startBattle(tierInfo) {
         battleId: tierInfo.battleId || null,
         partyBattle,
         pvpBattle: tierInfo.pvpBattle || false,
+        petLadder: tierInfo.petLadder || false,
         partyLeaderId: tierInfo.partyLeaderId || null,
         partyMembers: Array.isArray(tierInfo.partyMembers) ? tierInfo.partyMembers : [],
         monsters: tierInfo.monsters || encounter.monsters,
@@ -210,6 +211,11 @@ export async function startBattle(tierInfo) {
         rate: tierInfo.rate || encounter.rate,
         enemies: tierInfo.enemies || encounter.enemies,
         units: Array.isArray(tierInfo.units) ? tierInfo.units : [],
+        floor5GuardBattle: !!(tierInfo.floor5GuardBattle || encounter.floor5GuardBattle),
+        floor10GuardBattle: !!(tierInfo.floor10GuardBattle || encounter.floor10GuardBattle),
+        floor15GuardBattle: !!(tierInfo.floor15GuardBattle || encounter.floor15GuardBattle),
+        floor20GuardBattle: !!(tierInfo.floor20GuardBattle || encounter.floor20GuardBattle),
+        guaranteedPassItemId: tierInfo.guaranteedPassItemId || encounter.guaranteedPassItemId || null,
     };
     
     const snap = await captureBattleBackground();
@@ -257,6 +263,15 @@ const bgmSource = document.getElementById('bgm-source');
 let previousBgmSrc = null;
 let bgmPlayGen = 0;
 let bgmDesiredSrc = null;
+/** iOS: play() often rejects until a real user gesture; retry on next unlock. */
+let bgmNeedsResume = false;
+if (bgm) {
+    try {
+        bgm.setAttribute('playsinline', 'true');
+        bgm.setAttribute('webkit-playsinline', 'true');
+        bgm.playsInline = true;
+    } catch (_) { /* ignore */ }
+}
 
 function applyBgmVolumeToElement() {
     if (!bgm) return;
@@ -293,7 +308,9 @@ function setBgmSource(musicSrc) {
         applyBgmVolumeToElement();
         const p = bgm.play();
         if (p && typeof p.then === 'function') {
-            p.catch(() => {});
+            p.then(() => { bgmNeedsResume = false; }).catch(() => { bgmNeedsResume = true; });
+        } else {
+            bgmNeedsResume = !!bgm.paused;
         }
     };
 
@@ -366,6 +383,7 @@ function restoreMapBGM() {
     }
 }
 
+window.playBGM = playBGM;
 window.playBattleBGM = playBattleBGM;
 window.restoreMapBGM = restoreMapBGM;
 window.applyBgmVolumeToElement = applyBgmVolumeToElement;
@@ -601,6 +619,9 @@ async function initGame() {
         initBankShop();
         window.startBankShopEntry = startBankShopEntry;
         window.exitBankShop = exitBankShop;
+        initWindmillShop();
+        window.startWindmillShopEntry = startWindmillShopEntry;
+        window.exitWindmillShop = exitWindmillShop;
         initGuardQuest();
         setMapTransitionCallback(executeMapTransition);
         initPlayerCounter();
@@ -641,6 +662,19 @@ async function initGame() {
             sendBattleStatus(true);
             if (window.player) sendPlayerState({ ...window.player, isBattling: true });
             startBattle({ ...payload, pvpBattle: true, partyBattle: true });
+        });
+        onPetLadderBattleStart((payload) => {
+            window.isBattling = true;
+            window._petLadderBattleActive = true;
+            if (typeof window.setBattleBubbleEmoji === 'function') window.setBattleBubbleEmoji('🗼');
+            sendBattleStatus(true);
+            if (window.player) sendPlayerState({ ...window.player, isBattling: true });
+            startBattle({
+                ...payload,
+                pvpBattle: true,
+                partyBattle: true,
+                petLadder: true,
+            });
         });
         onPvpError((message) => window.ActionSystem?.onPvpError?.(message));
         onPvpNotify(async (data) => {
@@ -840,24 +874,25 @@ function gameLoop(timestamp) {
 function unlockAudio() {
     window.__pikaAudioUnlocked = true;
     applyBgmVolumeToElement();
-    const startBgm = () => {
-        if (window.isBattling) {
-            if (typeof window.playBattleBGM === 'function') window.playBattleBGM();
-            return;
+    // Kick SFX unlock first (silent HTML clip) — still inside the gesture stack.
+    if (typeof window.unlockSfxAudio === 'function') {
+        try { window.unlockSfxAudio(); } catch (_) {}
+    }
+    // BGM must start synchronously in the gesture call stack (iOS Safari).
+    // Do not defer behind AudioContext.resume() promises.
+    if (window.isBattling) {
+        if (typeof window.playBattleBGM === 'function') window.playBattleBGM();
+    } else if (window.currentMapConfig?.mapId) {
+        playBGM(window.currentMapConfig.mapId);
+    } else if (bgmDesiredSrc) {
+        setBgmSource(bgmDesiredSrc);
+    } else if (bgmNeedsResume && bgm?.paused && bgm.readyState >= 2) {
+        applyBgmVolumeToElement();
+        const p = bgm.play();
+        if (p && typeof p.then === 'function') {
+            p.then(() => { bgmNeedsResume = false; }).catch(() => { bgmNeedsResume = true; });
         }
-        if (window.currentMapConfig?.mapId) {
-            playBGM(window.currentMapConfig.mapId);
-        } else if (bgmDesiredSrc) {
-            setBgmSource(bgmDesiredSrc);
-        }
-    };
-    // Resume Web Audio if possible; BGM stays on HTML <audio> (mobile-safe).
-    const unlockSfx = typeof window.unlockSfxAudio === 'function'
-        ? window.unlockSfxAudio()
-        : Promise.resolve();
-    Promise.resolve(unlockSfx).finally(() => {
-        startBgm();
-    });
+    }
     // Keep gesture listeners: first unlock often races autoplay / map not ready.
 }
 window.addEventListener('pointerdown', unlockAudio);

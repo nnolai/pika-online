@@ -11,7 +11,7 @@ import {
     getRemotePlayersForRender,
     REMOTE_IDLE_DELAY_MS
 } from './network.js';
-import { processedSprites, map006Img, initMode7Assets } from './mode7.js';
+import { processedSprites, map006Img, map003WindmillImg, initMode7Assets } from './mode7.js';
 import { heroConfig as cfg } from '../model/player_move.js';
 import { updateLocationHud } from './hud.js';
 import { PetRenderer, resolvePetSkin } from '../pet/pet_renderer.js';
@@ -27,7 +27,7 @@ import {
     clearPartyTrainVisualState,
     gridDeltaToView
 } from './party_train_visual.js';
-import { drawDynamicSky, drawMap003CloudsInSky } from './sky.js';
+import { drawDynamicSky, drawMap003CloudsInSky, getMap003WindState } from './sky.js';
 import { getAdvTitleLabel } from './adventure_rank.js';
 
 const canvas = document.getElementById('gCanvas');
@@ -1233,6 +1233,15 @@ export function renderLoop(timestamp, renderOptions = {}) {
             timestamp: now
         });
 
+        // 風車扇葉：同塔身底錨投影 (536, 618)，本地偏移到樞紐 (536, 416) 再自轉
+        renderEntities.push({
+            type: 'windmill_blades',
+            worldX: 536,
+            worldY: 618.5,
+            hubOffsetY: 416 - 618,
+            timestamp: now
+        });
+
         renderEntities.sort((a, b) => a.worldY - b.worldY);
 
         renderEntities.forEach(ent => {
@@ -1252,10 +1261,10 @@ export function renderLoop(timestamp, renderOptions = {}) {
 
             const dW = standardWidth; const dH = standardHeight;
 
-            if (ent.type === 'building') {
+            if (ent.type === 'building' || ent.type === 'windmill_blades') {
                 const distY = ent.worldY - player.pixelY;
                 const distX = Math.abs(ent.worldX - player.pixelX);
-                const objectWidth = ent.data.sw;
+                const objectWidth = ent.type === 'building' ? ent.data.sw : (map003WindmillImg.naturalWidth || 180);
                 const isOccludedHorizontally = distX < objectWidth / 1.5;
                 const isInFront = distY > 0;
                 if (isInFront && isOccludedHorizontally) {
@@ -1331,6 +1340,18 @@ export function renderLoop(timestamp, renderOptions = {}) {
                  drawCtx.restore();
             } else if (ent.type === 'portal') {
                 drawMagicPortal(drawCtx, ent.timestamp);
+            } else if (ent.type === 'windmill_blades') {
+                if (drawCtx.globalAlpha > 0 && map003WindmillImg.complete && map003WindmillImg.naturalWidth > 0) {
+                    const wind = getMap003WindState(W);
+                    // 東(dirX+1)順時針、西(dirX-1)逆時針；轉速跟雲 basePxPerSec
+                    const RAD_PER_PX = 0.014;
+                    const angle = wind.dirX * wind.basePxPerSec * RAD_PER_PX * (ent.timestamp / 1000);
+                    const bw = map003WindmillImg.naturalWidth;
+                    const bh = map003WindmillImg.naturalHeight;
+                    drawCtx.translate(0, ent.hubOffsetY);
+                    drawCtx.rotate(angle);
+                    drawCtx.drawImage(map003WindmillImg, -bw / 2, -bh / 2, bw, bh);
+                }
             }
             drawCtx.restore();
         });

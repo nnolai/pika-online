@@ -10,6 +10,7 @@ export const SHOP_MUTEX_FLAGS = [
     ['isInArmorShop', 'armorShopEntryLock'],
     ['isInGroceryShop', 'groceryShopEntryLock'],
     ['isInBankShop', 'bankShopEntryLock'],
+    ['isInWindmillShop', 'windmillShopEntryLock'],
 ];
 
 export function isAnyShopBlocking(excludeKeys = []) {

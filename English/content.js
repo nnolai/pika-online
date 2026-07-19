@@ -1393,8 +1393,8 @@ window.PIKA_EN = {
     "life_meditate": {
       "from": "冥想",
       "name": "Meditate",
-      "descFrom": "非戰鬥專用。原地冥想回復 MP，回復量隨技能等級提升；每 10 分鐘可用一次。",
-      "description": "Non-combat. Meditate to restore MP; amount scales with skill level. Once every 10 minutes."
+      "descFrom": "非戰鬥專用。原地冥想回復 MP，回復量隨技能等級提升；每 5 分鐘可用一次。",
+      "description": "Non-combat. Meditate to restore MP; amount scales with skill level. Once every 5 minutes."
     },
     "life_dark_ritual": {
       "from": "黑暗儀式",
@@ -1537,8 +1537,8 @@ window.PIKA_EN = {
     "life_mp_recovery": {
       "from": "魔力恢復",
       "name": "MP Recovery",
-      "descFrom": "被動。每 10 分鐘自動回復自身 10% 上限 MP；每升 Lv 額外 +4% 回復比例。",
-      "description": "Passive. Recover 10% max MP every 10 min; +4% per level."
+      "descFrom": "被動。每 5 分鐘可回復自身 10% 上限 MP；每升 Lv 額外 +4% 回復比例。",
+      "description": "Passive. Recover 10% max MP every 5 min; +4% per level."
     },
     "life_stamina_mastery": {
       "from": "體力精通",
@@ -2387,10 +2387,10 @@ window.PIKA_EN = {
     "鑑定": "Appraise",
     "生活技能。鑑定未鑑定物品的等級與屬性（道具店學習）。": "Life skill. Appraise unidentified items (learn at item shop).",
     "冥想": "Meditate",
-    "非戰鬥專用。原地冥想回復 MP，回復量隨技能等級提升；每 10 分鐘可用一次。": "Non-combat. Meditate to restore MP; amount scales with skill level. Once every 10 minutes.",
-    "非戰鬥原地回復 MP，每 10 分鐘可用一次": "Non-combat MP restore; once every 10 minutes",
-    "MP 0 · 冥想回魔 · 每10分鐘一次": "MP 0 · Meditate · once per 10 min",
-    "冷卻10分": "10 min CD",
+    "非戰鬥專用。原地冥想回復 MP，回復量隨技能等級提升；每 5 分鐘可用一次。": "Non-combat. Meditate to restore MP; amount scales with skill level. Once every 5 minutes.",
+    "非戰鬥原地回復 MP，每 5 分鐘可用一次": "Non-combat MP restore; once every 5 minutes",
+    "MP 0 · 冥想回魔 · 每5分鐘一次": "MP 0 · Meditate · once per 5 min",
+    "冷卻5分": "5 min CD",
     "黑暗儀式": "Dark Ritual",
     "消耗 MP 10。於 map004 原地施展，立即觸發遇敵（黑暗儀式）。": "Costs 10 MP. Cast on map004 to trigger an encounter.",
     "伐木": "Logging",
@@ -2420,7 +2420,7 @@ window.PIKA_EN = {
     "魔力精通": "Magic Mastery",
     "被動。MP 上限 +150／Lv；每場戰鬥結算 +10 技能 EXP。": "Passive. Max MP +150 per level. +10 skill EXP per battle.",
     "魔力恢復": "MP Recovery",
-    "被動。每 10 分鐘自動回復自身 10% 上限 MP；每升 Lv 額外 +4% 回復比例。": "Passive. Recover 10% max MP every 10 min; +4% per level.",
+    "被動。每 5 分鐘可回復自身 10% 上限 MP；每升 Lv 額外 +4% 回復比例。": "Passive. Recover 10% max MP every 5 min; +4% per level.",
     "體力精通": "Stamina Mastery",
     "被動。HP 上限 +70／Lv；每場戰鬥結算 +10 技能 EXP。": "Passive. Max HP +70 per level. +10 skill EXP per battle.",
     "命中精修": "Hit Refinement",

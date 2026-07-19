@@ -53,9 +53,9 @@
         out = out.replace(/ · MP上限 \+(\d+(?:–\d+)?)/g, ' · Max MP +$1');
         out = out.replace(/ · HP上限 \+(\d+(?:–\d+)?)/g, ' · Max HP +$1');
         out = out.replace(/ · 可鑑 Lv(\d+)/g, ' · Appraise Lv$1');
-        out = out.replace(/ · 冥想 \+(\d+) MP · 冷卻10分/g, ' · Meditate +$1 MP · 10 min CD');
+        out = out.replace(/ · 冥想 \+(\d+) MP · 冷卻5分/g, ' · Meditate +$1 MP · 5 min CD');
         out = out.replace(/ · 冥想 \+(\d+) MP/g, ' · Meditate +$1 MP');
-        out = out.replace(/ · 冷卻10分/g, ' · 10 min CD');
+        out = out.replace(/ · 冷卻5分/g, ' · 5 min CD');
         out = out.replace(/ · map004 伐木採集/g, ' · Gather wood on map004');
         out = out.replace(/ · map004 挖礦採集/g, ' · Gather ore on map004');
         out = out.replace(/ · 原地遇敵（map004）/g, ' · Trigger encounter (map004)');

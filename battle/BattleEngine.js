@@ -527,8 +527,8 @@ export function resolveCounterChain(initialAttacker, initialDefender, rng = Math
     };
     const setProjHp = (u, hp) => projectedHp.set(getUnitId(u), Math.max(0, Math.floor(hp)));
 
-    // 弓遠攻：敵人唔反擊；着弓嘅單位自己亦唔反擊
-    if (isRangedWeapon(initialAttacker)) return chain;
+    // 遠攻（弓／氣功彈等）：敵人唔反擊；着弓嘅單位自己亦唔反擊
+    if (options.skipCounter || isRangedWeapon(initialAttacker)) return chain;
 
     let counterer = initialDefender;
     let target = initialAttacker;
@@ -634,12 +634,13 @@ export function applyMeleePhysicalHit(attacker, defender, rng = Math.random, opt
 
     const projectedAfter = missed ? hpBefore : Math.max(0, hpBefore - dmg);
     const counterDeferHp = deferHpUpdate || deferDeath;
-    const counterChain = projectedAfter > 0
+    const counterChain = (!options.skipCounter && projectedAfter > 0)
         ? resolveCounterChain(attacker, defender, rng, {
             getUnitId,
             onKill: options.onKill,
             deferHpUpdate: counterDeferHp,
             physicalElementOptions: options.physicalElementOptions || {},
+            skipCounter: options.skipCounter,
         })
         : [];
 
@@ -1932,7 +1933,7 @@ export const ARMOR_MASTERY_DEF_PER_LEVEL = 5;
 export const ARMOR_MASTERY_HP_PER_LEVEL = 30;
 export const MP_RECOVERY_BASE_PCT = 10;
 export const MP_RECOVERY_PCT_PER_LEVEL = 4;
-export const MP_RECOVERY_COOLDOWN_MS = 10 * 60 * 1000;
+export const MP_RECOVERY_COOLDOWN_MS = 5 * 60 * 1000;
 
 export function computeMasteryAtkBonus(level) {
     return MASTERY_ATK_PER_LEVEL * Math.max(1, level || 1);

@@ -333,6 +333,18 @@ function createHealBurst(x, y, isFree) {
 }
 
 function calcPetMaxFromData(ap) {
+    const fn = window.PetRefinementFromCommands?.buildPetCombatFromPet;
+    if (fn && ap) {
+        const pack = fn(ap, (key) => {
+            if (window.SKILL_DATABASE?.[key]) return window.SKILL_DATABASE[key];
+            return window.PetRefinementFromCommands?.getRefinementSkillMeta?.(key) || null;
+        });
+        const hp = Number(pack?.stats?.hp);
+        const mp = Number(pack?.stats?.mp);
+        if (Number.isFinite(hp) && Number.isFinite(mp)) {
+            return { maxHp: hp, maxMp: mp };
+        }
+    }
     const level = ap.level || 1;
     const totalBP = 40 + (level - 1) * 5;
     const growth = ap.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };

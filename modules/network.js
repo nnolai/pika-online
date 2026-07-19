@@ -46,6 +46,7 @@ let onBattleTimelineCb = null;
 let onBattleDecisionOpenCb = null;
 let onPartyBattleEndCb = null;
 let onPvpBattleStartCb = null;
+let onPetLadderBattleStartCb = null;
 let onPvpErrorCb = null;
 let onPvpNotifyCb = null;
 
@@ -91,7 +92,7 @@ const SOCKET_EVENTS = [
     'chat_message', 'chat_voice', 'party_update', 'party_error', 'party_map_sync',
     'party_encounter_start', 'battle_timeline', 'battle_decision_open', 'party_battle_end',
     'life_dark_ritual_ok',
-    'pvp_battle_start', 'pvp_error', 'pvp_notify',
+    'pvp_battle_start', 'pet_ladder_battle_start', 'pvp_error', 'pvp_notify',
     'social_invite', 'social_invite_result', 'social_invite_expired',
     'trade_invite_accepted', 'pvp_invite_accepted',
     'friend_message', 'friend_added', 'disconnect', 'error',
@@ -470,6 +471,12 @@ function attachSocketHandlers(sock) {
     sock.on('pvp_battle_start', (data) => {
         if (onPvpBattleStartCb && data && data.payload) {
             onPvpBattleStartCb(data.payload);
+        }
+    });
+
+    sock.on('pet_ladder_battle_start', (data) => {
+        if (onPetLadderBattleStartCb && data && data.payload) {
+            onPetLadderBattleStartCb(data.payload);
         }
     });
 
@@ -891,6 +898,7 @@ export function onBattleTimeline(callback) { onBattleTimelineCb = callback; }
 export function onBattleDecisionOpen(callback) { onBattleDecisionOpenCb = callback; }
 export function onPartyBattleEnd(callback) { onPartyBattleEndCb = callback; }
 export function onPvpBattleStart(callback) { onPvpBattleStartCb = callback; }
+export function onPetLadderBattleStart(callback) { onPetLadderBattleStartCb = callback; }
 export function onPvpError(callback) { onPvpErrorCb = callback; }
 export function onPvpNotify(callback) { onPvpNotifyCb = callback; }
 

@@ -207,15 +207,20 @@ function injectVoiceChatStyles() {
 
 function unlockGameAudio() {
     window.__pikaAudioUnlocked = true;
+    // Sync unlock + BGM inside gesture (iOS); do not await AudioContext promises.
     if (typeof window.unlockSfxAudio === 'function') {
         try { window.unlockSfxAudio(); } catch (_) {}
     }
-    if (typeof window.playBGM === 'function' && window.currentMapConfig?.mapId && !window.isBattling) {
+    if (window.isBattling) {
+        if (typeof window.playBattleBGM === 'function') window.playBattleBGM();
+        return;
+    }
+    if (typeof window.playBGM === 'function' && window.currentMapConfig?.mapId) {
         window.playBGM(window.currentMapConfig.mapId);
         return;
     }
     const bgm = document.getElementById('bgm');
-    if (bgm?.paused && !window.isBattling) {
+    if (bgm?.paused) {
         bgm.play().catch(() => {});
     }
 }

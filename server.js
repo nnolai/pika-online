@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_18_7_2026_2';
+const CLIENT_BUILD = 'ver_19_7_2026_7';
 
 const express = require('express');
 const https = require('https'); 
@@ -33,6 +33,7 @@ const craftCfg = require('./skill/weapon_craft_config.js');
 const armorCraftCfg = require('./skill/armor_craft_config.js');
 const potionCraftCfg = require('./skill/potion_craft_config.js');
 const DailyLotteryCore = require('./modules/daily_lottery_core.js');
+const PetLadder = require('./modules/pet_ladder.js');
 
 let BE = null;
 let SkillDB = null;
@@ -259,7 +260,7 @@ async function formatSkillRow(row, be, skillDb) {
     let cooldownRemainingMs = null;
     if ((meta?.skillKind === 'mp_recovery' || meta?.skillKind === 'meditate') && row.last_used_at) {
         const elapsed = Date.now() - Number(row.last_used_at);
-        const cd = be.MP_RECOVERY_COOLDOWN_MS || 600000;
+        const cd = be.MP_RECOVERY_COOLDOWN_MS || 300000;
         if (elapsed < cd) cooldownRemainingMs = cd - elapsed;
     }
     let description = meta?.description || row.description || SKILL_SEED_DESCRIPTIONS[row.skill_key] || '';
@@ -530,7 +531,7 @@ function skillShopDetailLabel(meta) {
         return `MP ${base}（每升Lv +${step}） · 回復魔法 · 全場目標`;
     }
     if (meta.isHeal) return `MP ${meta.baseMp ?? 10} · 恢復魔法`;
-    if (meta.skillKind === 'meditate') return 'MP 0 · 冥想回魔 · 每10分鐘一次';
+    if (meta.skillKind === 'meditate') return 'MP 0 · 冥想回魔 · 每5分鐘一次';
     if (meta.skillKind === 'gather_wood') return 'MP 5 · map004 伐木採集';
     if (meta.skillKind === 'gather_ore') return 'MP 5 · map004 挖礦採集';
     if (meta.skillKind === 'gather_thread') return 'MP 5 · map004 採線採集';
@@ -561,7 +562,7 @@ function skillShopDetailLabel(meta) {
         const statLabel = { vit: '體力', str: '力量', tgh: '強度', agi: '速度', mag: '魔法' }[meta.bpStat] || meta.bpStat;
         return `被動 · ${statLabel} +${meta.bpPerLevel ?? 5}/LV · 每場戰鬥練功`;
     }
-    if (meta.skillKind === 'mp_recovery') return '每10分鐘 · 回復10%上限MP（每升Lv +4%）';
+    if (meta.skillKind === 'mp_recovery') return '每5分鐘 · 回復10%上限MP（每升Lv +4%）';
     if (meta.skillKind === 'weapon_mastery') {
         return '被動 · 攻擊 +20/LV · 裝備同類武器戰鬥練功';
     }
@@ -2037,11 +2038,34 @@ async function clampOverstackedInventory(username, tx) {
     return fixed;
 }
 
+/** Floor-guard bosses: guaranteed dungeon pass even if MonsterDB roll misses */
+const BOSS_GUARANTEED_PASS = {
+    boss_001: 8,
+    boss_002: 9,
+    boss_003: 10,
+    boss_004: 11,
+};
+
+function resolveBaseBossKey(monsterKey) {
+    const key = String(monsterKey || '');
+    if (BOSS_GUARANTEED_PASS[key]) return key;
+    const base = key.replace(/_\d{2}$/, '');
+    return BOSS_GUARANTEED_PASS[base] ? base : key;
+}
+
+function ensureBossPassGrant(grantMap, monsterKey) {
+    const bossKey = resolveBaseBossKey(monsterKey);
+    const passId = BOSS_GUARANTEED_PASS[bossKey];
+    if (!passId) return;
+    if (!grantMap[passId]) grantMap[passId] = 1;
+}
+
 function buildSoloLootGrantList(kills, monsterDb, be) {
     const grantMap = {};
     for (const k of kills || []) {
         if (!k?.monsterKey) continue;
         mergeLootGrants(grantMap, be.rollMonsterDrops(k.monsterKey, monsterDb));
+        ensureBossPassGrant(grantMap, k.monsterKey);
     }
     return Object.entries(grantMap).map(([itemId, qty]) => ({ itemId: parseInt(itemId, 10), qty }));
 }
@@ -2051,13 +2075,14 @@ function buildPartyLootByUsername(session, monsterDb, be) {
     for (const k of session.kills || []) {
         const victim = session.unitState?.find(u => u.unitId === k.victimUnitId);
         const killer = session.unitState?.find(u => u.unitId === k.killerUnitId);
-        const monsterKey = victim?.monsterKey;
+        const monsterKey = victim?.monsterKey || k.monsterKey;
         if (!monsterKey || !killer?.ownerSocketId) continue;
         const partyMeta = session.partyUnits?.find(p => p.socketId === killer.ownerSocketId);
         const username = partyMeta?.username;
         if (!username) continue;
         const grantMap = byUsername.get(username) || {};
         mergeLootGrants(grantMap, be.rollMonsterDrops(monsterKey, monsterDb));
+        ensureBossPassGrant(grantMap, monsterKey);
         byUsername.set(username, grantMap);
     }
     return byUsername;
@@ -2299,7 +2324,7 @@ const SKILL_SEED_DESCRIPTIONS = {
     ml_thunder_bolt: '雷屬性魔法',
     ml_recover: '回復任意目標 HP；150×技能Lv + 目標Lv×3；每次 +10 技能EXP、+自身Lv×2 人物EXP',
     life_appraise: '鑑定物品等級',
-    life_meditate: '非戰鬥原地回復 MP，每 10 分鐘可用一次',
+    life_meditate: '非戰鬥原地回復 MP，每 5 分鐘可用一次',
     life_dark_ritual: '原地遇敵（map004）',
     life_logging: 'map004 伐木採集（每次 -5 MP，+5 技能EXP）',
     life_mining: 'map004 挖礦採集（每次 -5 MP，+5 技能EXP）',
@@ -2331,7 +2356,7 @@ const SKILL_SEED_DESCRIPTIONS = {
     life_spear_mastery: '被動：攻擊 +20/LV；裝備槍類武器戰鬥練功',
     life_bow_mastery: '被動：攻擊 +20/LV；裝備弓類武器戰鬥練功',
     life_magic_mastery: '被動：MP上限 +150/LV',
-    life_mp_recovery: '每10分鐘回復自身10%上限MP，每升Lv +4%',
+    life_mp_recovery: '每5分鐘回復自身10%上限MP，每升Lv +4%',
     life_stamina_mastery: '被動：HP上限 +70/LV',
     life_armor_mastery: '被動：DEF +5/LV、HP上限 +30/LV；穿戴防具戰鬥練功',
 };
@@ -2427,6 +2452,12 @@ async function ensureSkillSchema() {
         `);
     } catch (err) {
         console.warn('[ensurePlayerSettingsTable]', err.message || err);
+    }
+    try {
+        await PetLadder.ensurePetLadderTables((sql) => dbPromise.query(sql));
+        await PetLadder.seedPetLadderIfEmpty(dbAll, dbRun);
+    } catch (err) {
+        console.warn('[ensurePetLadder]', err.message || err);
     }
 }
 
@@ -2865,12 +2896,12 @@ app.post('/update-pet-battle-result', async (req, res) => {
     if (!charId || petId == null) return res.status(400).json({ success: false, message: '參數不全' });
     try {
         const result = await withTransaction(async ({ all, run }) => {
-            const rows = await all('SELECT level, exp, mp, bp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            const rows = await all('SELECT level, exp, mp, bp, ai_commands FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
             if (rows.length === 0) return { notFound: true };
             const be = await loadBattleEngine();
             const petRow = rows[0];
             const applied = be.applyExpLevelUp(petRow.level, petRow.exp, expGained || 0, { isPet: true });
-            const { maxHp: petMaxHp, maxMp: petMaxMp } = calcPetMaxStats({ ...petRow, level: applied.level });
+            const { maxHp: petMaxHp, maxMp: petMaxMp } = calcPetMaxStats({ ...petRow, level: applied.level }, be);
             const hpVal = Math.min(petMaxHp, Math.max(0, Number(currentHp) || 0));
             const mpVal = Math.min(petMaxMp, currentMp != null ? Math.max(0, Number(currentMp) || 0) : Math.max(0, Number(petRow.mp) || 0));
             await run('UPDATE Player_Pets SET exp = ?, level = ?, hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
@@ -2994,8 +3025,27 @@ function calcPetAbsoluteBP(petRow) {
     return absoluteBP;
 }
 
-function calcPetMaxStats(petRow) {
-    const stats = calculateCombatStats(calcPetAbsoluteBP(petRow));
+/** 寵物持久化 HP/MP 上限（含指令格 BP 精修，與戰鬥／圖鑑一致） */
+function normalizePetRowForMaxStats(petRow) {
+    return {
+        ...petRow,
+        level: petRow.level || 1,
+        bp: parseJsonField(petRow.bp, { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 }),
+        ai_commands: parseJsonField(petRow.ai_commands, []),
+    };
+}
+
+function calcPetMaxStats(petRow, be = null) {
+    const pet = normalizePetRowForMaxStats(petRow);
+    if (be?.buildPetCombatFromPet) {
+        const pack = be.buildPetCombatFromPet(pet, getPetSkillMetaResolver());
+        const hp = Number(pack?.stats?.hp);
+        const mp = Number(pack?.stats?.mp);
+        if (Number.isFinite(hp) && Number.isFinite(mp)) {
+            return { maxHp: hp, maxMp: mp };
+        }
+    }
+    const stats = calculateCombatStats(calcPetAbsoluteBP(pet));
     return { maxHp: stats.maxHp, maxMp: stats.maxMp };
 }
 
@@ -3060,10 +3110,11 @@ app.post('/hospital-heal', async (req, res) => {
             const petRows = await all('SELECT * FROM Player_Pets WHERE owner_id = ?', [charId]);
             if (petRows.length === 0) return { success: false, message: '沒有寵物' };
 
+            const be = await loadBattleEngine();
             let anyNeedsHeal = false;
             const healedPets = [];
             for (const petRow of petRows) {
-                const { maxHp: petMaxHp, maxMp: petMaxMp } = calcPetMaxStats(petRow);
+                const { maxHp: petMaxHp, maxMp: petMaxMp } = calcPetMaxStats(petRow, be);
                 const curPetHp = Math.max(0, Number(petRow.hp ?? petMaxHp));
                 const curPetMp = Math.max(0, Number(petRow.mp ?? petMaxMp));
                 if (curPetHp < petMaxHp || curPetMp < petMaxMp) anyNeedsHeal = true;
@@ -4965,6 +5016,123 @@ app.post('/bank/withdraw-pet', async (req, res) => {
     }
 });
 
+function findSocketByCharId(charId) {
+    const id = Number(charId);
+    if (!id) return null;
+    for (const s of io.sockets.sockets.values()) {
+        if (Number(s.data?.char_id) === id) return s;
+    }
+    return null;
+}
+
+app.get('/pet-ladder/state', async (req, res) => {
+    const charId = parseInt(req.query.charId, 10);
+    if (!charId) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        await PetLadder.seedPetLadderIfEmpty(dbAll, dbRun);
+        const periodKey = getDailyPeriodKey();
+        const state = await PetLadder.buildLadderState(dbAll, charId, periodKey);
+        res.json({ success: true, ...state, periodKey });
+    } catch (err) {
+        console.error('[API /pet-ladder/state]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/pet-ladder/claim-defense', async (req, res) => {
+    const charId = parseInt(req.body?.charId, 10);
+    if (!charId) return res.status(400).json({ success: false, message: '參數不全' });
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const rows = await all(
+                'SELECT pending_gold FROM Pet_Ladder_Defense WHERE char_id = ? FOR UPDATE',
+                [charId]
+            );
+            const pending = Number(rows[0]?.pending_gold || 0);
+            if (pending <= 0) return { success: false, message: '沒有可領取的守層獎勵' };
+            await run('UPDATE users SET gold = COALESCE(gold, 0) + ? WHERE id = ?', [pending, charId]);
+            await run('UPDATE Pet_Ladder_Defense SET pending_gold = 0 WHERE char_id = ?', [charId]);
+            const goldRows = await all('SELECT gold FROM users WHERE id = ?', [charId]);
+            return { success: true, claimed: pending, gold: Number(goldRows[0]?.gold || 0) };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /pet-ladder/claim-defense]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+app.post('/pet-ladder/challenge', async (req, res) => {
+    const charId = parseInt(req.body?.charId, 10);
+    const targetRank = parseInt(req.body?.targetRank, 10);
+    if (!charId || !targetRank) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (typeof startPetLadderBattle !== 'function') {
+            return res.status(503).json({ success: false, message: '戰鬥系統未就緒' });
+        }
+        const sock = findSocketByCharId(charId);
+        if (!sock) {
+            return res.status(400).json({ success: false, message: '請保持在線後再挑戰' });
+        }
+        if (sock.data?.isBattling || pvpActiveBattles.has(sock.id) || partyActiveBattles.has(playerPartyMap.get(sock.id))) {
+            return res.status(400).json({ success: false, message: '戰鬥中無法挑戰' });
+        }
+
+        await PetLadder.seedPetLadderIfEmpty(dbAll, dbRun);
+        const periodKey = getDailyPeriodKey();
+        const myRank = await PetLadder.getRankByCharId(dbAll, charId);
+
+        let maxRank = null;
+        if (myRank == null) {
+            const maxRows = await dbAll('SELECT MAX(`rank`) AS m FROM Pet_Ladder_Ranks');
+            maxRank = Number(maxRows[0]?.m || 0);
+            if (!maxRank) return res.status(400).json({ success: false, message: '天梯尚無排名' });
+        }
+
+        const range = PetLadder.canChallengeRank(myRank, targetRank, { maxRank });
+        if (!range.ok) return res.status(400).json({ success: false, message: range.message });
+
+        const defenderId = await PetLadder.getCharIdByRank(dbAll, targetRank);
+        if (!defenderId) return res.status(400).json({ success: false, message: '找不到對手' });
+        if (defenderId === charId) return res.status(400).json({ success: false, message: '不能挑戰自己' });
+
+        const myPets = await PetLadder.loadCarryPets(dbAll, charId, { deployableOnly: true });
+        // 守層方寵開戰會補滿 HP/MP，故唔要求對方當前 HP>0
+        const theirPets = (await PetLadder.loadCarryPets(dbAll, defenderId, { deployableOnly: false }))
+            .filter((p) => p?.monster_id != null);
+        if (!myPets.length) return res.status(400).json({ success: false, message: '你沒有可出戰的寵物（HP>0）' });
+        if (!theirPets.length) return res.status(400).json({ success: false, message: '對手沒有可出戰的寵物' });
+
+        const slot = await PetLadder.consumeChallengeSlot(dbRun, dbAll, charId, periodKey, defenderId);
+        if (!slot.ok) return res.status(400).json({ success: false, message: slot.message });
+
+        const battle = await startPetLadderBattle({
+            challengerSocket: sock,
+            challengerId: charId,
+            defenderId,
+            challengerRank: myRank,
+            defenderRank: targetRank,
+            direction: range.direction,
+            challengerPets: myPets,
+            defenderPets: theirPets,
+        });
+        if (!battle.success) {
+            return res.status(400).json(battle);
+        }
+        res.json({
+            success: true,
+            battleId: battle.battleId,
+            challengesLeft: Math.max(0, PetLadder.PET_LADDER_DAILY_MAX - slot.used),
+        });
+    } catch (err) {
+        console.error('[API /pet-ladder/challenge]', err);
+        res.status(500).json({ success: false, message: err.message || '挑戰失敗' });
+    }
+});
+
 app.get('/player-commission/market', async (req, res) => {
     const charId = parseInt(req.query.charId, 10);
     const username = String(req.query.username || '').trim();
@@ -5655,6 +5823,12 @@ app.post('/use-life-skill', async (req, res) => {
     const cid = parseInt(charId, 10);
     if (!cid || !skillKey) return res.status(400).json({ success: false, message: '參數不全' });
     try {
+        if (skillKey === 'life_meditate' || skillKey === 'life_mp_recovery') {
+            const sock = findSocketByCharId(cid);
+            if (sock?.data?.isBattling) {
+                return res.status(400).json({ success: false, message: '戰鬥中無法使用' });
+            }
+        }
         const be = await loadBattleEngine();
         const skillDb = await loadSkillDB();
         const meta = skillDb.getSkillMeta(skillKey);
@@ -5683,7 +5857,7 @@ app.post('/use-life-skill', async (req, res) => {
             mp -= mpCost;
             let message = '';
             let lastUsedAt = row.last_used_at ? Number(row.last_used_at) : null;
-            const cooldownMs = be.MP_RECOVERY_COOLDOWN_MS || 600000;
+            const cooldownMs = be.MP_RECOVERY_COOLDOWN_MS || 300000;
             const now = Date.now();
             if (skillKey === 'life_meditate') {
                 if (lastUsedAt && now - lastUsedAt < cooldownMs) {
@@ -5847,7 +6021,7 @@ app.post('/gather-round', async (req, res) => {
         const meta = skillDb.getSkillMeta(skillKey);
         if (!meta) return res.status(400).json({ success: false, message: '未知技能' });
         const mpCost = meta.baseMp ?? 5;
-        const baseSkillExpGain = 5;
+        const skillExpPerItem = 5;
         const result = await withTransaction(async ({ all, run }) => {
             const userRows = await all('SELECT username, hp, mp, max_hp, max_mp FROM users WHERE id = ?', [cid]);
             if (!userRows.length) return { success: false, message: '找不到角色' };
@@ -5868,23 +6042,29 @@ app.post('/gather-round', async (req, res) => {
             }
             let hp = Math.max(0, Number(userRows[0].hp ?? userRows[0].max_hp));
             let mp = Math.max(0, Number(userRows[0].mp ?? userRows[0].max_mp));
-            if (mp < mpCost) return { success: false, message: `MP 不足，需要 ${mpCost}` };
-            mp -= mpCost;
-            const overLevelPenalty = Math.max(0, currentSkillLevel - requiredLevel);
-            const skillExpGain = Math.max(1, baseSkillExpGain - overLevelPenalty);
-            const applied = be.applySkillExpGain(
-                row.level, row.exp, skillExpGain, row.max_level || skillDb.SKILL_MAX_LEVEL
-            );
-            await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
-                [applied.level, applied.exp, cid, row.skill_id]);
-            await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
+            const totalMpCost = mpCost * grantQty;
+            if (mp < totalMpCost) {
+                return { success: false, message: `MP 不足，需要 ${totalMpCost}` };
+            }
             const grants = await grantStackableItems(username, [{ itemId: id, qty: grantQty }], { all, run });
             const itemName = getItemDisplayName(id);
             const actionLabel = rewardCfg.label;
             const actualQty = grants
                 .filter((g) => g && typeof g.itemId === 'number' && g.itemId === id)
                 .reduce((sum, g) => sum + (g.qty || 0), 0);
-            let message = `${actionLabel}，得到 ${itemName} x${actualQty}`;
+            if (actualQty <= 0) {
+                return { success: false, message: '背包已滿，無法獲得物品' };
+            }
+            // 每成功獲得 1 件素材：-5 MP、+5 技能 EXP（唔係一場一次）
+            mp -= mpCost * actualQty;
+            const skillExpGain = skillExpPerItem * actualQty;
+            const applied = be.applySkillExpGain(
+                row.level, row.exp, skillExpGain, row.max_level || skillDb.SKILL_MAX_LEVEL
+            );
+            await run('UPDATE Player_Skills SET level = ?, exp = ? WHERE char_id = ? AND skill_id = ?',
+                [applied.level, applied.exp, cid, row.skill_id]);
+            await run('UPDATE users SET hp = ?, mp = ? WHERE id = ?', [hp, mp, cid]);
+            let message = `${actionLabel}，得到 ${itemName} x${actualQty}，技能EXP +${skillExpGain}`;
             if (actualQty < grantQty) {
                 message += '（背包已滿，無法獲得更多物品）';
             }
@@ -5898,7 +6078,7 @@ app.post('/gather-round', async (req, res) => {
                 level: applied.level,
                 exp: applied.exp,
                 skillExpGained: skillExpGain,
-                mpCost,
+                mpCost: mpCost * actualQty,
                 leveledUp: applied.leveledUp,
                 message,
                 grants,
@@ -7465,6 +7645,164 @@ const pvpActiveBattles = new Map();
 const BATTLE_DECISION_MS = 25000;
 const BATTLE_ANIMATION_GRACE_MS = 30000;
 
+const PET_LADDER_BLUE_SLOTS = [8, 7, 9, 6, 10];
+const PET_LADDER_RED_SLOTS = [28, 27, 29, 26, 30];
+
+function formatPetRowForLadderBattle(petRow) {
+    const formatted = formatActivePet(petRow, { persistMissingAi: true });
+    return {
+        pet_id: formatted.pet_id,
+        monster_id: formatted.monster_id,
+        name: formatted.name || formatted.pet_name,
+        pet_name: formatted.pet_name || formatted.name,
+        level: formatted.level,
+        hp: formatted.hp,
+        mp: formatted.mp,
+        bp: formatted.bp,
+        ai_commands: formatted.ai_commands,
+        scale: formatted.scale,
+        skin: formatted.skin,
+        skills: formatted.skills,
+        monster_attrs: formatted.monster_attrs,
+    };
+}
+
+function buildPetLadderUnits(challengerPets, defenderPets, be) {
+    const { resolvePetMonsterId } = be;
+    const units = [];
+    challengerPets.slice(0, 5).forEach((raw, idx) => {
+        const pet = formatPetRowForLadderBattle(raw);
+        if (!pet.monster_id || !petHpDeployable(pet.hp)) return;
+        const petFields = buildServerPetBattleFields(pet, be);
+        units.push({
+            unitId: `pet-ladder-blue-${idx}`,
+            name: pet.name || pet.pet_name || '寵物',
+            side: 'blue',
+            slotNumber: PET_LADDER_BLUE_SLOTS[idx] || (8 + idx),
+            ...petFields,
+            alive: true,
+            isHero: false,
+            isPet: true,
+            ownerSocketId: null,
+            petId: pet.pet_id,
+            petMonsterId: resolvePetMonsterId(pet.monster_id, MonsterDB),
+            monsterKey: pet.monster_id,
+            ai_commands: pet.ai_commands || [],
+            renderScale: normalizePetScale(pet.scale, 1),
+            level: pet.level,
+            attributes: pet.monster_attrs || null,
+        });
+    });
+    defenderPets.slice(0, 5).forEach((raw, idx) => {
+        const pet = formatPetRowForLadderBattle(raw);
+        if (!pet.monster_id) return;
+        const petFields = buildServerPetBattleFields(pet, be);
+        // 挑戰對象：戰場上滿 HP／MP（不寫回 DB）
+        petFields.hp = petFields.maxHp;
+        petFields.mp = petFields.maxMp;
+        units.push({
+            unitId: `pet-ladder-red-${idx}`,
+            name: pet.name || pet.pet_name || '寵物',
+            side: 'red',
+            slotNumber: PET_LADDER_RED_SLOTS[idx] || (28 + idx),
+            ...petFields,
+            alive: true,
+            isHero: false,
+            isPet: true,
+            ownerSocketId: null,
+            petId: pet.pet_id,
+            petMonsterId: resolvePetMonsterId(pet.monster_id, MonsterDB),
+            monsterKey: pet.monster_id,
+            ai_commands: pet.ai_commands || [],
+            renderScale: normalizePetScale(pet.scale, 1),
+            level: pet.level,
+            attributes: pet.monster_attrs || null,
+        });
+    });
+    return units;
+}
+
+async function startPetLadderBattle({
+    challengerSocket,
+    challengerId,
+    defenderId,
+    challengerRank,
+    defenderRank,
+    direction,
+    challengerPets,
+    defenderPets,
+}) {
+    const be = await loadBattleEngine();
+    const units = buildPetLadderUnits(challengerPets, defenderPets, be);
+    const blueCount = units.filter((u) => u.side === 'blue').length;
+    const redCount = units.filter((u) => u.side === 'red').length;
+    if (!blueCount || !redCount) {
+        return { success: false, message: '雙方寵物不足以開戰' };
+    }
+
+    const battleId = `pet-ladder-${challengerId}-${defenderId}-${Date.now()}`;
+    const payload = {
+        battleId,
+        partyBattle: true,
+        pvpBattle: true,
+        petLadder: true,
+        partyLeaderId: challengerSocket.id,
+        partyMembers: [],
+        units,
+        tierInfo: { pvpBattle: true, petLadder: true },
+    };
+
+    const session = {
+        battleId,
+        isPvp: true,
+        isPetLadder: true,
+        challengerSocketId: challengerSocket.id,
+        challengerSideIds: [challengerSocket.id],
+        opponentSideIds: [],
+        recipients: [challengerSocket.id],
+        partyUnits: [],
+        unitState: units,
+        kills: [],
+        commands: {},
+        skillUses: {},
+        round: 1,
+        timeoutId: null,
+        finalizing: false,
+        petLadderMeta: {
+            challengerId,
+            defenderId,
+            challengerRank,
+            defenderRank,
+            direction,
+        },
+    };
+
+    startBattleAnimationPhase(session);
+    partyBattleSessions.set(battleId, session);
+    pvpActiveBattles.set(challengerSocket.id, battleId);
+    broadcastSocketBattleStatus(challengerSocket.id, true);
+    challengerSocket.emit('pet_ladder_battle_start', { payload });
+    return { success: true, battleId };
+}
+
+async function settlePetLadderSession(session, challengerWon) {
+    const meta = session.petLadderMeta;
+    if (!meta) return null;
+    try {
+        return await PetLadder.applyPetLadderResult(withTransaction, {
+            challengerId: meta.challengerId,
+            defenderId: meta.defenderId,
+            challengerRank: meta.challengerRank,
+            defenderRank: meta.defenderRank,
+            direction: meta.direction,
+            challengerWon: !!challengerWon,
+        });
+    } catch (e) {
+        console.error('[settlePetLadderSession]', e);
+        return null;
+    }
+}
+
 function getOnlineBattleRecipients(session) {
     return (session.recipients || []).filter(id => io.sockets.sockets.has(id));
 }
@@ -7490,6 +7828,21 @@ function tryOpenDecisionWindow(battleId) {
     session.roundPhase = 'decision';
     session.decisionDeadlineMs = Date.now() + BATTLE_DECISION_MS;
     if (session.timeoutId) clearTimeout(session.timeoutId);
+
+    // 寵物天梯：無主角指令，決策窗一開即自動結算回合
+    if (session.isPetLadder) {
+        partyBattleSessions.set(battleId, session);
+        session.timeoutId = setTimeout(() => finalizeBattleSession(battleId), 80);
+        const openPayload = {
+            battleId,
+            round: session.round || 1,
+            decisionDeadlineMs: session.decisionDeadlineMs,
+            petLadder: true,
+        };
+        (session.recipients || []).forEach(id => { io.to(id).emit('battle_decision_open', openPayload); });
+        return;
+    }
+
     session.timeoutId = setTimeout(() => finalizeBattleSession(battleId), BATTLE_DECISION_MS);
 
     const openPayload = {
@@ -9566,7 +9919,22 @@ async function endPartyBattleSession(battleId, win, fled = false) {
     session.finalizing = true;
 
     let settlements = [];
-    if (session.isPvp) {
+    let petLadderResult = null;
+    if (session.isPetLadder) {
+        const challengerWon = fled ? false : !!win;
+        petLadderResult = await settlePetLadderSession(session, challengerWon);
+        settlements = (session.recipients || []).map(socketId => ({
+            socketId,
+            heroExp: 0,
+            petExp: 0,
+            lootItems: [],
+            pvp: true,
+            petLadder: true,
+            goldAwarded: challengerWon ? (petLadderResult?.goldAwarded || 0) : 0,
+            defensePending: challengerWon ? 0 : (petLadderResult?.defensePending || 0),
+            ranksChanged: !!petLadderResult?.ranksChanged,
+        }));
+    } else if (session.isPvp) {
         settlements = (session.recipients || []).map(socketId => ({
             socketId,
             heroExp: 0,
@@ -9601,6 +9969,8 @@ async function endPartyBattleSession(battleId, win, fled = false) {
                 finalUnits: session.unitState,
                 settlements: settlements.filter(s => s.socketId === id),
                 pvp: !!session.isPvp,
+                petLadder: !!session.isPetLadder,
+                petLadderResult,
             },
         });
     });

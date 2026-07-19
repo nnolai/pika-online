@@ -472,6 +472,19 @@ function getMap003DailyWind(hk, W) {
     return { dirX, dirY, basePxPerSec, span, goLeft, crossSec };
 }
 
+/** 供風車等場景物件同步雲風（東=dirX+1，西=dirX-1） */
+export function getMap003WindState(W) {
+    const wind = getMap003DailyWind(getHKTimeParts(), W);
+    return {
+        dirX: wind.dirX,
+        dirY: wind.dirY,
+        basePxPerSec: wind.basePxPerSec,
+        goLeft: wind.goLeft,
+        dir: wind.goLeft ? 'left' : 'right',
+        crossSec: wind.crossSec,
+    };
+}
+
 /** 每日雲量：隨機疏密（同一日固定，5～24 朵） */
 function getMap003CloudCount(seed) {
     const density = seededRand(seed, 299);

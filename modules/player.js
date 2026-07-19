@@ -438,6 +438,12 @@ export function interpolatePlayerPosition(timestamp) {
                     }
                     break;
                 }
+                if (trigger.type === 'windmill_shop' && player.gridX === trigger.x && player.gridY === trigger.y) {
+                    if (!window.isInWindmillShop && !window.windmillShopEntryLock && typeof window.startWindmillShopEntry === 'function') {
+                        window.startWindmillShopEntry(player.gridX, player.gridY);
+                    }
+                    break;
+                }
             }
         }
     }

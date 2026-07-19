@@ -43,3 +43,7 @@ export const exitGroceryShop = (...args) => shopMod('grocery_shop.js').exitGroce
 export const initBankShop = (...args) => shopMod('bank_shop.js').initBankShop(...args);
 export const startBankShopEntry = (...args) => shopMod('bank_shop.js').startBankShopEntry(...args);
 export const exitBankShop = (...args) => shopMod('bank_shop.js').exitBankShop(...args);
+
+export const initWindmillShop = (...args) => shopMod('windmill_shop.js').initWindmillShop(...args);
+export const startWindmillShopEntry = (...args) => shopMod('windmill_shop.js').startWindmillShopEntry(...args);
+export const exitWindmillShop = (...args) => shopMod('windmill_shop.js').exitWindmillShop(...args);
