@@ -330,12 +330,15 @@ regV2('ml_v2_qi_bullet', (cx, cy, ctx) => {
     const m = mgCtx(cx, cy, ctx);
     const fx = m.fx;
     const orbSize = QI_ORB_SIZE * fx;
-    const sx = m.casterX + 18 * fx;
-    const sy = m.casterY - 38 * fx;
+    // 沿螢幕 X 軸水平飛向敵人（zPeak=0，Y 固定），保證朝目標的 X 位移 > 0
+    const dirX = Math.sign((m.cx - m.casterX) || 1);
+    const flyY = Math.min(m.casterY, m.groundY) - 28 * fx;
+    const sx = m.casterX + dirX * 18 * fx;
+    const sy = flyY;
     const ex = m.cx;
-    const ey = m.groundY - 18 * fx;
+    const ey = flyY;
     const orbDelay = QI_ORB_RELEASE;
-    const impactDelay = orbDelay + 0.62;
+    const impactDelay = orbDelay + 0.55;
     const particles = [
         makeParticle({
             type: 'ring', x: m.casterX, y: m.casterY - 32 * fx, groundY: m.groundY,
@@ -344,17 +347,17 @@ regV2('ml_v2_qi_bullet', (cx, cy, ctx) => {
         }),
         makeParticle({
             type: 'qiOrb', sx, sy, tx: ex, ty: ey, x: sx, y: sy,
-            life: 0.68, maxLife: 0.68, delay: orbDelay,
+            life: 0.58, maxLife: 0.58, delay: orbDelay,
             size: orbSize, sizeEnd: orbSize,
             color: '#00ccff', color2: '#ffffff', color3: '#0066ff',
-            glow: 38, blend: 'lighter', zPeak: 90 * fx, groundY: m.groundY, trail: true, pulse: 2,
+            glow: 38, blend: 'lighter', zPeak: 0, groundY: m.groundY, trail: true, pulse: 2,
         }),
-        ...qiFlyTrail(sx, sy, ex, ey, '#ffdd44', orbDelay, 22, fx),
+        ...qiFlyTrail(sx, sy, ex, ey, '#ffdd44', orbDelay, 18, fx),
         ...burst(8, (_, i) => makeParticle({
             type: 'spark', x: sx, y: sy,
-            vx: (ex - sx) * 0.04, vy: (ey - sy) * 0.04,
+            vx: Math.abs(ex - sx) * 0.04 * dirX, vy: 0,
             life: 0.35, maxLife: 0.35, delay: orbDelay + i * 0.03,
-            size: 6, color: i % 2 ? '#00ccff' : '#ffcc00', glow: 16, blend: 'lighter', trail: true, groundY: sy, z: 40,
+            size: 6, color: i % 2 ? '#00ccff' : '#ffcc00', glow: 16, blend: 'lighter', trail: true, groundY: sy, z: 20,
         })),
         ...qiMegaImpact(ex, ey, m.groundY, ['#00bbff', '#ffff88', '#0066ff'], impactDelay, fx),
     ];

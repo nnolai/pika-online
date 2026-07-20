@@ -34,6 +34,16 @@ export const DEEP_ELEMENT_THEMES = {
     19: { name: '金砂', wall: '#ffd24a', wallDark: '#2b2108', floor: '#1b1507' },
     20: { name: '終焉', wall: '#ff3bd1', wallDark: '#290822', floor: '#160712' },
     21: { name: '余燼', wall: '#ff8a3b', wallDark: '#2a1208', floor: '#170c08' },
+    22: { name: '霜棘', wall: '#9ee7ff', wallDark: '#0a1c28', floor: '#07141c' },
+    23: { name: '赤砂', wall: '#ff7043', wallDark: '#2a1008', floor: '#180a06' },
+    24: { name: '幽嵐', wall: '#7c9cff', wallDark: '#0c1428', floor: '#080e1a' },
+    25: { name: '怒熊', wall: '#c8a06a', wallDark: '#24180c', floor: '#161008' },
+    26: { name: '炎蟻', wall: '#ff5a3c', wallDark: '#2a0c08', floor: '#180806' },
+    27: { name: '綠沼', wall: '#4fd67a', wallDark: '#0c2114', floor: '#08160c' },
+    28: { name: '鐵棘', wall: '#a8b4c8', wallDark: '#141820', floor: '#0c1016' },
+    29: { name: '暗潮', wall: '#5a7dff', wallDark: '#0a1024', floor: '#060a16' },
+    30: { name: '灼巢', wall: '#ff4433', wallDark: '#2a0808', floor: '#160606' },
+    31: { name: '餘燼深域', wall: '#ff9a4a', wallDark: '#2a140a', floor: '#180c08' },
 };
 
 export const DEEP_FLOOR_PORTAL_CANDIDATES = {
@@ -53,6 +63,16 @@ export const DEEP_FLOOR_PORTAL_CANDIDATES = {
     19: [[88, 50], [50, 88], [12, 86]],
     20: [[86, 14], [14, 86], [90, 50]],
     21: [[90, 88], [12, 14], [50, 90]],
+    22: [[12, 88], [88, 12], [90, 90]],
+    23: [[14, 14], [86, 86], [50, 90]],
+    24: [[90, 50], [50, 12], [12, 50]],
+    25: [[86, 14], [14, 86], [88, 88]],
+    26: [[12, 12], [90, 90], [50, 86]],
+    27: [[88, 14], [14, 88], [90, 50]],
+    28: [[90, 86], [12, 14], [50, 12]],
+    29: [[14, 50], [86, 50], [88, 12]],
+    30: [[12, 90], [90, 12], [50, 88]],
+    31: [[90, 14], [14, 90], [86, 86]],
 };
 
 export function generateAuthoritativeLayer6() {
@@ -303,6 +323,34 @@ export function generateAuthoritativeLayer21() {
     return grid;
 }
 
+function generateDeepLayerVariant(modA, modB, diagGap) {
+    const W = 100, H = 100;
+    const grid = makeBorderedGrid(W, H);
+    for (let r = 2; r < H - 2; r++) {
+        for (let c = 2; c < W - 2; c++) {
+            if (Math.abs(r - c) === diagGap && r > 10 && r < 90) grid[r][c] = 1;
+            if (Math.abs((r + c) - 100) === diagGap && r > 10 && r < 90) grid[r][c] = 1;
+            if ((r * modA + c * modB) % 23 === 0 && r > 8 && r < 92 && c > 8 && c < 92) grid[r][c] = 1;
+            if (r % (modA + 4) === 0 && c > 10 && c < 90) grid[r][c] = 1;
+        }
+    }
+    carveArena(grid, 42, 42, 58, 58);
+    carveArena(grid, 3, 3, 10, 10);
+    carveArena(grid, 86, 46, 95, 54);
+    return grid;
+}
+
+export function generateAuthoritativeLayer22() { return generateDeepLayerVariant(4, 9, 11); }
+export function generateAuthoritativeLayer23() { return generateDeepLayerVariant(6, 5, 13); }
+export function generateAuthoritativeLayer24() { return generateDeepLayerVariant(7, 4, 10); }
+export function generateAuthoritativeLayer25() { return generateDeepLayerVariant(5, 8, 14); }
+export function generateAuthoritativeLayer26() { return generateDeepLayerVariant(8, 3, 12); }
+export function generateAuthoritativeLayer27() { return generateDeepLayerVariant(3, 11, 9); }
+export function generateAuthoritativeLayer28() { return generateDeepLayerVariant(9, 6, 15); }
+export function generateAuthoritativeLayer29() { return generateDeepLayerVariant(4, 10, 11); }
+export function generateAuthoritativeLayer30() { return generateDeepLayerVariant(7, 7, 13); }
+export function generateAuthoritativeLayer31() { return generateDeepLayerVariant(5, 9, 10); }
+
 const DEEP_GENERATORS = {
     6: generateAuthoritativeLayer6,
     7: generateAuthoritativeLayer7,
@@ -320,6 +368,16 @@ const DEEP_GENERATORS = {
     19: generateAuthoritativeLayer19,
     20: generateAuthoritativeLayer20,
     21: generateAuthoritativeLayer21,
+    22: generateAuthoritativeLayer22,
+    23: generateAuthoritativeLayer23,
+    24: generateAuthoritativeLayer24,
+    25: generateAuthoritativeLayer25,
+    26: generateAuthoritativeLayer26,
+    27: generateAuthoritativeLayer27,
+    28: generateAuthoritativeLayer28,
+    29: generateAuthoritativeLayer29,
+    30: generateAuthoritativeLayer30,
+    31: generateAuthoritativeLayer31,
 };
 
 export function resolveDeepLayerGenerator(level) {
@@ -327,6 +385,6 @@ export function resolveDeepLayerGenerator(level) {
 }
 
 export function resolveDeepThemeIndex(level) {
-    if (level >= 6 && level <= 21) return level;
+    if (level >= 6 && level <= 31) return level;
     return null;
 }

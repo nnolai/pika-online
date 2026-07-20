@@ -1684,6 +1684,114 @@ export const MonsterDB = {
       }
     ]
   },
+  "itemboss_303": {
+    "id": "116",
+    "name": "橡紋古木妖",
+    "race": "植物",
+    "attributes": {
+      "earth": 8,
+      "wind": 2
+    },
+    "bp": {
+      "v": 999,
+      "s": 999,
+      "t": 999,
+      "q": -999,
+      "m": 999
+    },
+    "skillSlot": 6,
+    "ai_commands": [
+      "defense"
+    ],
+    "drops": [
+      {
+        "itemId": 303,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "itemboss_313": {
+    "id": "117",
+    "name": "錫脈礦花王",
+    "race": "植物",
+    "attributes": {
+      "fire": 7,
+      "earth": 3
+    },
+    "bp": {
+      "v": 999,
+      "s": 999,
+      "t": 999,
+      "q": -999,
+      "m": 999
+    },
+    "skillSlot": 7,
+    "ai_commands": [
+      "defense"
+    ],
+    "drops": [
+      {
+        "itemId": 313,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "itemboss_323": {
+    "id": "118",
+    "name": "野豬硬皮王",
+    "race": "野獸",
+    "attributes": {
+      "earth": 7,
+      "fire": 3
+    },
+    "bp": {
+      "v": 999,
+      "s": 999,
+      "t": 999,
+      "q": -999,
+      "m": 999
+    },
+    "skillSlot": 6,
+    "ai_commands": [
+      "defense"
+    ],
+    "drops": [
+      {
+        "itemId": 323,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "itemboss_333": {
+    "id": "119",
+    "name": "亞麻紡線織者",
+    "race": "人型",
+    "attributes": {
+      "water": 5,
+      "wind": 5
+    },
+    "bp": {
+      "v": 999,
+      "s": 999,
+      "t": 999,
+      "q": -999,
+      "m": 999
+    },
+    "skillSlot": 10,
+    "ai_commands": [
+      "defense"
+    ],
+    "drops": [
+      {
+        "itemId": 333,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
   "boss_001": {
     "id": "011",
     "name": "第五層地下城守衛",
@@ -1794,9 +1902,123 @@ export const MonsterDB = {
       "m": 24
     },
     "skillSlot": 7,
+    "combatTrait": {
+      "actionWeights": [
+        {
+          "type": "skill",
+          "skillKey": "ml_v2_combo",
+          "level": 2,
+          "weight": 0.2
+        },
+        {
+          "type": "attack",
+          "weight": 0.3
+        },
+        {
+          "type": "defense",
+          "weight": 0.3
+        },
+        {
+          "type": "skip",
+          "weight": 0.2
+        }
+      ]
+    },
     "drops": [
       {
         "itemId": 11,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "boss_005": {
+    "id": "031",
+    "name": "第二十五層地下城守衛",
+    "race": "野獸",
+    "attributes": {
+      "earth": 8,
+      "fire": 2
+    },
+    "bp": {
+      "v": 285,
+      "s": 72,
+      "t": 60,
+      "q": 42,
+      "m": 30
+    },
+    "skillSlot": 7,
+    "combatTrait": {
+      "actionWeights": [
+        {
+          "type": "skill",
+          "skillKey": "ml_v2_combo",
+          "level": 3,
+          "weight": 0.2
+        },
+        {
+          "type": "attack",
+          "weight": 0.3
+        },
+        {
+          "type": "defense",
+          "weight": 0.3
+        },
+        {
+          "type": "skip",
+          "weight": 0.2
+        }
+      ]
+    },
+    "drops": [
+      {
+        "itemId": 12,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
+  "boss_006": {
+    "id": "025",
+    "name": "第三十層地下城守衛",
+    "race": "昆蟲",
+    "attributes": {
+      "fire": 9,
+      "earth": 1
+    },
+    "bp": {
+      "v": 350,
+      "s": 88,
+      "t": 74,
+      "q": 52,
+      "m": 36
+    },
+    "skillSlot": 7,
+    "combatTrait": {
+      "actionWeights": [
+        {
+          "type": "skill",
+          "skillKey": "ml_v2_combo",
+          "level": 3,
+          "weight": 0.2
+        },
+        {
+          "type": "attack",
+          "weight": 0.3
+        },
+        {
+          "type": "defense",
+          "weight": 0.3
+        },
+        {
+          "type": "skip",
+          "weight": 0.2
+        }
+      ]
+    },
+    "drops": [
+      {
+        "itemId": 13,
         "rate": 1,
         "qty": 1
       }

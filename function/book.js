@@ -4288,7 +4288,10 @@ function initBookSystem() {
             const pools = {
                 1: ['monster_001', 'monster_003', 'monster_017', 'monster_020', 'monster_051', 'monster_002'],
                 2: ['monster_016', 'monster_019', 'monster_021', 'monster_027', 'monster_028'],
-                3: [],
+                3: [
+                    'monster_014', 'monster_018', 'monster_023', 'monster_024',
+                    'monster_029', 'monster_030', 'monster_035', 'monster_037',
+                ],
             };
             const mdb = window.MonsterDB || {};
             const itemDb = window.ITEM_DATABASE || {};

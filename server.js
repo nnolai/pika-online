@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_19_7_2026_7';
+const CLIENT_BUILD = 'ver_20_7_2026_6';
 
 const express = require('express');
 const https = require('https'); 
@@ -577,7 +577,10 @@ const PET_SUMMON_MP_COST = 20;
 const PET_SUMMON_POOLS = {
     1: ['monster_001', 'monster_003', 'monster_017', 'monster_020', 'monster_051', 'monster_002'],
     2: ['monster_016', 'monster_019', 'monster_021', 'monster_027', 'monster_028'],
-    3: [],
+    3: [
+        'monster_014', 'monster_018', 'monster_023', 'monster_024',
+        'monster_029', 'monster_030', 'monster_035', 'monster_037',
+    ],
 };
 
 let _beKingCache = null;
@@ -1477,6 +1480,15 @@ const SEAL_TARGET_TIER = {
     monster_027: 2,
     monster_021: 2,
     monster_019: 2,
+    // map004 21–30F
+    monster_014: 3,
+    monster_018: 3,
+    monster_023: 3,
+    monster_024: 3,
+    monster_029: 3,
+    monster_030: 3,
+    monster_035: 3,
+    monster_037: 3,
 };
 
 function getCaptureBallLevel(itemId, itemDef = null) {
@@ -1558,7 +1570,25 @@ const ADVENTURE_D_QUESTS = [
     { questKey: 'adv_d_reg_227', type: 'regular', itemId: 227, qty: 10, reward: 200, monsterId: 27, itemName: '劇毒蠍子印記', requiredRank: 3 },
     { questKey: 'adv_d_reg_228', type: 'regular', itemId: 228, qty: 10, reward: 200, monsterId: 28, itemName: '跳躍蝗蟲印記', requiredRank: 3 },
 ];
-const ADVENTURE_QUEST_TIERS = [ADVENTURE_D_QUESTS, ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
+const ADVENTURE_C_QUESTS = [
+    { questKey: 'adv_c_daily_229', type: 'daily', itemId: 229, qty: 10, reward: 600, monsterId: 29, itemName: '潛水龍蝨印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_223', type: 'daily', itemId: 223, qty: 10, reward: 600, monsterId: 23, itemName: '鐮刀螳螂印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_224', type: 'daily', itemId: 224, qty: 10, reward: 600, monsterId: 24, itemName: '冰晶蟬印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_235', type: 'daily', itemId: 235, qty: 10, reward: 600, monsterId: 35, itemName: '鋼鐵野豬印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_218', type: 'daily', itemId: 218, qty: 10, reward: 700, monsterId: 18, itemName: '迷幻大王花印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_214', type: 'daily', itemId: 214, qty: 10, reward: 700, monsterId: 14, itemName: '劇毒磨菇印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_230', type: 'daily', itemId: 230, qty: 10, reward: 700, monsterId: 30, itemName: '金屬甲蟲印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_237', type: 'daily', itemId: 237, qty: 10, reward: 700, monsterId: 37, itemName: '熔岩犬印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_229', type: 'regular', itemId: 229, qty: 10, reward: 300, monsterId: 29, itemName: '潛水龍蝨印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_223', type: 'regular', itemId: 223, qty: 10, reward: 300, monsterId: 23, itemName: '鐮刀螳螂印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_224', type: 'regular', itemId: 224, qty: 10, reward: 300, monsterId: 24, itemName: '冰晶蟬印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_235', type: 'regular', itemId: 235, qty: 10, reward: 300, npcId: 35, itemName: '鋼鐵野豬印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_218', type: 'regular', itemId: 218, qty: 10, reward: 350, npcId: 18, itemName: '迷幻大王花印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_214', type: 'regular', itemId: 214, qty: 10, reward: 350, npcId: 14, itemName: '劇毒磨菇印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_230', type: 'regular', itemId: 230, qty: 10, reward: 350, npcId: 30, itemName: '金屬甲蟲印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_237', type: 'regular', itemId: 237, qty: 10, reward: 350, npcId: 37, itemName: '熔岩犬印記', requiredRank: 4 },
+];
+const ADVENTURE_QUEST_TIERS = [ADVENTURE_C_QUESTS, ADVENTURE_D_QUESTS, ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
 const ADVENTURE_ALL_QUESTS = ADVENTURE_QUEST_TIERS.flat();
 const ADVENTURE_QUEST_KEYS = new Set(ADVENTURE_ALL_QUESTS.map((q) => q.questKey));
 
@@ -1589,9 +1619,14 @@ function findAdventureQuest(questKey) {
 }
 
 function sortTierGroup(group, advRank) {
-    const e = group.filter((q) => (q.requiredRank || 1) >= 2);
-    const f = group.filter((q) => (q.requiredRank || 1) < 2);
-    return advRank >= 2 ? [...e, ...f] : [...f, ...e];
+    return [...group].sort((a, b) => {
+        const ra = a.requiredRank || 1;
+        const rb = b.requiredRank || 1;
+        const aUnlocked = advRank >= ra;
+        const bUnlocked = advRank >= rb;
+        if (aUnlocked !== bUnlocked) return aUnlocked ? -1 : 1;
+        return rb - ra;
+    });
 }
 
 function hashSeed(str) {
@@ -2044,6 +2079,8 @@ const BOSS_GUARANTEED_PASS = {
     boss_002: 9,
     boss_003: 10,
     boss_004: 11,
+    boss_005: 12,
+    boss_006: 13,
 };
 
 function resolveBaseBossKey(monsterKey) {
@@ -2506,12 +2543,14 @@ async function givePetToPlayerTx(ownerId, monsterId, creatorName, tx, petName = 
     if (!monsterTemplate) return { success: false, error: 'Invalid monsterId.' };
 
     const baseGrowth = monsterTemplate.bp;
+    // 召喚成長：每項 BP 隨機掉 0–2 檔（總掉 ≤10）
+    const dropStat = (v) => Math.max(0, (Number(v) || 0) - Math.floor(Math.random() * 3));
     const droppedGrowthRates = {
-        vit: Math.max(0, (baseGrowth.v || 0) - 5),
-        str: Math.max(0, (baseGrowth.s || 0) - 5),
-        tgh: Math.max(0, (baseGrowth.t || 0) - 5),
-        agi: Math.max(0, (baseGrowth.q || 0) - 5),
-        mag: Math.max(0, (baseGrowth.m || 0) - 5),
+        vit: dropStat(baseGrowth.v),
+        str: dropStat(baseGrowth.s),
+        tgh: dropStat(baseGrowth.t),
+        agi: dropStat(baseGrowth.q),
+        mag: dropStat(baseGrowth.m),
     };
     const absoluteBP_lvl1 = { vit: 8, str: 8, tgh: 8, agi: 8, mag: 8 };
     const initialStats = calculateCombatStats(absoluteBP_lvl1);
@@ -2572,7 +2611,10 @@ async function giveCapturedPetToPlayerTx(ownerId, ownerName, enemyUnit, tx) {
         mag: Math.max(0, Number(baseGrowth.m || 0) - 5),
     };
     const bpJson = enemyUnit?.bp && typeof enemyUnit.bp === 'object' ? enemyUnit.bp : fallbackBp;
-    const aiCommands = buildPetAiCommandsFromCombatTrait(monsterId);
+    const providedAi = Array.isArray(enemyUnit?.ai_commands) ? enemyUnit.ai_commands : null;
+    const aiCommands = (providedAi && providedAi.length)
+        ? providedAi
+        : buildPetAiCommandsFromCombatTrait(monsterId);
     const traitSkills = extractCombatTraitSkills(monsterId);
     const petName = enemyUnit?.name || monsterTemplate.name || `魔物(${monsterId})`;
     const level = Math.max(1, Number(enemyUnit?.level || 1));
@@ -2962,6 +3004,7 @@ app.post('/battle-consume-item', async (req, res) => {
 app.post('/battle-capture-pet', async (req, res) => {
     const {
         charId, username, monsterKey, name, level, hp, mp, maxHp, maxMp, scale, skin, attributes, skills, bp,
+        ai_commands,
     } = req.body || {};
     const ownerId = Number(charId);
     if (!ownerId || !monsterKey) {
@@ -2990,6 +3033,7 @@ app.post('/battle-capture-pet', async (req, res) => {
                 attributes,
                 skills,
                 bp,
+                ai_commands: Array.isArray(ai_commands) ? ai_commands : null,
             };
             const insertRes = await giveCapturedPetToPlayerTx(
                 ownerId,
@@ -8170,14 +8214,33 @@ async function buildPartyBattleUnitAsync(socket, unitId) {
 
 async function buildEnemyUnits(tierInfo) {
     const be = await loadBattleEngine();
-    const { BattleEngine, resolveQuantity, calcMonsterBP, SLOT_RED_START, resolvePetMonsterId, pickEncounterMonsterWithVariant, resolveEncounterMonsterKey } = be;
+    const skillDb = await loadSkillDB();
+    const {
+        BattleEngine, resolveQuantity, calcMonsterBP, SLOT_RED_START, resolvePetMonsterId,
+        pickEncounterMonsterWithVariant, resolveEncounterMonsterKey,
+        buildFloorEnemyBoost, buildFloorBossBoost, applyFloorBoostToEnemyUnit,
+    } = be;
     const engine = new BattleEngine();
+    const skillMetaResolver = (key) => skillDb.getSkillMeta(key);
 
     function normalizeRedSlotNumber(raw) {
         const n = Number(raw);
         if (n >= SLOT_RED_START && n <= 40) return n;
         if (n >= 0 && n < 20) return SLOT_RED_START + n;
         return SLOT_RED_START;
+    }
+
+    function resolveSpawnEnemyBoost(monsterKey, floorLevel) {
+        return buildFloorBossBoost(monsterKey) || buildFloorEnemyBoost(floorLevel, monsterKey);
+    }
+
+    function finalizeEnemyUnit(unit, absoluteBP, monsterKey, level) {
+        if (tierInfo?.gatherBattle) return unit;
+        const boost = resolveSpawnEnemyBoost(monsterKey, level);
+        if (boost) {
+            applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, skillMetaResolver, (bp) => engine.calcStats(bp));
+        }
+        return unit;
     }
 
     if (Array.isArray(tierInfo.enemies) && tierInfo.enemies.length > 0) {
@@ -8193,7 +8256,7 @@ async function buildEnemyUnits(tierInfo) {
             const absoluteBP = calcMonsterBP(monsterBase, level);
             const stats = engine.calcStats(absoluteBP);
             const slotNumber = normalizeRedSlotNumber(ed.slotNumber ?? ed.slotIndex ?? i);
-            enemies.push({
+            const unit = {
                 unitId: ed.unitId || `enemy-${i}`,
                 name: ed.name || monsterBase.name || `怪物${i + 1}`,
                 agi: stats.agi,
@@ -8209,7 +8272,10 @@ async function buildEnemyUnits(tierInfo) {
                 attributes: monsterBase.attributes || null,
                 petMonsterId: resolvePetMonsterId(monsterKey, MonsterDB),
                 battleData: { level, monsterKey },
-            });
+                bp: absoluteBP,
+            };
+            finalizeEnemyUnit(unit, absoluteBP, monsterKey, level);
+            enemies.push(unit);
         }
         return enemies;
     }
@@ -8228,7 +8294,7 @@ async function buildEnemyUnits(tierInfo) {
         const absoluteBP = calcMonsterBP(monsterBase, level);
         const stats = engine.calcStats(absoluteBP);
         const slotIndex = slotIndices[i] ?? (i % 15);
-        enemies.push({
+        const unit = {
             unitId: `enemy-${i}`,
             name: monsterBase.name || `怪物${i + 1}`,
             agi: stats.agi,
@@ -8244,7 +8310,10 @@ async function buildEnemyUnits(tierInfo) {
             attributes: monsterBase.attributes || null,
             petMonsterId: resolvePetMonsterId(monsterKey, MonsterDB),
             battleData: { level, monsterKey },
-        });
+            bp: absoluteBP,
+        };
+        finalizeEnemyUnit(unit, absoluteBP, monsterKey, level);
+        enemies.push(unit);
     }
     return enemies;
 }
@@ -8436,11 +8505,17 @@ function buildInitialUnits(partyUnits, enemies, be) {
             name: ed.name,
             side: 'red',
             slotNumber: ed.slotNumber,
-            hp: ed.curHp,
+            hp: ed.curHp ?? ed.hp ?? ed.maxHp,
             maxHp: ed.maxHp,
+            mp: ed.curMp ?? ed.mp ?? ed.maxMp ?? 0,
+            maxMp: ed.maxMp ?? 0,
             atk: ed.atk,
             def: ed.def,
             agi: ed.agi,
+            hitBonus: ed.hitBonus || 0,
+            evadeBonus: ed.evadeBonus || 0,
+            critBonus: ed.critBonus || 0,
+            ctrBonus: ed.ctrBonus || 0,
             alive: true,
             isHero: false,
             isPet: false,
@@ -8449,6 +8524,9 @@ function buildInitialUnits(partyUnits, enemies, be) {
             attributes: ed.attributes || null,
             petMonsterId: ed.petMonsterId,
             renderScale: randomEnemyRenderScale(),
+            ai_commands: Array.isArray(ed.ai_commands) ? ed.ai_commands : [],
+            combatTrait: ed.combatTrait || null,
+            bp: ed.bp || null,
         });
     });
     return units;
@@ -8566,6 +8644,7 @@ function resolveSkillTarget(attacker, targetId, session, be, skillMeta) {
     const magicBypassBlock = skillMeta?.skillKind === 'v2_magic'
         || skillMeta?.skillKind === 'v2_group_magic'
         || skillMeta?.skillKind === 'v2_group_heal'
+        || skillMeta?.skillKind === 'v2_qi_bullet'
         || (skillMeta?.isMagic && !skillMeta?.isHeal);
     if (!magicBypassBlock && be.isTargetBlocked(target, session.unitState, attacker)) {
         const blocker = be.findBlocker(target, session.unitState, attacker);
@@ -8646,7 +8725,7 @@ async function simulateRound(battleId) {
     session.unitState.filter(u => u.side === 'red' && u.alive).forEach(enemy => {
         const blueAlive = session.unitState.filter(u => u.side === 'blue' && u.alive);
         if (blueAlive.length === 0) return;
-        const traitAction = be.pickMonsterCombatAction(enemy.monsterKey, MonsterDB, rng);
+        const traitAction = be.pickMonsterCombatAction(enemy.monsterKey, MonsterDB, rng, enemy);
         if (traitAction) {
             const base = {
                 attackerId: enemy.unitId,
@@ -9466,6 +9545,86 @@ async function simulateRound(battleId) {
                     advantage: be.hasPhysicalElementAdvantage(attackerAttrs, targetAttrs),
                     targetHpAfter: hit.targetHpAfter,
                     targetAlive: hit.targetAlive,
+                });
+                continue;
+            }
+
+            if (skillMeta.skillKind === 'v2_qi_bullet') {
+                const slotToPos3D = (slot) => {
+                    const col = be.getSlotCol(slot);
+                    const row = be.getTeamRow(slot);
+                    const side = slot >= be.SLOT_RED_START ? 1 : 0;
+                    return { x: col, y: 0, z: row + side * 10 };
+                };
+                const splash = typeof be.getQiBulletSplashTargets === 'function'
+                    ? be.getQiBulletSplashTargets(
+                        target.slotNumber,
+                        level,
+                        session.unitState,
+                        attacker.slotNumber,
+                        slotToPos3D,
+                    )
+                    : [{ slot: target.slotNumber, unit: target }];
+                const hits = [];
+                let volleyProtectMeta = null;
+                for (let i = 0; i < splash.length; i++) {
+                    let t = splash[i]?.unit;
+                    if (!t?.alive || (t.hp ?? 0) <= 0) continue;
+                    if (!attacker.alive) break;
+                    if (i === 0) {
+                        const protectPack = applySessionProtectIntercept(session, attacker, t, be, {
+                            missed: false,
+                            actionsTail,
+                            partyUnits,
+                        });
+                        t = protectPack.target;
+                        volleyProtectMeta = protectPack.protectMeta;
+                    }
+                    const physicalElementOptions = {
+                        monsterDb: MonsterDB,
+                        attackerHeroEle: resolveSessionHeroEle(session, attacker),
+                        targetHeroEle: resolveSessionHeroEle(session, t),
+                    };
+                    const attackerAttrs = be.getUnitElementAttributes(attacker, MonsterDB, physicalElementOptions.attackerHeroEle);
+                    const targetAttrs = be.getUnitElementAttributes(t, MonsterDB, physicalElementOptions.targetHeroEle);
+                    const hit = applySessionMeleeHit(session, attacker, t, rng, be, {
+                        skipCounter: true,
+                        computeHitDamage: () => be.computeQiBulletDamageWithCrit(attacker, t, rng, physicalElementOptions),
+                        physicalElementOptions,
+                    });
+                    hits.push({
+                        targetId: t.unitId,
+                        damage: hit.damage,
+                        missed: hit.missed,
+                        isCrit: hit.isCrit,
+                        counterChain: [],
+                        advantage: be.hasPhysicalElementAdvantage(attackerAttrs, targetAttrs),
+                        targetHpAfter: hit.targetHpAfter,
+                        targetAlive: hit.targetAlive,
+                    });
+                }
+                if (!hits.length) continue;
+                const primaryHit = hits[0];
+                timeline.push({
+                    attackerId: act.attackerId,
+                    attackerName: act.attackerName,
+                    type: 'skill',
+                    skillKey: act.skillKey,
+                    effectId: skillMeta.effectId || act.effectId || 'ml_v2_qi_bullet',
+                    targetId: primaryHit.targetId,
+                    agi: act.agi,
+                    damage: primaryHit.damage,
+                    missed: primaryHit.missed,
+                    isCrit: primaryHit.isCrit,
+                    counterChain: [],
+                    isMagic: false,
+                    level,
+                    qiBulletVolley: true,
+                    hits,
+                    advantage: primaryHit.advantage,
+                    targetHpAfter: primaryHit.targetHpAfter,
+                    targetAlive: primaryHit.targetAlive,
+                    ...(volleyProtectMeta || {}),
                 });
                 continue;
             }

@@ -3,7 +3,7 @@
 import { drawPetStaticFrame, getPetIdleImage } from '../pet/pet_renderer.js';
 import { ADVENTURE_ALL_QUESTS, ADVENTURE_RANK_LABELS } from '../modules/adventure_rank.js';
 
-export const ADVENTURE_QUEST_REVISION = 3;
+export const ADVENTURE_QUEST_REVISION = 4;
 export const ADVENTURE_QUEST_UI_ID = 'two-row-v2';
 
 export function verifyQuestUiReady() {
@@ -19,7 +19,7 @@ function bustQuestModuleCache(reason) {
 }
 
 const EXPECTED_QUEST_SCHEMA = 2;
-const EXPECTED_QUEST_COUNT = 12;
+const EXPECTED_QUEST_COUNT = 38;
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 

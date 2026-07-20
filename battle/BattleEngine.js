@@ -190,9 +190,10 @@ export function pickEncounterMonsterWithVariant(tierInfo, monsterDb, rng = Math.
     return pickEncounterMonsterWithVariantFromConfig(tierInfo, monsterDb, rng);
 }
 
-/** 依 MonsterDB combatTrait.actionWeights 加權抽取敵人行動 */
-export function pickMonsterCombatAction(monsterKey, monsterDb, rng = Math.random) {
-    const weights = monsterDb?.[monsterKey]?.combatTrait?.actionWeights;
+/** 依 unit.combatTrait 或 MonsterDB combatTrait.actionWeights 加權抽取敵人行動 */
+export function pickMonsterCombatAction(monsterKey, monsterDb, rng = Math.random, unit = null) {
+    const weights = unit?.combatTrait?.actionWeights
+        || monsterDb?.[monsterKey]?.combatTrait?.actionWeights;
     if (!Array.isArray(weights) || !weights.length) return null;
     const total = weights.reduce((sum, entry) => sum + (entry.weight ?? 0), 0);
     if (total <= 0) return null;
@@ -202,6 +203,185 @@ export function pickMonsterCombatAction(monsterKey, monsterDb, rng = Math.random
         if (roll <= 0) return { ...entry };
     }
     return { ...weights[weights.length - 1] };
+}
+
+const FLOOR_REFINEMENT_POOL = [
+    'life_hit_refinement',
+    'life_evade_refinement',
+    'life_crit_refinement',
+    'life_ctr_refinement',
+    'life_vit_refinement',
+    'life_str_refinement',
+    'life_tgh_refinement',
+    'life_agi_refinement',
+    'life_mag_refinement',
+];
+
+const FLOOR_TECH_POOL = [
+    'ml_v2_combo',
+    'ml_v2_power_slash',
+    'ml_v2_counter_stance',
+    'ml_v2_flash_strike',
+    'ml_v2_mercy_strike',
+];
+
+const FLOOR_MAGIC_POOL = [
+    'ml_v2_magic_earth',
+    'ml_v2_magic_fire',
+    'ml_v2_magic_water',
+    'ml_v2_magic_wind',
+];
+
+const FLOOR_BOSS_BOOST = {
+    boss_004: { comboLevel: 2, refinementCount: 4, refinementLevel: 2 },
+    boss_005: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
+    boss_006: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
+};
+
+function shuffleWithRng(arr, rng) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const t = a[i];
+        a[i] = a[j];
+        a[j] = t;
+    }
+    return a;
+}
+
+function pickPoolItem(pool, rng) {
+    return pool[Math.floor(rng() * pool.length)];
+}
+
+function resolveFloorEnemyBoostConfig(floor) {
+    const f = Number(floor) || 0;
+    if (f >= 16 && f <= 20) return { refinementCount: 3, refinementLevel: 1, skillChance: 0.5, skillLevel: 1 };
+    if (f >= 21 && f <= 30) return { refinementCount: 4, refinementLevel: 2, skillChance: 0.5, skillLevel: 2 };
+    return null;
+}
+
+function buildBoostCombatTrait(activeSkillKey, activeSkillLevel) {
+    if (!activeSkillKey) return null;
+    return {
+        actionWeights: [
+            { type: 'skill', skillKey: activeSkillKey, level: activeSkillLevel, weight: 0.2 },
+            { type: 'attack', weight: 0.3 },
+            { type: 'defense', weight: 0.3 },
+            { type: 'skip', weight: 0.2 },
+        ],
+    };
+}
+
+function buildBoostAiCommands(refinementKeys, refinementLevel, activeSkillKey, activeSkillLevel, rng) {
+    const TOTAL = 20;
+    const cmds = [];
+    for (const key of refinementKeys) {
+        cmds.push(`skill_${key}_lv${refinementLevel}`);
+    }
+    if (activeSkillKey) {
+        for (let i = 0; i < 4; i++) cmds.push(`skill_${activeSkillKey}_lv${activeSkillLevel}`);
+    }
+    while (cmds.length < TOTAL) {
+        const r = rng();
+        if (r < 0.45) cmds.push('attack');
+        else if (r < 0.75) cmds.push('defense');
+        else cmds.push('standby');
+    }
+    if (cmds.length > TOTAL) cmds.length = TOTAL;
+
+    const patchForce = (kind, forceKind, count) => {
+        let left = count;
+        for (let i = 0; i < cmds.length && left > 0; i++) {
+            if (cmds[i] === kind) {
+                cmds[i] = forceKind;
+                left--;
+            }
+        }
+    };
+    patchForce('attack', 'force_attack', 2);
+    patchForce('defense', 'force_defense', 2);
+    patchForce('standby', 'force_standby', 2);
+    return shuffleWithRng(cmds, rng);
+}
+
+function assembleFloorBoost(refinementCount, refinementLevel, activeSkillKey, activeSkillLevel, rng) {
+    const refinementKeys = [];
+    for (let i = 0; i < refinementCount; i++) {
+        refinementKeys.push(pickPoolItem(FLOOR_REFINEMENT_POOL, rng));
+    }
+    const combatTrait = buildBoostCombatTrait(activeSkillKey, activeSkillLevel);
+    const aiCommands = buildBoostAiCommands(
+        refinementKeys,
+        refinementLevel,
+        activeSkillKey,
+        activeSkillLevel,
+        rng,
+    );
+    return {
+        refinementKeys,
+        refinementLevel,
+        activeSkillKey: activeSkillKey || null,
+        activeSkillLevel: activeSkillKey ? activeSkillLevel : null,
+        combatTrait,
+        aiCommands,
+    };
+}
+
+/** 16F+ 一般敵人：隨機精修 + 50% 主動出技；monster_018 主動槽改魔法 Lv1 */
+export function buildFloorEnemyBoost(floor, monsterKey, rng = Math.random) {
+    const cfg = resolveFloorEnemyBoostConfig(floor);
+    if (!cfg) return null;
+    let activeSkillKey = null;
+    let activeSkillLevel = cfg.skillLevel;
+    if (rng() < cfg.skillChance) {
+        const baseKey = resolveBaseMonsterKey(monsterKey);
+        if (baseKey === 'monster_018') {
+            activeSkillKey = pickPoolItem(FLOOR_MAGIC_POOL, rng);
+            activeSkillLevel = 1;
+        } else {
+            activeSkillKey = pickPoolItem(FLOOR_TECH_POOL, rng);
+        }
+    }
+    return assembleFloorBoost(cfg.refinementCount, cfg.refinementLevel, activeSkillKey, activeSkillLevel, rng);
+}
+
+/** 20/25/30 Boss：固定連擊等級 + 4 精修 */
+export function buildFloorBossBoost(bossKey, rng = Math.random) {
+    const key = resolveBaseMonsterKey(bossKey);
+    const cfg = FLOOR_BOSS_BOOST[key];
+    if (!cfg) return null;
+    return assembleFloorBoost(
+        cfg.refinementCount,
+        cfg.refinementLevel,
+        'ml_v2_combo',
+        cfg.comboLevel,
+        rng,
+    );
+}
+
+/** 把 floor boost 套到敵人單位（精修數值 + combatTrait + ai_commands） */
+export function applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, skillMetaResolver, calcStatsFn) {
+    if (!unit || !boost) return unit;
+    unit.ai_commands = Array.isArray(boost.aiCommands) ? boost.aiCommands.slice() : [];
+    unit.combatTrait = boost.combatTrait || null;
+    const refinementSkills = parsePetRefinementSkillsFromCommands(unit.ai_commands, skillMetaResolver);
+    const refinedBP = applyBpRefinementToBP(absoluteBP, refinementSkills);
+    const stats = typeof calcStatsFn === 'function' ? calcStatsFn(refinedBP) : calcStatsFromBP(refinedBP);
+    unit.atk = stats.atk;
+    unit.def = stats.def;
+    unit.agi = stats.agi;
+    unit.maxHp = stats.hp;
+    unit.curHp = stats.hp;
+    unit.hp = stats.hp;
+    unit.maxMp = stats.mp ?? unit.maxMp ?? 0;
+    unit.curMp = stats.mp ?? unit.curMp ?? 0;
+    unit.mp = stats.mp ?? unit.mp ?? 0;
+    unit.hitBonus = 0;
+    unit.evadeBonus = 0;
+    unit.critBonus = 0;
+    unit.ctrBonus = 0;
+    applyRefinementBonusesToUnit(unit, refinementSkills);
+    return unit;
 }
 
 export function mulberry32(seed) {

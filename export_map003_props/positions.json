@@ -1,0 +1,3258 @@
+{
+  "source": {
+    "map007": "map007.webp",
+    "map006": "map006.webp",
+    "mode7": "modules/mode7.js",
+    "worldSizePx": 2048,
+    "mapCells": 50,
+    "note": "godot x/z = pixel / 2048 * 50; pivot is bottom-center (bx, by) like mode7"
+  },
+  "counts": {
+    "total": 162,
+    "exported": 162,
+    "failedOrSkipped": 0,
+    "major": 22
+  },
+  "objects": [
+    {
+      "index": 0,
+      "name": "風車上樹01",
+      "file": "png/000_風車上樹01.png",
+      "major": false,
+      "pixel": {
+        "sx": 610,
+        "sy": 317,
+        "sw": 53,
+        "sh": 82,
+        "bx": 636.5,
+        "by": 399
+      },
+      "godot": {
+        "x": 15.54,
+        "z": 9.741,
+        "width": 1.294,
+        "depth": 2.002
+      }
+    },
+    {
+      "index": 1,
+      "name": "風車上草01",
+      "file": "png/001_風車上草01.png",
+      "major": false,
+      "pixel": {
+        "sx": 512,
+        "sy": 253,
+        "sw": 39,
+        "sh": 34,
+        "bx": 531.5,
+        "by": 287
+      },
+      "godot": {
+        "x": 12.976,
+        "z": 7.007,
+        "width": 0.952,
+        "depth": 0.83
+      }
+    },
+    {
+      "index": 2,
+      "name": "風車上草02",
+      "file": "png/002_風車上草02.png",
+      "major": false,
+      "pixel": {
+        "sx": 615,
+        "sy": 251,
+        "sw": 39,
+        "sh": 36,
+        "bx": 634.5,
+        "by": 287
+      },
+      "godot": {
+        "x": 15.491,
+        "z": 7.007,
+        "width": 0.952,
+        "depth": 0.879
+      }
+    },
+    {
+      "index": 3,
+      "name": "風車合體樹",
+      "file": "png/003_風車合體樹.png",
+      "major": true,
+      "pixel": {
+        "sx": 558,
+        "sy": 257,
+        "sw": 54,
+        "sh": 103,
+        "bx": 585,
+        "by": 360
+      },
+      "godot": {
+        "x": 14.282,
+        "z": 8.789,
+        "width": 1.318,
+        "depth": 2.515
+      }
+    },
+    {
+      "index": 4,
+      "name": "中路樹_01",
+      "file": "png/004_中路樹_01.png",
+      "major": false,
+      "pixel": {
+        "sx": 737,
+        "sy": 118,
+        "sw": 90,
+        "sh": 124,
+        "bx": 782,
+        "by": 242
+      },
+      "godot": {
+        "x": 19.092,
+        "z": 5.908,
+        "width": 2.197,
+        "depth": 3.027
+      }
+    },
+    {
+      "index": 5,
+      "name": "中路樹02",
+      "file": "png/005_中路樹02.png",
+      "major": false,
+      "pixel": {
+        "sx": 783,
+        "sy": 69,
+        "sw": 93,
+        "sh": 132,
+        "bx": 829.5,
+        "by": 201
+      },
+      "godot": {
+        "x": 20.251,
+        "z": 4.907,
+        "width": 2.271,
+        "depth": 3.223
+      }
+    },
+    {
+      "index": 6,
+      "name": "中路樹03",
+      "file": "png/006_中路樹03.png",
+      "major": false,
+      "pixel": {
+        "sx": 742,
+        "sy": 0,
+        "sw": 128,
+        "sh": 112,
+        "bx": 806,
+        "by": 112
+      },
+      "godot": {
+        "x": 19.678,
+        "z": 2.734,
+        "width": 3.125,
+        "depth": 2.734
+      }
+    },
+    {
+      "index": 7,
+      "name": "中路樹05",
+      "file": "png/007_中路樹05.png",
+      "major": false,
+      "pixel": {
+        "sx": 648,
+        "sy": 34,
+        "sw": 126,
+        "sh": 204,
+        "bx": 711,
+        "by": 238
+      },
+      "godot": {
+        "x": 17.358,
+        "z": 5.811,
+        "width": 3.076,
+        "depth": 4.98
+      }
+    },
+    {
+      "index": 8,
+      "name": "中路樹06",
+      "file": "png/008_中路樹06.png",
+      "major": false,
+      "pixel": {
+        "sx": 664,
+        "sy": 7,
+        "sw": 115,
+        "sh": 152,
+        "bx": 721.5,
+        "by": 159
+      },
+      "godot": {
+        "x": 17.615,
+        "z": 3.882,
+        "width": 2.808,
+        "depth": 3.711
+      }
+    },
+    {
+      "index": 9,
+      "name": "怪樹01",
+      "file": "png/009_怪樹01.png",
+      "major": false,
+      "pixel": {
+        "sx": 619,
+        "sy": 37,
+        "sw": 94,
+        "sh": 122,
+        "bx": 666,
+        "by": 159
+      },
+      "godot": {
+        "x": 16.26,
+        "z": 3.882,
+        "width": 2.295,
+        "depth": 2.979
+      }
+    },
+    {
+      "index": 10,
+      "name": "怪樹02",
+      "file": "png/010_怪樹02.png",
+      "major": false,
+      "pixel": {
+        "sx": 638,
+        "sy": 0,
+        "sw": 100,
+        "sh": 90,
+        "bx": 688,
+        "by": 90
+      },
+      "godot": {
+        "x": 16.797,
+        "z": 2.197,
+        "width": 2.441,
+        "depth": 2.197
+      }
+    },
+    {
+      "index": 11,
+      "name": "怪樹旁01",
+      "file": "png/011_怪樹旁01.png",
+      "major": false,
+      "pixel": {
+        "sx": 520,
+        "sy": 1,
+        "sw": 134,
+        "sh": 102,
+        "bx": 587,
+        "by": 103
+      },
+      "godot": {
+        "x": 14.331,
+        "z": 2.515,
+        "width": 3.271,
+        "depth": 2.49
+      }
+    },
+    {
+      "index": 12,
+      "name": "怪樹旁妯樹",
+      "file": "png/012_怪樹旁妯樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 540,
+        "sy": 98,
+        "sw": 59,
+        "sh": 64,
+        "bx": 569.5,
+        "by": 162
+      },
+      "godot": {
+        "x": 13.904,
+        "z": 3.955,
+        "width": 1.44,
+        "depth": 1.563
+      }
+    },
+    {
+      "index": 13,
+      "name": "左上樹林01",
+      "file": "png/013_左上樹林01.png",
+      "major": false,
+      "pixel": {
+        "sx": 556,
+        "sy": 71,
+        "sw": 112,
+        "sh": 171,
+        "bx": 612,
+        "by": 242
+      },
+      "godot": {
+        "x": 14.941,
+        "z": 5.908,
+        "width": 2.734,
+        "depth": 4.175
+      }
+    },
+    {
+      "index": 14,
+      "name": "左上樹林02",
+      "file": "png/014_左上樹林02.png",
+      "major": false,
+      "pixel": {
+        "sx": 430,
+        "sy": 50,
+        "sw": 149,
+        "sh": 192,
+        "bx": 504.5,
+        "by": 242
+      },
+      "godot": {
+        "x": 12.317,
+        "z": 5.908,
+        "width": 3.638,
+        "depth": 4.688
+      }
+    },
+    {
+      "index": 15,
+      "name": "左上樹林03",
+      "file": "png/015_左上樹林03.png",
+      "major": false,
+      "pixel": {
+        "sx": 355,
+        "sy": 51,
+        "sw": 118,
+        "sh": 130,
+        "bx": 414,
+        "by": 181
+      },
+      "godot": {
+        "x": 10.107,
+        "z": 4.419,
+        "width": 2.881,
+        "depth": 3.174
+      }
+    },
+    {
+      "index": 16,
+      "name": "左上樹林04",
+      "file": "png/016_左上樹林04.png",
+      "major": false,
+      "pixel": {
+        "sx": 381,
+        "sy": 129,
+        "sw": 57,
+        "sh": 111,
+        "bx": 409.5,
+        "by": 240
+      },
+      "godot": {
+        "x": 9.998,
+        "z": 5.859,
+        "width": 1.392,
+        "depth": 2.71
+      }
+    },
+    {
+      "index": 17,
+      "name": "風車怪樹01",
+      "file": "png/017_風車怪樹01.png",
+      "major": false,
+      "pixel": {
+        "sx": 434,
+        "sy": 259,
+        "sw": 66,
+        "sh": 93,
+        "bx": 467,
+        "by": 352
+      },
+      "godot": {
+        "x": 11.401,
+        "z": 8.594,
+        "width": 1.611,
+        "depth": 2.271
+      }
+    },
+    {
+      "index": 18,
+      "name": "風車怪樹02大",
+      "file": "png/018_風車怪樹02大.png",
+      "major": false,
+      "pixel": {
+        "sx": 336,
+        "sy": 200,
+        "sw": 140,
+        "sh": 207,
+        "bx": 406,
+        "by": 407
+      },
+      "godot": {
+        "x": 9.912,
+        "z": 9.937,
+        "width": 3.418,
+        "depth": 5.054
+      }
+    },
+    {
+      "index": 19,
+      "name": "左上樹林05",
+      "file": "png/019_左上樹林05.png",
+      "major": false,
+      "pixel": {
+        "sx": 200,
+        "sy": 319,
+        "sw": 138,
+        "sh": 172,
+        "bx": 269,
+        "by": 491
+      },
+      "godot": {
+        "x": 6.567,
+        "z": 11.987,
+        "width": 3.369,
+        "depth": 4.199
+      }
+    },
+    {
+      "index": 20,
+      "name": "左上樹林花01",
+      "file": "png/020_左上樹林花01.png",
+      "major": false,
+      "pixel": {
+        "sx": 202,
+        "sy": 333,
+        "sw": 46,
+        "sh": 40,
+        "bx": 225,
+        "by": 373
+      },
+      "godot": {
+        "x": 5.493,
+        "z": 9.106,
+        "width": 1.123,
+        "depth": 0.977
+      }
+    },
+    {
+      "index": 21,
+      "name": "左上草01",
+      "file": "png/021_左上草01.png",
+      "major": false,
+      "pixel": {
+        "sx": 254,
+        "sy": 539,
+        "sw": 42,
+        "sh": 39,
+        "bx": 275,
+        "by": 578
+      },
+      "godot": {
+        "x": 6.714,
+        "z": 14.111,
+        "width": 1.025,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 22,
+      "name": "左上草02",
+      "file": "png/022_左上草02.png",
+      "major": false,
+      "pixel": {
+        "sx": 308,
+        "sy": 534,
+        "sw": 40,
+        "sh": 39,
+        "bx": 328,
+        "by": 573
+      },
+      "godot": {
+        "x": 8.008,
+        "z": 13.989,
+        "width": 0.977,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 23,
+      "name": "左上花01",
+      "file": "png/023_左上花01.png",
+      "major": false,
+      "pixel": {
+        "sx": 302,
+        "sy": 498,
+        "sw": 45,
+        "sh": 32,
+        "bx": 324.5,
+        "by": 530
+      },
+      "godot": {
+        "x": 7.922,
+        "z": 12.939,
+        "width": 1.099,
+        "depth": 0.781
+      }
+    },
+    {
+      "index": 24,
+      "name": "左上花02",
+      "file": "png/024_左上花02.png",
+      "major": false,
+      "pixel": {
+        "sx": 205,
+        "sy": 537,
+        "sw": 44,
+        "sh": 39,
+        "bx": 227,
+        "by": 576
+      },
+      "godot": {
+        "x": 5.542,
+        "z": 14.063,
+        "width": 1.074,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 25,
+      "name": "左上草03",
+      "file": "png/025_左上草03.png",
+      "major": false,
+      "pixel": {
+        "sx": 204,
+        "sy": 494,
+        "sw": 45,
+        "sh": 41,
+        "bx": 226.5,
+        "by": 535
+      },
+      "godot": {
+        "x": 5.53,
+        "z": 13.062,
+        "width": 1.099,
+        "depth": 1.001
+      }
+    },
+    {
+      "index": 26,
+      "name": "左上草04",
+      "file": "png/026_左上草04.png",
+      "major": false,
+      "pixel": {
+        "sx": 160,
+        "sy": 502,
+        "sw": 37,
+        "sh": 30,
+        "bx": 178.5,
+        "by": 532
+      },
+      "godot": {
+        "x": 4.358,
+        "z": 12.988,
+        "width": 0.903,
+        "depth": 0.732
+      }
+    },
+    {
+      "index": 27,
+      "name": "左既樹01",
+      "file": "png/027_左既樹01.png",
+      "major": false,
+      "pixel": {
+        "sx": 0,
+        "sy": 723,
+        "sw": 66,
+        "sh": 144,
+        "bx": 33,
+        "by": 867
+      },
+      "godot": {
+        "x": 0.806,
+        "z": 21.167,
+        "width": 1.611,
+        "depth": 3.516
+      }
+    },
+    {
+      "index": 28,
+      "name": "左畫既樹02",
+      "file": "png/028_左畫既樹02.png",
+      "major": false,
+      "pixel": {
+        "sx": 0,
+        "sy": 700,
+        "sw": 67,
+        "sh": 112,
+        "bx": 33.5,
+        "by": 812
+      },
+      "godot": {
+        "x": 0.818,
+        "z": 19.824,
+        "width": 1.636,
+        "depth": 2.734
+      }
+    },
+    {
+      "index": 29,
+      "name": "左畫既樹03",
+      "file": "png/029_左畫既樹03.png",
+      "major": false,
+      "pixel": {
+        "sx": 0,
+        "sy": 673,
+        "sw": 68,
+        "sh": 106,
+        "bx": 34,
+        "by": 779
+      },
+      "godot": {
+        "x": 0.83,
+        "z": 19.019,
+        "width": 1.66,
+        "depth": 2.588
+      }
+    },
+    {
+      "index": 30,
+      "name": "左畫既樹04",
+      "file": "png/030_左畫既樹04.png",
+      "major": false,
+      "pixel": {
+        "sx": 8,
+        "sy": 759,
+        "sw": 75,
+        "sh": 110,
+        "bx": 45.5,
+        "by": 869
+      },
+      "godot": {
+        "x": 1.111,
+        "z": 21.216,
+        "width": 1.831,
+        "depth": 2.686
+      }
+    },
+    {
+      "index": 31,
+      "name": "左畫既樹05",
+      "file": "png/031_左畫既樹05.png",
+      "major": false,
+      "pixel": {
+        "sx": 19,
+        "sy": 707,
+        "sw": 68,
+        "sh": 109,
+        "bx": 53,
+        "by": 816
+      },
+      "godot": {
+        "x": 1.294,
+        "z": 19.922,
+        "width": 1.66,
+        "depth": 2.661
+      }
+    },
+    {
+      "index": 32,
+      "name": "左畫既樹06",
+      "file": "png/032_左畫既樹06.png",
+      "major": false,
+      "pixel": {
+        "sx": 20,
+        "sy": 688,
+        "sw": 65,
+        "sh": 92,
+        "bx": 52.5,
+        "by": 780
+      },
+      "godot": {
+        "x": 1.282,
+        "z": 19.043,
+        "width": 1.587,
+        "depth": 2.246
+      }
+    },
+    {
+      "index": 33,
+      "name": "左畫既樹07",
+      "file": "png/033_左畫既樹07.png",
+      "major": false,
+      "pixel": {
+        "sx": 0,
+        "sy": 650,
+        "sw": 53,
+        "sh": 106,
+        "bx": 26.5,
+        "by": 756
+      },
+      "godot": {
+        "x": 0.647,
+        "z": 18.457,
+        "width": 1.294,
+        "depth": 2.588
+      }
+    },
+    {
+      "index": 34,
+      "name": "左畫既草01",
+      "file": "png/034_左畫既草01.png",
+      "major": false,
+      "pixel": {
+        "sx": 83,
+        "sy": 653,
+        "sw": 41,
+        "sh": 39,
+        "bx": 103.5,
+        "by": 692
+      },
+      "godot": {
+        "x": 2.527,
+        "z": 16.895,
+        "width": 1.001,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 35,
+      "name": "左畫既草02",
+      "file": "png/035_左畫既草02.png",
+      "major": false,
+      "pixel": {
+        "sx": 82,
+        "sy": 681,
+        "sw": 45,
+        "sh": 31,
+        "bx": 104.5,
+        "by": 712
+      },
+      "godot": {
+        "x": 2.551,
+        "z": 17.383,
+        "width": 1.099,
+        "depth": 0.757
+      }
+    },
+    {
+      "index": 36,
+      "name": "左畫既草03",
+      "file": "png/036_左畫既草03.png",
+      "major": false,
+      "pixel": {
+        "sx": 84,
+        "sy": 702,
+        "sw": 45,
+        "sh": 39,
+        "bx": 106.5,
+        "by": 741
+      },
+      "godot": {
+        "x": 2.6,
+        "z": 18.091,
+        "width": 1.099,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 37,
+      "name": "左欄011",
+      "file": "png/037_左欄011.png",
+      "major": false,
+      "pixel": {
+        "sx": 86,
+        "sy": 740,
+        "sw": 20,
+        "sh": 38,
+        "bx": 96,
+        "by": 778
+      },
+      "godot": {
+        "x": 2.344,
+        "z": 18.994,
+        "width": 0.488,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 38,
+      "name": "左欄012",
+      "file": "png/038_左欄012.png",
+      "major": false,
+      "pixel": {
+        "sx": 87,
+        "sy": 737,
+        "sw": 37,
+        "sh": 25,
+        "bx": 105.5,
+        "by": 762
+      },
+      "godot": {
+        "x": 2.576,
+        "z": 18.604,
+        "width": 0.903,
+        "depth": 0.61
+      }
+    },
+    {
+      "index": 39,
+      "name": "醫院後樹01",
+      "file": "png/039_醫院後樹01.png",
+      "major": false,
+      "pixel": {
+        "sx": 75,
+        "sy": 479,
+        "sw": 129,
+        "sh": 174,
+        "bx": 139.5,
+        "by": 653
+      },
+      "godot": {
+        "x": 3.406,
+        "z": 15.942,
+        "width": 3.149,
+        "depth": 4.248
+      }
+    },
+    {
+      "index": 40,
+      "name": "醫院後草",
+      "file": "png/040_醫院後草.png",
+      "major": false,
+      "pixel": {
+        "sx": 179,
+        "sy": 604,
+        "sw": 65,
+        "sh": 27,
+        "bx": 211.5,
+        "by": 631
+      },
+      "godot": {
+        "x": 5.164,
+        "z": 15.405,
+        "width": 1.587,
+        "depth": 0.659
+      }
+    },
+    {
+      "index": 41,
+      "name": "左上樹榭",
+      "file": "png/041_左上樹榭.png",
+      "major": false,
+      "pixel": {
+        "sx": 0,
+        "sy": 475,
+        "sw": 93,
+        "sh": 182,
+        "bx": 46.5,
+        "by": 657
+      },
+      "godot": {
+        "x": 1.135,
+        "z": 16.04,
+        "width": 2.271,
+        "depth": 4.443
+      }
+    },
+    {
+      "index": 42,
+      "name": "左上樹",
+      "file": "png/042_左上樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 40,
+        "sy": 402,
+        "sw": 93,
+        "sh": 136,
+        "bx": 86.5,
+        "by": 538
+      },
+      "godot": {
+        "x": 2.112,
+        "z": 13.135,
+        "width": 2.271,
+        "depth": 3.32
+      }
+    },
+    {
+      "index": 43,
+      "name": "左上樹林",
+      "file": "png/043_左上樹林.png",
+      "major": false,
+      "pixel": {
+        "sx": 91,
+        "sy": 288,
+        "sw": 133,
+        "sh": 205,
+        "bx": 157.5,
+        "by": 493
+      },
+      "godot": {
+        "x": 3.845,
+        "z": 12.036,
+        "width": 3.247,
+        "depth": 5.005
+      }
+    },
+    {
+      "index": 44,
+      "name": "左上樹林畫01",
+      "file": "png/044_左上樹林畫01.png",
+      "major": false,
+      "pixel": {
+        "sx": 243,
+        "sy": 243,
+        "sw": 111,
+        "sh": 149,
+        "bx": 298.5,
+        "by": 392
+      },
+      "godot": {
+        "x": 7.288,
+        "z": 9.57,
+        "width": 2.71,
+        "depth": 3.638
+      }
+    },
+    {
+      "index": 45,
+      "name": "左上樹林畫02",
+      "file": "png/045_左上樹林畫02.png",
+      "major": false,
+      "pixel": {
+        "sx": 230,
+        "sy": 74,
+        "sw": 139,
+        "sh": 196,
+        "bx": 299.5,
+        "by": 270
+      },
+      "godot": {
+        "x": 7.312,
+        "z": 6.592,
+        "width": 3.394,
+        "depth": 4.785
+      }
+    },
+    {
+      "index": 46,
+      "name": "左上樹林花",
+      "file": "png/046_左上樹林花.png",
+      "major": false,
+      "pixel": {
+        "sx": 211,
+        "sy": 124,
+        "sw": 47,
+        "sh": 37,
+        "bx": 234.5,
+        "by": 161
+      },
+      "godot": {
+        "x": 5.725,
+        "z": 3.931,
+        "width": 1.147,
+        "depth": 0.903
+      }
+    },
+    {
+      "index": 47,
+      "name": "左上樹林",
+      "file": "png/047_左上樹林.png",
+      "major": false,
+      "pixel": {
+        "sx": 299,
+        "sy": 1,
+        "sw": 126,
+        "sh": 155,
+        "bx": 362,
+        "by": 156
+      },
+      "godot": {
+        "x": 8.838,
+        "z": 3.809,
+        "width": 3.076,
+        "depth": 3.784
+      }
+    },
+    {
+      "index": 48,
+      "name": "左上樹林0",
+      "file": "png/048_左上樹林0.png",
+      "major": false,
+      "pixel": {
+        "sx": 232,
+        "sy": 1,
+        "sw": 95,
+        "sh": 70,
+        "bx": 279.5,
+        "by": 71
+      },
+      "godot": {
+        "x": 6.824,
+        "z": 1.733,
+        "width": 2.319,
+        "depth": 1.709
+      }
+    },
+    {
+      "index": 49,
+      "name": "左上樹林",
+      "file": "png/049_左上樹林.png",
+      "major": false,
+      "pixel": {
+        "sx": 125,
+        "sy": 0,
+        "sw": 141,
+        "sh": 118,
+        "bx": 195.5,
+        "by": 118
+      },
+      "godot": {
+        "x": 4.773,
+        "z": 2.881,
+        "width": 3.442,
+        "depth": 2.881
+      }
+    },
+    {
+      "index": 50,
+      "name": "左上樹林",
+      "file": "png/050_左上樹林.png",
+      "major": false,
+      "pixel": {
+        "sx": 102,
+        "sy": 73,
+        "sw": 114,
+        "sh": 170,
+        "bx": 159,
+        "by": 243
+      },
+      "godot": {
+        "x": 3.882,
+        "z": 5.933,
+        "width": 2.783,
+        "depth": 4.15
+      }
+    },
+    {
+      "index": 51,
+      "name": "左上樹林",
+      "file": "png/051_左上樹林.png",
+      "major": false,
+      "pixel": {
+        "sx": 77,
+        "sy": 0,
+        "sw": 72,
+        "sh": 35,
+        "bx": 113,
+        "by": 35
+      },
+      "godot": {
+        "x": 2.759,
+        "z": 0.854,
+        "width": 1.758,
+        "depth": 0.854
+      }
+    },
+    {
+      "index": 52,
+      "name": "左上樹林",
+      "file": "png/052_左上樹林.png",
+      "major": false,
+      "pixel": {
+        "sx": 1,
+        "sy": 1,
+        "sw": 133,
+        "sh": 151,
+        "bx": 67.5,
+        "by": 152
+      },
+      "godot": {
+        "x": 1.648,
+        "z": 3.711,
+        "width": 3.247,
+        "depth": 3.687
+      }
+    },
+    {
+      "index": 53,
+      "name": "左上樹",
+      "file": "png/053_左上樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 0,
+        "sy": 117,
+        "sw": 94,
+        "sh": 144,
+        "bx": 47,
+        "by": 261
+      },
+      "godot": {
+        "x": 1.147,
+        "z": 6.372,
+        "width": 2.295,
+        "depth": 3.516
+      }
+    },
+    {
+      "index": 54,
+      "name": "左上畫樹",
+      "file": "png/054_左上畫樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 62,
+        "sy": 157,
+        "sw": 86,
+        "sh": 160,
+        "bx": 105,
+        "by": 317
+      },
+      "godot": {
+        "x": 2.563,
+        "z": 7.739,
+        "width": 2.1,
+        "depth": 3.906
+      }
+    },
+    {
+      "index": 55,
+      "name": "左上樹",
+      "file": "png/055_左上樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 144,
+        "sy": 148,
+        "sw": 117,
+        "sh": 175,
+        "bx": 202.5,
+        "by": 323
+      },
+      "godot": {
+        "x": 4.944,
+        "z": 7.886,
+        "width": 2.856,
+        "depth": 4.272
+      }
+    },
+    {
+      "index": 56,
+      "name": "左上樹草",
+      "file": "png/056_左上樹草.png",
+      "major": false,
+      "pixel": {
+        "sx": 208,
+        "sy": 150,
+        "sw": 52,
+        "sh": 35,
+        "bx": 234,
+        "by": 185
+      },
+      "godot": {
+        "x": 5.713,
+        "z": 4.517,
+        "width": 1.27,
+        "depth": 0.854
+      }
+    },
+    {
+      "index": 57,
+      "name": "左上樹",
+      "file": "png/057_左上樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 0,
+        "sy": 309,
+        "sw": 93,
+        "sh": 176,
+        "bx": 46.5,
+        "by": 485
+      },
+      "godot": {
+        "x": 1.135,
+        "z": 11.841,
+        "width": 2.271,
+        "depth": 4.297
+      }
+    },
+    {
+      "index": 58,
+      "name": "左上樹03",
+      "file": "png/058_左上樹03.png",
+      "major": false,
+      "pixel": {
+        "sx": 51,
+        "sy": 253,
+        "sw": 97,
+        "sh": 151,
+        "bx": 99.5,
+        "by": 404
+      },
+      "godot": {
+        "x": 2.429,
+        "z": 9.863,
+        "width": 2.368,
+        "depth": 3.687
+      }
+    },
+    {
+      "index": 59,
+      "name": "左上半樹",
+      "file": "png/059_左上半樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 0,
+        "sy": 207,
+        "sw": 81,
+        "sh": 174,
+        "bx": 40.5,
+        "by": 381
+      },
+      "godot": {
+        "x": 0.989,
+        "z": 9.302,
+        "width": 1.978,
+        "depth": 4.248
+      }
+    },
+    {
+      "index": 60,
+      "name": "左上樹林",
+      "file": "png/060_左上樹林.png",
+      "major": false,
+      "pixel": {
+        "sx": 401,
+        "sy": 0,
+        "sw": 125,
+        "sh": 65,
+        "bx": 463.5,
+        "by": 65
+      },
+      "godot": {
+        "x": 11.316,
+        "z": 1.587,
+        "width": 3.052,
+        "depth": 1.587
+      }
+    },
+    {
+      "index": 61,
+      "name": "左上上畫樹",
+      "file": "png/061_左上上畫樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 456,
+        "sy": 2,
+        "sw": 98,
+        "sh": 77,
+        "bx": 505,
+        "by": 79
+      },
+      "godot": {
+        "x": 12.329,
+        "z": 1.929,
+        "width": 2.393,
+        "depth": 1.88
+      }
+    },
+    {
+      "index": 62,
+      "name": "左上石",
+      "file": "png/062_左上石.png",
+      "major": false,
+      "pixel": {
+        "sx": 852,
+        "sy": 0,
+        "sw": 19,
+        "sh": 23,
+        "bx": 861.5,
+        "by": 23
+      },
+      "godot": {
+        "x": 21.033,
+        "z": 0.562,
+        "width": 0.464,
+        "depth": 0.562
+      }
+    },
+    {
+      "index": 63,
+      "name": "橋上屋2",
+      "file": "png/063_橋上屋2.png",
+      "major": true,
+      "pixel": {
+        "sx": 514,
+        "sy": 1044,
+        "sw": 294,
+        "sh": 290,
+        "bx": 661,
+        "by": 1334
+      },
+      "godot": {
+        "x": 16.138,
+        "z": 32.568,
+        "width": 7.178,
+        "depth": 7.08
+      }
+    },
+    {
+      "index": 64,
+      "name": "橋上屋物1",
+      "file": "png/064_橋上屋物1.png",
+      "major": false,
+      "pixel": {
+        "sx": 537,
+        "sy": 1296,
+        "sw": 66,
+        "sh": 79,
+        "bx": 570,
+        "by": 1375
+      },
+      "godot": {
+        "x": 13.916,
+        "z": 33.569,
+        "width": 1.611,
+        "depth": 1.929
+      }
+    },
+    {
+      "index": 65,
+      "name": "橋上屋物2",
+      "file": "png/065_橋上屋物2.png",
+      "major": false,
+      "pixel": {
+        "sx": 723,
+        "sy": 1318,
+        "sw": 108,
+        "sh": 59,
+        "bx": 777,
+        "by": 1377
+      },
+      "godot": {
+        "x": 18.97,
+        "z": 33.618,
+        "width": 2.637,
+        "depth": 1.44
+      }
+    },
+    {
+      "index": 66,
+      "name": "橋上屋樹",
+      "file": "png/066_橋上屋樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 813,
+        "sy": 1186,
+        "sw": 160,
+        "sh": 187,
+        "bx": 893,
+        "by": 1373
+      },
+      "godot": {
+        "x": 21.802,
+        "z": 33.521,
+        "width": 3.906,
+        "depth": 4.565
+      }
+    },
+    {
+      "index": 67,
+      "name": "河邊樹",
+      "file": "png/067_河邊樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 939,
+        "sy": 1707,
+        "sw": 176,
+        "sh": 177,
+        "bx": 1027,
+        "by": 1884
+      },
+      "godot": {
+        "x": 25.073,
+        "z": 45.996,
+        "width": 4.297,
+        "depth": 4.321
+      }
+    },
+    {
+      "index": 68,
+      "name": "右下屋2",
+      "file": "png/068_右下屋2.png",
+      "major": true,
+      "pixel": {
+        "sx": 1125,
+        "sy": 1547,
+        "sw": 259,
+        "sh": 348,
+        "bx": 1254.5,
+        "by": 1895
+      },
+      "godot": {
+        "x": 30.627,
+        "z": 46.265,
+        "width": 6.323,
+        "depth": 8.496
+      }
+    },
+    {
+      "index": 69,
+      "name": "橋下屋欄1",
+      "file": "png/069_橋下屋欄1.png",
+      "major": false,
+      "pixel": {
+        "sx": 1086,
+        "sy": 1649,
+        "sw": 37,
+        "sh": 38,
+        "bx": 1104.5,
+        "by": 1687
+      },
+      "godot": {
+        "x": 26.965,
+        "z": 41.187,
+        "width": 0.903,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 70,
+      "name": "橋下屋欄2",
+      "file": "png/070_橋下屋欄2.png",
+      "major": false,
+      "pixel": {
+        "sx": 1383,
+        "sy": 1649,
+        "sw": 92,
+        "sh": 38,
+        "bx": 1429,
+        "by": 1687
+      },
+      "godot": {
+        "x": 34.888,
+        "z": 41.187,
+        "width": 2.246,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 71,
+      "name": "橋下屋物1",
+      "file": "png/071_橋下屋物1.png",
+      "major": false,
+      "pixel": {
+        "sx": 1393,
+        "sy": 1799,
+        "sw": 42,
+        "sh": 40,
+        "bx": 1414,
+        "by": 1839
+      },
+      "godot": {
+        "x": 34.521,
+        "z": 44.897,
+        "width": 1.025,
+        "depth": 0.977
+      }
+    },
+    {
+      "index": 72,
+      "name": "橋下屋欄2",
+      "file": "png/072_橋下屋欄2.png",
+      "major": false,
+      "pixel": {
+        "sx": 1251,
+        "sy": 1906,
+        "sw": 220,
+        "sh": 38,
+        "bx": 1361,
+        "by": 1944
+      },
+      "godot": {
+        "x": 33.228,
+        "z": 47.461,
+        "width": 5.371,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 73,
+      "name": "橋右屋",
+      "file": "png/073_橋右屋.png",
+      "major": true,
+      "pixel": {
+        "sx": 717,
+        "sy": 1435,
+        "sw": 256,
+        "sh": 306,
+        "bx": 845,
+        "by": 1741
+      },
+      "godot": {
+        "x": 20.63,
+        "z": 42.505,
+        "width": 6.25,
+        "depth": 7.471
+      }
+    },
+    {
+      "index": 74,
+      "name": "橋右樹",
+      "file": "png/074_橋右樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 614,
+        "sy": 1520,
+        "sw": 95,
+        "sh": 154,
+        "bx": 661.5,
+        "by": 1674
+      },
+      "godot": {
+        "x": 16.15,
+        "z": 40.869,
+        "width": 2.319,
+        "depth": 3.76
+      }
+    },
+    {
+      "index": 75,
+      "name": "橋上樹",
+      "file": "png/075_橋上樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 384,
+        "sy": 1332,
+        "sw": 168,
+        "sh": 181,
+        "bx": 468,
+        "by": 1513
+      },
+      "godot": {
+        "x": 11.426,
+        "z": 36.938,
+        "width": 4.102,
+        "depth": 4.419
+      }
+    },
+    {
+      "index": 76,
+      "name": "船",
+      "file": "png/076_船.png",
+      "major": true,
+      "pixel": {
+        "sx": 103,
+        "sy": 1406,
+        "sw": 140,
+        "sh": 122,
+        "bx": 173,
+        "by": 1528
+      },
+      "godot": {
+        "x": 4.224,
+        "z": 37.305,
+        "width": 3.418,
+        "depth": 2.979
+      }
+    },
+    {
+      "index": 77,
+      "name": "橋柵欄",
+      "file": "png/077_橋柵欄.png",
+      "major": false,
+      "pixel": {
+        "sx": 364,
+        "sy": 1444,
+        "sw": 39,
+        "sh": 39,
+        "bx": 383.5,
+        "by": 1483
+      },
+      "godot": {
+        "x": 9.363,
+        "z": 36.206,
+        "width": 0.952,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 78,
+      "name": "橋上屋1",
+      "file": "png/078_橋上屋1.png",
+      "major": true,
+      "pixel": {
+        "sx": 142,
+        "sy": 1064,
+        "sw": 311,
+        "sh": 250,
+        "bx": 297.5,
+        "by": 1314
+      },
+      "godot": {
+        "x": 7.263,
+        "z": 32.08,
+        "width": 7.593,
+        "depth": 6.104
+      }
+    },
+    {
+      "index": 79,
+      "name": "橋上屋物1",
+      "file": "png/079_橋上屋物1.png",
+      "major": false,
+      "pixel": {
+        "sx": 141,
+        "sy": 1325,
+        "sw": 63,
+        "sh": 53,
+        "bx": 172.5,
+        "by": 1378
+      },
+      "godot": {
+        "x": 4.211,
+        "z": 33.643,
+        "width": 1.538,
+        "depth": 1.294
+      }
+    },
+    {
+      "index": 80,
+      "name": "橋上屋物2",
+      "file": "png/080_橋上屋物2.png",
+      "major": false,
+      "pixel": {
+        "sx": 105,
+        "sy": 1255,
+        "sw": 33,
+        "sh": 51,
+        "bx": 121.5,
+        "by": 1306
+      },
+      "godot": {
+        "x": 2.966,
+        "z": 31.885,
+        "width": 0.806,
+        "depth": 1.245
+      }
+    },
+    {
+      "index": 81,
+      "name": "橋上屋物3",
+      "file": "png/081_橋上屋物3.png",
+      "major": false,
+      "pixel": {
+        "sx": 206,
+        "sy": 1301,
+        "sw": 40,
+        "sh": 48,
+        "bx": 226,
+        "by": 1349
+      },
+      "godot": {
+        "x": 5.518,
+        "z": 32.935,
+        "width": 0.977,
+        "depth": 1.172
+      }
+    },
+    {
+      "index": 82,
+      "name": "橋上屋物4",
+      "file": "png/082_橋上屋物4.png",
+      "major": false,
+      "pixel": {
+        "sx": 361,
+        "sy": 1308,
+        "sw": 39,
+        "sh": 41,
+        "bx": 380.5,
+        "by": 1349
+      },
+      "godot": {
+        "x": 9.29,
+        "z": 32.935,
+        "width": 0.952,
+        "depth": 1.001
+      }
+    },
+    {
+      "index": 83,
+      "name": "橋上屋柵欄",
+      "file": "png/083_橋上屋柵欄.png",
+      "major": false,
+      "pixel": {
+        "sx": 104,
+        "sy": 1109,
+        "sw": 38,
+        "sh": 35,
+        "bx": 123,
+        "by": 1144
+      },
+      "godot": {
+        "x": 3.003,
+        "z": 27.93,
+        "width": 0.928,
+        "depth": 0.854
+      }
+    },
+    {
+      "index": 84,
+      "name": "橋上屋欄柵2",
+      "file": "png/084_橋上屋欄柵2.png",
+      "major": false,
+      "pixel": {
+        "sx": 476,
+        "sy": 1107,
+        "sw": 39,
+        "sh": 38,
+        "bx": 495.5,
+        "by": 1145
+      },
+      "godot": {
+        "x": 12.097,
+        "z": 27.954,
+        "width": 0.952,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 85,
+      "name": "left_top_欄柵",
+      "file": "png/085_left_top_欄柵.png",
+      "major": false,
+      "pixel": {
+        "sx": 208,
+        "sy": 576,
+        "sw": 178,
+        "sh": 40,
+        "bx": 297,
+        "by": 616
+      },
+      "godot": {
+        "x": 7.251,
+        "z": 15.039,
+        "width": 4.346,
+        "depth": 0.977
+      }
+    },
+    {
+      "index": 86,
+      "name": "top_opj1",
+      "file": "png/086_top_opj1.png",
+      "major": false,
+      "pixel": {
+        "sx": 882,
+        "sy": 379,
+        "sw": 38,
+        "sh": 29,
+        "bx": 901,
+        "by": 408
+      },
+      "godot": {
+        "x": 21.997,
+        "z": 9.961,
+        "width": 0.928,
+        "depth": 0.708
+      }
+    },
+    {
+      "index": 87,
+      "name": "top_obj2",
+      "file": "png/087_top_obj2.png",
+      "major": false,
+      "pixel": {
+        "sx": 833,
+        "sy": 370,
+        "sw": 39,
+        "sh": 39,
+        "bx": 852.5,
+        "by": 409
+      },
+      "godot": {
+        "x": 20.813,
+        "z": 9.985,
+        "width": 0.952,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 88,
+      "name": "top_obj3",
+      "file": "png/088_top_obj3.png",
+      "major": false,
+      "pixel": {
+        "sx": 778,
+        "sy": 371,
+        "sw": 43,
+        "sh": 40,
+        "bx": 799.5,
+        "by": 411
+      },
+      "godot": {
+        "x": 19.519,
+        "z": 10.034,
+        "width": 1.05,
+        "depth": 0.977
+      }
+    },
+    {
+      "index": 89,
+      "name": "top_obj_tree1",
+      "file": "png/089_top_obj_tree1.png",
+      "major": false,
+      "pixel": {
+        "sx": 771,
+        "sy": 200,
+        "sw": 114,
+        "sh": 168,
+        "bx": 828,
+        "by": 368
+      },
+      "godot": {
+        "x": 20.215,
+        "z": 8.984,
+        "width": 2.783,
+        "depth": 4.102
+      }
+    },
+    {
+      "index": 90,
+      "name": "top_obj_tree2",
+      "file": "png/090_top_obj_tree2.png",
+      "major": false,
+      "pixel": {
+        "sx": 645,
+        "sy": 227,
+        "sw": 145,
+        "sh": 181,
+        "bx": 717.5,
+        "by": 408
+      },
+      "godot": {
+        "x": 17.517,
+        "z": 9.961,
+        "width": 3.54,
+        "depth": 4.419
+      }
+    },
+    {
+      "index": 91,
+      "name": "top欄杆",
+      "file": "png/091_top欄杆.png",
+      "major": false,
+      "pixel": {
+        "sx": 373,
+        "sy": 411,
+        "sw": 547,
+        "sh": 41,
+        "bx": 646.5,
+        "by": 452
+      },
+      "godot": {
+        "x": 15.784,
+        "z": 11.035,
+        "width": 13.354,
+        "depth": 1.001
+      }
+    },
+    {
+      "index": 92,
+      "name": "TOP_grass1",
+      "file": "png/092_TOP_grass1.png",
+      "major": false,
+      "pixel": {
+        "sx": 1086,
+        "sy": 125,
+        "sw": 35,
+        "sh": 38,
+        "bx": 1103.5,
+        "by": 163
+      },
+      "godot": {
+        "x": 26.941,
+        "z": 3.979,
+        "width": 0.854,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 93,
+      "name": "TOP_grass2",
+      "file": "png/093_TOP_grass2.png",
+      "major": false,
+      "pixel": {
+        "sx": 1084,
+        "sy": 167,
+        "sw": 37,
+        "sh": 35,
+        "bx": 1102.5,
+        "by": 202
+      },
+      "godot": {
+        "x": 26.917,
+        "z": 4.932,
+        "width": 0.903,
+        "depth": 0.854
+      }
+    },
+    {
+      "index": 94,
+      "name": "TOP_grass3",
+      "file": "png/094_TOP_grass3.png",
+      "major": false,
+      "pixel": {
+        "sx": 1086,
+        "sy": 288,
+        "sw": 35,
+        "sh": 39,
+        "bx": 1103.5,
+        "by": 327
+      },
+      "godot": {
+        "x": 26.941,
+        "z": 7.983,
+        "width": 0.854,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 95,
+      "name": "TOP_grass5",
+      "file": "png/095_TOP_grass5.png",
+      "major": false,
+      "pixel": {
+        "sx": 926,
+        "sy": 42,
+        "sw": 38,
+        "sh": 38,
+        "bx": 945,
+        "by": 80
+      },
+      "godot": {
+        "x": 23.071,
+        "z": 1.953,
+        "width": 0.928,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 96,
+      "name": "TOP_grass6",
+      "file": "png/096_TOP_grass6.png",
+      "major": false,
+      "pixel": {
+        "sx": 925,
+        "sy": 126,
+        "sw": 39,
+        "sh": 35,
+        "bx": 944.5,
+        "by": 161
+      },
+      "godot": {
+        "x": 23.059,
+        "z": 3.931,
+        "width": 0.952,
+        "depth": 0.854
+      }
+    },
+    {
+      "index": 97,
+      "name": "TOP_grass7",
+      "file": "png/097_TOP_grass7.png",
+      "major": false,
+      "pixel": {
+        "sx": 926,
+        "sy": 166,
+        "sw": 38,
+        "sh": 37,
+        "bx": 945,
+        "by": 203
+      },
+      "godot": {
+        "x": 23.071,
+        "z": 4.956,
+        "width": 0.928,
+        "depth": 0.903
+      }
+    },
+    {
+      "index": 98,
+      "name": "TOP_grass8",
+      "file": "png/098_TOP_grass8.png",
+      "major": false,
+      "pixel": {
+        "sx": 924,
+        "sy": 206,
+        "sw": 40,
+        "sh": 39,
+        "bx": 944,
+        "by": 245
+      },
+      "godot": {
+        "x": 23.047,
+        "z": 5.981,
+        "width": 0.977,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 99,
+      "name": "TOP_grass10",
+      "file": "png/099_TOP_grass10.png",
+      "major": false,
+      "pixel": {
+        "sx": 926,
+        "sy": 248,
+        "sw": 38,
+        "sh": 39,
+        "bx": 945,
+        "by": 287
+      },
+      "godot": {
+        "x": 23.071,
+        "z": 7.007,
+        "width": 0.928,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 100,
+      "name": "燈右下",
+      "file": "png/100_燈右下.png",
+      "major": false,
+      "pixel": {
+        "sx": 1086,
+        "sy": 610,
+        "sw": 34,
+        "sh": 124,
+        "bx": 1103,
+        "by": 734
+      },
+      "godot": {
+        "x": 26.929,
+        "z": 17.92,
+        "width": 0.83,
+        "depth": 3.027
+      }
+    },
+    {
+      "index": 101,
+      "name": "燈左1",
+      "file": "png/101_燈左1.png",
+      "major": false,
+      "pixel": {
+        "sx": 936,
+        "sy": 375,
+        "sw": 31,
+        "sh": 120,
+        "bx": 951.5,
+        "by": 495
+      },
+      "godot": {
+        "x": 23.23,
+        "z": 12.085,
+        "width": 0.757,
+        "depth": 2.93
+      }
+    },
+    {
+      "index": 102,
+      "name": "防具店",
+      "file": "png/102_防具店.png",
+      "major": true,
+      "pixel": {
+        "sx": 1125,
+        "sy": 557,
+        "sw": 300,
+        "sh": 239,
+        "bx": 1275,
+        "by": 796
+      },
+      "godot": {
+        "x": 31.128,
+        "z": 19.434,
+        "width": 7.324,
+        "depth": 5.835
+      }
+    },
+    {
+      "index": 103,
+      "name": "防具店物1",
+      "file": "png/103_防具店物1.png",
+      "major": false,
+      "pixel": {
+        "sx": 1125,
+        "sy": 764,
+        "sw": 58,
+        "sh": 69,
+        "bx": 1154,
+        "by": 833
+      },
+      "godot": {
+        "x": 28.174,
+        "z": 20.337,
+        "width": 1.416,
+        "depth": 1.685
+      }
+    },
+    {
+      "index": 104,
+      "name": "防具店物2",
+      "file": "png/104_防具店物2.png",
+      "major": false,
+      "pixel": {
+        "sx": 1181,
+        "sy": 764,
+        "sw": 56,
+        "sh": 71,
+        "bx": 1209,
+        "by": 835
+      },
+      "godot": {
+        "x": 29.517,
+        "z": 20.386,
+        "width": 1.367,
+        "depth": 1.733
+      }
+    },
+    {
+      "index": 105,
+      "name": "防具店物3",
+      "file": "png/105_防具店物3.png",
+      "major": false,
+      "pixel": {
+        "sx": 1305,
+        "sy": 764,
+        "sw": 85,
+        "sh": 70,
+        "bx": 1347.5,
+        "by": 834
+      },
+      "godot": {
+        "x": 32.898,
+        "z": 20.361,
+        "width": 2.075,
+        "depth": 1.709
+      }
+    },
+    {
+      "index": 106,
+      "name": "防具店物4",
+      "file": "png/106_防具店物4.png",
+      "major": false,
+      "pixel": {
+        "sx": 1084,
+        "sy": 738,
+        "sw": 40,
+        "sh": 41,
+        "bx": 1104,
+        "by": 779
+      },
+      "godot": {
+        "x": 26.953,
+        "z": 19.019,
+        "width": 0.977,
+        "depth": 1.001
+      }
+    },
+    {
+      "index": 107,
+      "name": "右上屋欄杆",
+      "file": "png/107_右上屋欄杆.png",
+      "major": false,
+      "pixel": {
+        "sx": 1457,
+        "sy": 329,
+        "sw": 78,
+        "sh": 41,
+        "bx": 1496,
+        "by": 370
+      },
+      "godot": {
+        "x": 36.523,
+        "z": 9.033,
+        "width": 1.904,
+        "depth": 1.001
+      }
+    },
+    {
+      "index": 108,
+      "name": "貓屋",
+      "file": "png/108_貓屋.png",
+      "major": true,
+      "pixel": {
+        "sx": 1127,
+        "sy": 248,
+        "sw": 307,
+        "sh": 288,
+        "bx": 1280.5,
+        "by": 536
+      },
+      "godot": {
+        "x": 31.262,
+        "z": 13.086,
+        "width": 7.495,
+        "depth": 7.031
+      }
+    },
+    {
+      "index": 109,
+      "name": "貓屋旁燈",
+      "file": "png/109_貓屋旁燈.png",
+      "major": false,
+      "pixel": {
+        "sx": 1087,
+        "sy": 408,
+        "sw": 31,
+        "sh": 121,
+        "bx": 1102.5,
+        "by": 529
+      },
+      "godot": {
+        "x": 26.917,
+        "z": 12.915,
+        "width": 0.757,
+        "depth": 2.954
+      }
+    },
+    {
+      "index": 110,
+      "name": "寶箱",
+      "file": "png/110_寶箱.png",
+      "major": true,
+      "pixel": {
+        "sx": 1843,
+        "sy": 307,
+        "sw": 61,
+        "sh": 60,
+        "bx": 1873.5,
+        "by": 367
+      },
+      "godot": {
+        "x": 45.74,
+        "z": 8.96,
+        "width": 1.489,
+        "depth": 1.465
+      }
+    },
+    {
+      "index": 111,
+      "name": "寶箱上樹",
+      "file": "png/111_寶箱上樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 1804,
+        "sy": 73,
+        "sw": 137,
+        "sh": 209,
+        "bx": 1872.5,
+        "by": 282
+      },
+      "godot": {
+        "x": 45.715,
+        "z": 6.885,
+        "width": 3.345,
+        "depth": 5.103
+      }
+    },
+    {
+      "index": 112,
+      "name": "右上屋",
+      "file": "png/112_右上屋.png",
+      "major": true,
+      "pixel": {
+        "sx": 1534,
+        "sy": 168,
+        "sw": 235,
+        "sh": 328,
+        "bx": 1651.5,
+        "by": 496
+      },
+      "godot": {
+        "x": 40.32,
+        "z": 12.109,
+        "width": 5.737,
+        "depth": 8.008
+      }
+    },
+    {
+      "index": 113,
+      "name": "右上屋物1",
+      "file": "png/113_右上屋物1.png",
+      "major": false,
+      "pixel": {
+        "sx": 1486,
+        "sy": 374,
+        "sw": 46,
+        "sh": 37,
+        "bx": 1509,
+        "by": 411
+      },
+      "godot": {
+        "x": 36.841,
+        "z": 10.034,
+        "width": 1.123,
+        "depth": 0.903
+      }
+    },
+    {
+      "index": 114,
+      "name": "右上屋物2",
+      "file": "png/114_右上屋物2.png",
+      "major": false,
+      "pixel": {
+        "sx": 1493,
+        "sy": 419,
+        "sw": 37,
+        "sh": 29,
+        "bx": 1511.5,
+        "by": 448
+      },
+      "godot": {
+        "x": 36.902,
+        "z": 10.938,
+        "width": 0.903,
+        "depth": 0.708
+      }
+    },
+    {
+      "index": 115,
+      "name": "右上屋物3",
+      "file": "png/115_右上屋物3.png",
+      "major": false,
+      "pixel": {
+        "sx": 1493,
+        "sy": 453,
+        "sw": 35,
+        "sh": 36,
+        "bx": 1510.5,
+        "by": 489
+      },
+      "godot": {
+        "x": 36.877,
+        "z": 11.938,
+        "width": 0.854,
+        "depth": 0.879
+      }
+    },
+    {
+      "index": 116,
+      "name": "右上屋物4",
+      "file": "png/116_右上屋物4.png",
+      "major": false,
+      "pixel": {
+        "sx": 1493,
+        "sy": 498,
+        "sw": 39,
+        "sh": 37,
+        "bx": 1512.5,
+        "by": 535
+      },
+      "godot": {
+        "x": 36.926,
+        "z": 13.062,
+        "width": 0.952,
+        "depth": 0.903
+      }
+    },
+    {
+      "index": 117,
+      "name": "右上屋物5",
+      "file": "png/117_右上屋物5.png",
+      "major": false,
+      "pixel": {
+        "sx": 1541,
+        "sy": 498,
+        "sw": 35,
+        "sh": 38,
+        "bx": 1558.5,
+        "by": 536
+      },
+      "godot": {
+        "x": 38.049,
+        "z": 13.086,
+        "width": 0.854,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 118,
+      "name": "右樹2",
+      "file": "png/118_右樹2.png",
+      "major": false,
+      "pixel": {
+        "sx": 1930,
+        "sy": 613,
+        "sw": 117,
+        "sh": 193,
+        "bx": 1988.5,
+        "by": 806
+      },
+      "godot": {
+        "x": 48.547,
+        "z": 19.678,
+        "width": 2.856,
+        "depth": 4.712
+      }
+    },
+    {
+      "index": 119,
+      "name": "右樹3",
+      "file": "png/119_右樹3.png",
+      "major": false,
+      "pixel": {
+        "sx": 1958,
+        "sy": 567,
+        "sw": 89,
+        "sh": 128,
+        "bx": 2002.5,
+        "by": 695
+      },
+      "godot": {
+        "x": 48.889,
+        "z": 16.968,
+        "width": 2.173,
+        "depth": 3.125
+      }
+    },
+    {
+      "index": 120,
+      "name": "右樹4",
+      "file": "png/120_右樹4.png",
+      "major": false,
+      "pixel": {
+        "sx": 1930,
+        "sy": 443,
+        "sw": 117,
+        "sh": 187,
+        "bx": 1988.5,
+        "by": 630
+      },
+      "godot": {
+        "x": 48.547,
+        "z": 15.381,
+        "width": 2.856,
+        "depth": 4.565
+      }
+    },
+    {
+      "index": 121,
+      "name": "右樹5",
+      "file": "png/121_右樹5.png",
+      "major": false,
+      "pixel": {
+        "sx": 1929,
+        "sy": 334,
+        "sw": 117,
+        "sh": 191,
+        "bx": 1987.5,
+        "by": 525
+      },
+      "godot": {
+        "x": 48.523,
+        "z": 12.817,
+        "width": 2.856,
+        "depth": 4.663
+      }
+    },
+    {
+      "index": 122,
+      "name": "右樹6",
+      "file": "png/122_右樹6.png",
+      "major": false,
+      "pixel": {
+        "sx": 1946,
+        "sy": 280,
+        "sw": 96,
+        "sh": 141,
+        "bx": 1994,
+        "by": 421
+      },
+      "godot": {
+        "x": 48.682,
+        "z": 10.278,
+        "width": 2.344,
+        "depth": 3.442
+      }
+    },
+    {
+      "index": 123,
+      "name": "右樹7",
+      "file": "png/123_右樹7.png",
+      "major": false,
+      "pixel": {
+        "sx": 1944,
+        "sy": 218,
+        "sw": 102,
+        "sh": 163,
+        "bx": 1995,
+        "by": 381
+      },
+      "godot": {
+        "x": 48.706,
+        "z": 9.302,
+        "width": 2.49,
+        "depth": 3.979
+      }
+    },
+    {
+      "index": 124,
+      "name": "中右屋",
+      "file": "png/124_中右屋.png",
+      "major": true,
+      "pixel": {
+        "sx": 1518,
+        "sy": 597,
+        "sw": 251,
+        "sh": 347,
+        "bx": 1643.5,
+        "by": 944
+      },
+      "godot": {
+        "x": 40.125,
+        "z": 23.047,
+        "width": 6.128,
+        "depth": 8.472
+      }
+    },
+    {
+      "index": 125,
+      "name": "中右屋物1",
+      "file": "png/125_中右屋物1.png",
+      "major": false,
+      "pixel": {
+        "sx": 1451,
+        "sy": 788,
+        "sw": 52,
+        "sh": 32,
+        "bx": 1477,
+        "by": 820
+      },
+      "godot": {
+        "x": 36.06,
+        "z": 20.02,
+        "width": 1.27,
+        "depth": 0.781
+      }
+    },
+    {
+      "index": 126,
+      "name": "中右屋物2",
+      "file": "png/126_中右屋物2.png",
+      "major": false,
+      "pixel": {
+        "sx": 1449,
+        "sy": 825,
+        "sw": 54,
+        "sh": 76,
+        "bx": 1476,
+        "by": 901
+      },
+      "godot": {
+        "x": 36.035,
+        "z": 21.997,
+        "width": 1.318,
+        "depth": 1.855
+      }
+    },
+    {
+      "index": 127,
+      "name": "中右屋物3",
+      "file": "png/127_中右屋物3.png",
+      "major": false,
+      "pixel": {
+        "sx": 1450,
+        "sy": 909,
+        "sw": 53,
+        "sh": 33,
+        "bx": 1476.5,
+        "by": 942
+      },
+      "godot": {
+        "x": 36.047,
+        "z": 22.998,
+        "width": 1.294,
+        "depth": 0.806
+      }
+    },
+    {
+      "index": 128,
+      "name": "最右樹",
+      "file": "png/128_最右樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 1929,
+        "sy": 753,
+        "sw": 118,
+        "sh": 186,
+        "bx": 1988,
+        "by": 939
+      },
+      "godot": {
+        "x": 48.535,
+        "z": 22.925,
+        "width": 2.881,
+        "depth": 4.541
+      }
+    },
+    {
+      "index": 129,
+      "name": "水水池",
+      "file": "png/129_水水池.png",
+      "major": true,
+      "pixel": {
+        "sx": 1334,
+        "sy": 862,
+        "sw": 54,
+        "sh": 72,
+        "bx": 1361,
+        "by": 934
+      },
+      "godot": {
+        "x": 33.228,
+        "z": 22.803,
+        "width": 1.318,
+        "depth": 1.758
+      }
+    },
+    {
+      "index": 130,
+      "name": "水水池欄柵",
+      "file": "png/130_水水池欄柵.png",
+      "major": false,
+      "pixel": {
+        "sx": 1405,
+        "sy": 946,
+        "sw": 192,
+        "sh": 39,
+        "bx": 1501,
+        "by": 985
+      },
+      "godot": {
+        "x": 36.646,
+        "z": 24.048,
+        "width": 4.688,
+        "depth": 0.952
+      }
+    },
+    {
+      "index": 131,
+      "name": "水水池欄桿2",
+      "file": "png/131_水水池欄桿2.png",
+      "major": false,
+      "pixel": {
+        "sx": 1688,
+        "sy": 950,
+        "sw": 136,
+        "sh": 34,
+        "bx": 1756,
+        "by": 984
+      },
+      "godot": {
+        "x": 42.871,
+        "z": 24.023,
+        "width": 3.32,
+        "depth": 0.83
+      }
+    },
+    {
+      "index": 132,
+      "name": "最左欄柵",
+      "file": "png/132_最左欄柵.png",
+      "major": false,
+      "pixel": {
+        "sx": 1,
+        "sy": 947,
+        "sw": 76,
+        "sh": 38,
+        "bx": 39,
+        "by": 985
+      },
+      "godot": {
+        "x": 0.952,
+        "z": 24.048,
+        "width": 1.855,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 133,
+      "name": "最左樹",
+      "file": "png/133_最左樹.png",
+      "major": false,
+      "pixel": {
+        "sx": 0,
+        "sy": 745,
+        "sw": 91,
+        "sh": 194,
+        "bx": 45.5,
+        "by": 939
+      },
+      "godot": {
+        "x": 1.111,
+        "z": 22.925,
+        "width": 2.222,
+        "depth": 4.736
+      }
+    },
+    {
+      "index": 134,
+      "name": "醫院",
+      "file": "png/134_醫院.png",
+      "major": true,
+      "pixel": {
+        "sx": 129,
+        "sy": 627,
+        "sw": 332,
+        "sh": 317,
+        "bx": 295,
+        "by": 944
+      },
+      "godot": {
+        "x": 7.202,
+        "z": 23.047,
+        "width": 8.105,
+        "depth": 7.739
+      }
+    },
+    {
+      "index": 135,
+      "name": "醫院牌",
+      "file": "png/135_醫院牌.png",
+      "major": true,
+      "pixel": {
+        "sx": 372,
+        "sy": 945,
+        "sw": 56,
+        "sh": 41,
+        "bx": 400,
+        "by": 986
+      },
+      "godot": {
+        "x": 9.766,
+        "z": 24.072,
+        "width": 1.367,
+        "depth": 1.001
+      }
+    },
+    {
+      "index": 136,
+      "name": "醫院燈",
+      "file": "png/136_醫院燈.png",
+      "major": false,
+      "pixel": {
+        "sx": 98,
+        "sy": 859,
+        "sw": 31,
+        "sh": 124,
+        "bx": 113.5,
+        "by": 983
+      },
+      "godot": {
+        "x": 2.771,
+        "z": 23.999,
+        "width": 0.757,
+        "depth": 3.027
+      }
+    },
+    {
+      "index": 137,
+      "name": "風車",
+      "file": "png/137_風車.png",
+      "major": true,
+      "pixel": {
+        "sx": 448,
+        "sy": 305,
+        "sw": 176,
+        "sh": 313,
+        "bx": 536,
+        "by": 618
+      },
+      "godot": {
+        "x": 13.086,
+        "z": 15.088,
+        "width": 4.297,
+        "depth": 7.642
+      }
+    },
+    {
+      "index": 138,
+      "name": "噴水池",
+      "file": "png/138_噴水池.png",
+      "major": true,
+      "pixel": {
+        "sx": 973,
+        "sy": 917,
+        "sw": 103,
+        "sh": 157,
+        "bx": 1024.5,
+        "by": 1074
+      },
+      "godot": {
+        "x": 25.012,
+        "z": 26.221,
+        "width": 2.515,
+        "depth": 3.833
+      }
+    },
+    {
+      "index": 139,
+      "name": "武器店",
+      "file": "png/139_武器店.png",
+      "major": true,
+      "pixel": {
+        "sx": 483,
+        "sy": 627,
+        "sw": 288,
+        "sh": 303,
+        "bx": 627,
+        "by": 930
+      },
+      "godot": {
+        "x": 15.308,
+        "z": 22.705,
+        "width": 7.031,
+        "depth": 7.397
+      }
+    },
+    {
+      "index": 140,
+      "name": "武器前物01",
+      "file": "png/140_武器前物01.png",
+      "major": false,
+      "pixel": {
+        "sx": 483,
+        "sy": 920,
+        "sw": 78,
+        "sh": 67,
+        "bx": 522,
+        "by": 987
+      },
+      "godot": {
+        "x": 12.744,
+        "z": 24.097,
+        "width": 1.904,
+        "depth": 1.636
+      }
+    },
+    {
+      "index": 141,
+      "name": "武器店前物02",
+      "file": "png/141_武器店前物02.png",
+      "major": false,
+      "pixel": {
+        "sx": 631,
+        "sy": 904,
+        "sw": 81,
+        "sh": 83,
+        "bx": 671.5,
+        "by": 987
+      },
+      "godot": {
+        "x": 16.394,
+        "z": 24.097,
+        "width": 1.978,
+        "depth": 2.026
+      }
+    },
+    {
+      "index": 142,
+      "name": "風車旁屋",
+      "file": "png/142_風車旁屋.png",
+      "major": true,
+      "pixel": {
+        "sx": 714,
+        "sy": 402,
+        "sw": 228,
+        "sh": 339,
+        "bx": 828,
+        "by": 741
+      },
+      "godot": {
+        "x": 20.215,
+        "z": 18.091,
+        "width": 5.566,
+        "depth": 8.276
+      }
+    },
+    {
+      "index": 143,
+      "name": "風車旁屋前01",
+      "file": "png/143_風車旁屋前01.png",
+      "major": false,
+      "pixel": {
+        "sx": 717,
+        "sy": 745,
+        "sw": 39,
+        "sh": 37,
+        "bx": 736.5,
+        "by": 782
+      },
+      "godot": {
+        "x": 17.981,
+        "z": 19.092,
+        "width": 0.952,
+        "depth": 0.903
+      }
+    },
+    {
+      "index": 144,
+      "name": "風車旁屋前02",
+      "file": "png/144_風車旁屋前02.png",
+      "major": false,
+      "pixel": {
+        "sx": 763,
+        "sy": 746,
+        "sw": 37,
+        "sh": 33,
+        "bx": 781.5,
+        "by": 779
+      },
+      "godot": {
+        "x": 19.08,
+        "z": 19.019,
+        "width": 0.903,
+        "depth": 0.806
+      }
+    },
+    {
+      "index": 145,
+      "name": "風車旁屋前燈",
+      "file": "png/145_風車旁屋前燈.png",
+      "major": false,
+      "pixel": {
+        "sx": 936,
+        "sy": 656,
+        "sw": 31,
+        "sh": 119,
+        "bx": 951.5,
+        "by": 775
+      },
+      "godot": {
+        "x": 23.23,
+        "z": 18.921,
+        "width": 0.757,
+        "depth": 2.905
+      }
+    },
+    {
+      "index": 146,
+      "name": "風車旁物01",
+      "file": "png/146_風車旁物01.png",
+      "major": false,
+      "pixel": {
+        "sx": 624,
+        "sy": 575,
+        "sw": 40,
+        "sh": 42,
+        "bx": 644,
+        "by": 617
+      },
+      "godot": {
+        "x": 15.723,
+        "z": 15.063,
+        "width": 0.977,
+        "depth": 1.025
+      }
+    },
+    {
+      "index": 147,
+      "name": "風車旁物02",
+      "file": "png/147_風車旁物02.png",
+      "major": false,
+      "pixel": {
+        "sx": 628,
+        "sy": 616,
+        "sw": 35,
+        "sh": 41,
+        "bx": 645.5,
+        "by": 657
+      },
+      "godot": {
+        "x": 15.759,
+        "z": 16.04,
+        "width": 0.854,
+        "depth": 1.001
+      }
+    },
+    {
+      "index": 148,
+      "name": "風車旁物03",
+      "file": "png/148_風車旁物03.png",
+      "major": false,
+      "pixel": {
+        "sx": 669,
+        "sy": 605,
+        "sw": 46,
+        "sh": 45,
+        "bx": 692,
+        "by": 650
+      },
+      "godot": {
+        "x": 16.895,
+        "z": 15.869,
+        "width": 1.123,
+        "depth": 1.099
+      }
+    },
+    {
+      "index": 149,
+      "name": "風車旁物04",
+      "file": "png/149_風車旁物04.png",
+      "major": false,
+      "pixel": {
+        "sx": 671,
+        "sy": 664,
+        "sw": 41,
+        "sh": 28,
+        "bx": 691.5,
+        "by": 692
+      },
+      "godot": {
+        "x": 16.882,
+        "z": 16.895,
+        "width": 1.001,
+        "depth": 0.684
+      }
+    },
+    {
+      "index": 150,
+      "name": "攤檔1",
+      "file": "png/150_攤檔1.png",
+      "major": true,
+      "pixel": {
+        "sx": 865,
+        "sy": 823,
+        "sw": 106,
+        "sh": 136,
+        "bx": 918,
+        "by": 959
+      },
+      "godot": {
+        "x": 22.412,
+        "z": 23.413,
+        "width": 2.588,
+        "depth": 3.32
+      }
+    },
+    {
+      "index": 151,
+      "name": "攤檔2",
+      "file": "png/151_攤檔2.png",
+      "major": true,
+      "pixel": {
+        "sx": 1082,
+        "sy": 823,
+        "sw": 106,
+        "sh": 134,
+        "bx": 1135,
+        "by": 957
+      },
+      "godot": {
+        "x": 27.71,
+        "z": 23.364,
+        "width": 2.588,
+        "depth": 3.271
+      }
+    },
+    {
+      "index": 152,
+      "name": "攤檔3",
+      "file": "png/152_攤檔3.png",
+      "major": true,
+      "pixel": {
+        "sx": 870,
+        "sy": 1078,
+        "sw": 103,
+        "sh": 126,
+        "bx": 921.5,
+        "by": 1204
+      },
+      "godot": {
+        "x": 22.498,
+        "z": 29.395,
+        "width": 2.515,
+        "depth": 3.076
+      }
+    },
+    {
+      "index": 153,
+      "name": "攤檔4",
+      "file": "png/153_攤檔4.png",
+      "major": true,
+      "pixel": {
+        "sx": 1082,
+        "sy": 1085,
+        "sw": 104,
+        "sh": 123,
+        "bx": 1134,
+        "by": 1208
+      },
+      "godot": {
+        "x": 27.686,
+        "z": 29.492,
+        "width": 2.539,
+        "depth": 3.003
+      }
+    },
+    {
+      "index": 154,
+      "name": "攤檔物1",
+      "file": "png/154_攤檔物1.png",
+      "major": false,
+      "pixel": {
+        "sx": 1101,
+        "sy": 1192,
+        "sw": 32,
+        "sh": 40,
+        "bx": 1117,
+        "by": 1232
+      },
+      "godot": {
+        "x": 27.271,
+        "z": 30.078,
+        "width": 0.781,
+        "depth": 0.977
+      }
+    },
+    {
+      "index": 155,
+      "name": "攤檔物2",
+      "file": "png/155_攤檔物2.png",
+      "major": false,
+      "pixel": {
+        "sx": 827,
+        "sy": 950,
+        "sw": 31,
+        "sh": 36,
+        "bx": 842.5,
+        "by": 986
+      },
+      "godot": {
+        "x": 20.569,
+        "z": 24.072,
+        "width": 0.757,
+        "depth": 0.879
+      }
+    },
+    {
+      "index": 156,
+      "name": "攤檔物3",
+      "file": "png/156_攤檔物3.png",
+      "major": false,
+      "pixel": {
+        "sx": 834,
+        "sy": 923,
+        "sw": 28,
+        "sh": 24,
+        "bx": 848,
+        "by": 947
+      },
+      "godot": {
+        "x": 20.703,
+        "z": 23.12,
+        "width": 0.684,
+        "depth": 0.586
+      }
+    },
+    {
+      "index": 157,
+      "name": "攤檔物4",
+      "file": "png/157_攤檔物4.png",
+      "major": false,
+      "pixel": {
+        "sx": 832,
+        "sy": 893,
+        "sw": 30,
+        "sh": 29,
+        "bx": 847,
+        "by": 922
+      },
+      "godot": {
+        "x": 20.679,
+        "z": 22.51,
+        "width": 0.732,
+        "depth": 0.708
+      }
+    },
+    {
+      "index": 158,
+      "name": "攤檔物5",
+      "file": "png/158_攤檔物5.png",
+      "major": false,
+      "pixel": {
+        "sx": 860,
+        "sy": 909,
+        "sw": 10,
+        "sh": 21,
+        "bx": 865,
+        "by": 930
+      },
+      "godot": {
+        "x": 21.118,
+        "z": 22.705,
+        "width": 0.244,
+        "depth": 0.513
+      }
+    },
+    {
+      "index": 159,
+      "name": "攤檔物6",
+      "file": "png/159_攤檔物6.png",
+      "major": false,
+      "pixel": {
+        "sx": 1192,
+        "sy": 904,
+        "sw": 31,
+        "sh": 38,
+        "bx": 1207.5,
+        "by": 942
+      },
+      "godot": {
+        "x": 29.48,
+        "z": 22.998,
+        "width": 0.757,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 160,
+      "name": "攤檔物7",
+      "file": "png/160_攤檔物7.png",
+      "major": false,
+      "pixel": {
+        "sx": 1188,
+        "sy": 949,
+        "sw": 30,
+        "sh": 38,
+        "bx": 1203,
+        "by": 987
+      },
+      "godot": {
+        "x": 29.37,
+        "z": 24.097,
+        "width": 0.732,
+        "depth": 0.928
+      }
+    },
+    {
+      "index": 161,
+      "name": "攤檔物8",
+      "file": "png/161_攤檔物8.png",
+      "major": false,
+      "pixel": {
+        "sx": 1193,
+        "sy": 1111,
+        "sw": 29,
+        "sh": 37,
+        "bx": 1207.5,
+        "by": 1148
+      },
+      "godot": {
+        "x": 29.48,
+        "z": 28.027,
+        "width": 0.708,
+        "depth": 0.903
+      }
+    }
+  ]
+}

@@ -61,10 +61,13 @@ import {
     isTargetBlocked as beIsTargetBlocked,
     findBlocker as beFindBlocker,
     applyRefinementBonusesToUnit,
+    applyBpRefinementToBP,
+    parsePetRefinementSkillsFromCommands,
     buildPetBattleUnitStats,
     isPetRefinementSkillMeta,
     BEAST_KING_SLOT_TO_BATTLE_SLOT,
     calcPetBP,
+    calcMonsterBP,
     compareBattleActionOrder as compareBattleActionOrderFromBe,
     getKarateDamageMultiplier,
     getQiBulletSplashTargets,
@@ -83,8 +86,9 @@ if (typeof window !== 'undefined') {
 }
 
 /** 客戶端內建：避免 NAS 靜態快取舊版 BattleEngine.js 缺 export */
-function pickMonsterCombatAction(monsterKey, monsterDb, rng = Math.random) {
-    const weights = monsterDb?.[monsterKey]?.combatTrait?.actionWeights;
+function pickMonsterCombatAction(monsterKey, monsterDb, rng = Math.random, unit = null) {
+    const weights = unit?.combatTrait?.actionWeights
+        || monsterDb?.[monsterKey]?.combatTrait?.actionWeights;
     if (!Array.isArray(weights) || !weights.length) return null;
     const total = weights.reduce((sum, entry) => sum + (entry.weight ?? 0), 0);
     if (total <= 0) return null;
@@ -94,6 +98,140 @@ function pickMonsterCombatAction(monsterKey, monsterDb, rng = Math.random) {
         if (roll <= 0) return { ...entry };
     }
     return { ...weights[weights.length - 1] };
+}
+
+const FLOOR_REFINEMENT_POOL = [
+    'life_hit_refinement', 'life_evade_refinement', 'life_crit_refinement', 'life_ctr_refinement',
+    'life_vit_refinement', 'life_str_refinement', 'life_tgh_refinement', 'life_agi_refinement', 'life_mag_refinement',
+];
+const FLOOR_TECH_POOL = [
+    'ml_v2_combo', 'ml_v2_power_slash', 'ml_v2_counter_stance', 'ml_v2_flash_strike', 'ml_v2_mercy_strike',
+];
+const FLOOR_MAGIC_POOL = [
+    'ml_v2_magic_earth', 'ml_v2_magic_fire', 'ml_v2_magic_water', 'ml_v2_magic_wind',
+];
+const FLOOR_BOSS_BOOST = {
+    boss_004: { comboLevel: 2, refinementCount: 4, refinementLevel: 2 },
+    boss_005: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
+    boss_006: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
+};
+
+function shuffleWithRng(arr, rng) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const t = a[i];
+        a[i] = a[j];
+        a[j] = t;
+    }
+    return a;
+}
+
+function pickPoolItem(pool, rng) {
+    return pool[Math.floor(rng() * pool.length)];
+}
+
+function assembleFloorBoost(refinementCount, refinementLevel, activeSkillKey, activeSkillLevel, rng) {
+    const refinementKeys = [];
+    for (let i = 0; i < refinementCount; i++) refinementKeys.push(pickPoolItem(FLOOR_REFINEMENT_POOL, rng));
+    const combatTrait = activeSkillKey ? {
+        actionWeights: [
+            { type: 'skill', skillKey: activeSkillKey, level: activeSkillLevel, weight: 0.2 },
+            { type: 'attack', weight: 0.3 },
+            { type: 'defense', weight: 0.3 },
+            { type: 'skip', weight: 0.2 },
+        ],
+    } : null;
+    const cmds = [];
+    for (const key of refinementKeys) cmds.push(`skill_${key}_lv${refinementLevel}`);
+    if (activeSkillKey) {
+        for (let i = 0; i < 4; i++) cmds.push(`skill_${activeSkillKey}_lv${activeSkillLevel}`);
+    }
+    while (cmds.length < 20) {
+        const r = rng();
+        if (r < 0.45) cmds.push('attack');
+        else if (r < 0.75) cmds.push('defense');
+        else cmds.push('standby');
+    }
+    if (cmds.length > 20) cmds.length = 20;
+    const patchForce = (kind, forceKind, count) => {
+        let left = count;
+        for (let i = 0; i < cmds.length && left > 0; i++) {
+            if (cmds[i] === kind) { cmds[i] = forceKind; left--; }
+        }
+    };
+    patchForce('attack', 'force_attack', 2);
+    patchForce('defense', 'force_defense', 2);
+    patchForce('standby', 'force_standby', 2);
+    return {
+        refinementKeys,
+        refinementLevel,
+        activeSkillKey: activeSkillKey || null,
+        activeSkillLevel: activeSkillKey ? activeSkillLevel : null,
+        combatTrait,
+        aiCommands: shuffleWithRng(cmds, rng),
+    };
+}
+
+/** 客戶端內建 floor boost（NAS 舊 BattleEngine 可能缺 export） */
+function buildFloorEnemyBoost(floor, monsterKey, rng = Math.random) {
+    const f = Number(floor) || 0;
+    let cfg = null;
+    if (f >= 16 && f <= 20) cfg = { refinementCount: 3, refinementLevel: 1, skillChance: 0.5, skillLevel: 1 };
+    else if (f >= 21 && f <= 30) cfg = { refinementCount: 4, refinementLevel: 2, skillChance: 0.5, skillLevel: 2 };
+    if (!cfg) return null;
+    let activeSkillKey = null;
+    let activeSkillLevel = cfg.skillLevel;
+    if (rng() < cfg.skillChance) {
+        const baseKey = resolveBaseMonsterKey(monsterKey);
+        if (baseKey === 'monster_018') {
+            activeSkillKey = pickPoolItem(FLOOR_MAGIC_POOL, rng);
+            activeSkillLevel = 1;
+        } else {
+            activeSkillKey = pickPoolItem(FLOOR_TECH_POOL, rng);
+        }
+    }
+    return assembleFloorBoost(cfg.refinementCount, cfg.refinementLevel, activeSkillKey, activeSkillLevel, rng);
+}
+
+function buildFloorBossBoost(bossKey, rng = Math.random) {
+    const cfg = FLOOR_BOSS_BOOST[resolveBaseMonsterKey(bossKey)];
+    if (!cfg) return null;
+    return assembleFloorBoost(cfg.refinementCount, cfg.refinementLevel, 'ml_v2_combo', cfg.comboLevel, rng);
+}
+
+function applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, skillMetaResolver, calcStatsFn) {
+    if (!unit || !boost) return unit;
+    unit.ai_commands = Array.isArray(boost.aiCommands) ? boost.aiCommands.slice() : [];
+    unit.combatTrait = boost.combatTrait || null;
+    const refinementSkills = typeof parsePetRefinementSkillsFromCommands === 'function'
+        ? parsePetRefinementSkillsFromCommands(unit.ai_commands, skillMetaResolver)
+        : [];
+    const refinedBP = typeof applyBpRefinementToBP === 'function'
+        ? applyBpRefinementToBP(absoluteBP, refinementSkills)
+        : absoluteBP;
+    const stats = typeof calcStatsFn === 'function' ? calcStatsFn(refinedBP) : refinedBP;
+    if (stats?.atk != null) {
+        unit.atk = stats.atk;
+        unit.def = stats.def;
+        unit.agi = stats.agi;
+        unit.maxHp = stats.hp;
+        unit.curHp = stats.hp;
+        unit.hp = stats.hp;
+        unit.maxMp = stats.mp ?? unit.maxMp ?? 0;
+        unit.curMp = stats.mp ?? unit.curMp ?? 0;
+        unit.mp = stats.mp ?? unit.mp ?? 0;
+    }
+    unit.hitBonus = 0;
+    unit.evadeBonus = 0;
+    unit.critBonus = 0;
+    unit.ctrBonus = 0;
+    applyRefinementBonusesToUnit(unit, refinementSkills);
+    return unit;
+}
+
+function resolveSpawnEnemyBoost(monsterKey, floorLevel) {
+    return buildFloorBossBoost(monsterKey) || buildFloorEnemyBoost(floorLevel, monsterKey);
 }
 
 const compareBattleActionOrder = typeof compareBattleActionOrderFromBe === 'function'
@@ -227,6 +365,15 @@ const SEAL_TARGET_TIER = {
     monster_027: 2,
     monster_021: 2,
     monster_019: 2,
+    // map004 21–30F
+    monster_014: 3,
+    monster_018: 3,
+    monster_023: 3,
+    monster_024: 3,
+    monster_029: 3,
+    monster_030: 3,
+    monster_035: 3,
+    monster_037: 3,
 };
 
 function getSealTargetTier(monsterKey) {
@@ -237,7 +384,7 @@ function getSealTargetTier(monsterKey) {
 
 function skillBypassesFrontBlock(meta) {
     if (!meta) return false;
-    return meta.skillKind === 'v2_magic' || meta.skillKind === 'v2_group_magic' || meta.skillKind === 'v2_group_heal' || meta.skillKind === 'v2_heal' || meta.healAnyTarget
+    return meta.skillKind === 'v2_magic' || meta.skillKind === 'v2_group_magic' || meta.skillKind === 'v2_group_heal' || meta.skillKind === 'v2_heal' || meta.skillKind === 'v2_qi_bullet' || meta.healAnyTarget
         || (meta.isMagic && !meta.isHeal);
 }
 
@@ -1330,11 +1477,13 @@ export class GameController {
                     skin: Number(ud.skin || 0),
                     pet_id: ud.petMonsterId,
                     ai_commands: ud.ai_commands || [],
+                    combatTrait: ud.combatTrait || null,
                     level: ud.level,
                     isDefending: false,
                     isFleeing: false,
                     monsterKey: ud.monsterKey,
                     attributes: ud.attributes,
+                    weaponClass: ud.weaponClass || null,
                     renderScale: clampPetScale(ud.renderScale, 1),
                     socketId: ud.ownerSocketId
                         || (String(ud.unitId || '').startsWith('player-') ? ud.unitId.slice(7) : null)
@@ -1373,7 +1522,7 @@ export class GameController {
                     applyArmorBonusesToBattleUnit(unit, localArmorBonus);
                     applyFeetBonusesToBattleUnit(unit, localFeetBonus);
                     applyHeadBonusesToBattleUnit(unit, localHeadBonus);
-                    unit.weaponClass = resolveEquippedWeaponClass();
+                    unit.weaponClass = member?.equippedWeaponClass || member?.weaponClass || resolveEquippedWeaponClass();
                 } else if (member?.equippedWeaponClass || member?.weaponClass) {
                     unit.weaponClass = member.equippedWeaponClass || member.weaponClass;
                 }
@@ -1484,17 +1633,9 @@ export class GameController {
                 const slotNumber = this.normalizeRedSlotNumber(rawSlot);
                 if (slotNumber < SLOT_RED_START || slotNumber > 40) continue;
 
-                const statMap = { v: 'vit', s: 'str', t: 'tgh', q: 'agi', m: 'mag' };
                 const monsterLevel = this.tierInfo?.level || 1;
-                const totalBP = 40 + (monsterLevel - 1) * 5;
-                const bpRatios = eData.bp || { v: 20, s: 20, t: 20, q: 20, m: 20 };
-                const sumOfRatios = Object.values(bpRatios).reduce((a, b) => a + b, 0) || 1;
-                const calculatedBP = {};
-                for (const shortKey in bpRatios) {
-                    const longKey = statMap[shortKey];
-                    if (longKey) calculatedBP[longKey] = (totalBP * bpRatios[shortKey]) / sumOfRatios;
-                }
-                const enemyStats = this.engine.calcStats(calculatedBP);
+                const absoluteBP = calcMonsterBP(eData, monsterLevel);
+                const enemyStats = this.engine.calcStats(absoluteBP);
                 const unit = {
                     id: ed.unitId || `enemy-${i}`, side: 'red', isHero: false, slotNumber,
                     name: ed.name || eData.name, level: monsterLevel, ...enemyStats,
@@ -1503,7 +1644,14 @@ export class GameController {
                     pet_id: parseInt(eData.id), monsterKey: mIdString,
                     renderScale: randomEnemyScale(),
                     attributes: eData.attributes || null,
+                    bp: absoluteBP,
                 };
+                if (!this.tierInfo?.gatherBattle) {
+                    const boost = resolveSpawnEnemyBoost(mIdString, monsterLevel);
+                    if (boost) {
+                        applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, getSkillMeta, (bp) => this.engine.calcStats(bp));
+                    }
+                }
                 if (this.tierInfo?.gatherBattle) {
                     unit.gatherInvincible = true;
                     unit.curHp = 99999;
@@ -1522,17 +1670,9 @@ export class GameController {
                 const mIdString = pickEncounterMonsterWithVariant(this.tierInfo, MonsterDB);
                 const eData = MonsterDB[mIdString] || MonsterDB["monster_001"];
 
-                const statMap = { v: 'vit', s: 'str', t: 'tgh', q: 'agi', m: 'mag' };
                 const monsterLevel = this.tierInfo?.level || 1;
-                const totalBP = 40 + (monsterLevel - 1) * 5;
-                const bpRatios = eData.bp || { v: 20, s: 20, t: 20, q: 20, m: 20 };
-                const sumOfRatios = Object.values(bpRatios).reduce((a, b) => a + b, 0) || 1;
-                const calculatedBP = {};
-                for (const shortKey in bpRatios) {
-                    const longKey = statMap[shortKey];
-                    if (longKey) calculatedBP[longKey] = (totalBP * bpRatios[shortKey]) / sumOfRatios;
-                }
-                const enemyStats = this.engine.calcStats(calculatedBP);
+                const absoluteBP = calcMonsterBP(eData, monsterLevel);
+                const enemyStats = this.engine.calcStats(absoluteBP);
                 const unit = {
                     id: `enemy-${i}`, side: 'red', isHero: false, slotNumber,
                     name: eData.name, level: monsterLevel, ...enemyStats,
@@ -1541,7 +1681,14 @@ export class GameController {
                     pet_id: parseInt(eData.id), monsterKey: mIdString,
                     renderScale: randomEnemyScale(),
                     attributes: eData.attributes || null,
+                    bp: absoluteBP,
                 };
+                if (!this.tierInfo?.gatherBattle) {
+                    const boost = resolveSpawnEnemyBoost(mIdString, monsterLevel);
+                    if (boost) {
+                        applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, getSkillMeta, (bp) => this.engine.calcStats(bp));
+                    }
+                }
                 this.initUnitPos3D(unit, true);
                 this.units.push(unit);
             }
@@ -3510,6 +3657,7 @@ export class GameController {
             if (cmd.type === 'attack') {
                 const target = this.findUnit(cmd.targetId);
                 if (!target) continue;
+                if (cmd.weaponClass) attacker.weaponClass = cmd.weaponClass;
                 if (cmd.protectSwap) {
                     const protector = this.findUnit(cmd.protectorId) || target;
                     const ward = this.findUnit(cmd.wardId);
@@ -3529,6 +3677,7 @@ export class GameController {
                     counterChain: cmd.counterChain || [],
                     pierceHits: cmd.pierceHits || null,
                     spearPierce: !!cmd.simultaneousPierce,
+                    weaponClass: cmd.weaponClass || null,
                     rangedStay: !!cmd.rangedStay || cmd.weaponClass === 'bow',
                 });
             } else if (cmd.type === 'skill') {
@@ -3715,6 +3864,33 @@ export class GameController {
                         targetHpAfter: cmd.targetHpAfter,
                         targetAlive: cmd.targetAlive,
                     });
+                } else if (cmd.qiBulletVolley || cmd.skillKey === 'ml_v2_qi_bullet') {
+                    await this.performV2QiBulletSmooth(
+                        attacker,
+                        cmd.level ?? 1,
+                        {
+                            effectId: cmd.effectId || 'ml_v2_qi_bullet',
+                            skillKind: 'v2_qi_bullet',
+                            skillKey: 'ml_v2_qi_bullet',
+                        },
+                        cmd.targetId,
+                        {
+                            hits: cmd.hits || [{
+                                targetId: cmd.targetId,
+                                damage: cmd.damage,
+                                missed: cmd.missed,
+                                isCrit: cmd.isCrit,
+                                targetHpAfter: cmd.targetHpAfter,
+                                targetAlive: cmd.targetAlive,
+                                advantage: cmd.advantage,
+                            }],
+                            protectSwap: cmd.protectSwap,
+                            protectorId: cmd.protectorId,
+                            wardId: cmd.wardId,
+                            protectorSlot: cmd.protectorSlot,
+                            wardSlot: cmd.wardSlot,
+                        },
+                    );
                 } else {
                     if (cmd.protectSwap) {
                         const protector = this.findUnit(cmd.protectorId) || target;
@@ -3904,7 +4080,7 @@ export class GameController {
             } else if (unit.side === 'red') {
                 const aliveHeroes = this.units.filter(u => u.side === 'blue' && u.alive);
                 if (aliveHeroes.length === 0) return;
-                const traitAction = pickMonsterCombatAction(unit.monsterKey, MonsterDB);
+                const traitAction = pickMonsterCombatAction(unit.monsterKey, MonsterDB, Math.random, unit);
                 if (traitAction) {
                     if (traitAction.type === 'skip'
                         || (this.tierInfo?.tutorialBattle && traitAction.type === 'skill')) return;
@@ -4757,7 +4933,7 @@ export class GameController {
         dmg = 0, missed = false, isCrit = false, extraTargets = null,
         skipWeaponFx = false, skipCritReact = false, skipHitSfx = false,
         skillKey = null, skillKind = null, effectId = null,
-        comboHit = false, powerSlash = false,
+        comboHit = false, powerSlash = false, weaponClass: weaponClassOpt = null,
     } = {}) {
         const sfxOpts = {
             missed, isCrit, skillKey, skillKind, effectId, comboHit, powerSlash,
@@ -4771,7 +4947,7 @@ export class GameController {
         }
         const targetPos3D = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
         const attackerPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
-        const weaponClass = getUnitWeaponClass(attacker);
+        const weaponClass = weaponClassOpt || getUnitWeaponClass(attacker);
         // 與連擊相同：每幀用 3D 地圖座標重投影（普攻弓箭對位）
         const anchors = this.skillFxAnchors(attacker, target);
 
@@ -5085,8 +5261,9 @@ export class GameController {
         if (!attacker || !target) return;
         if (!target.alive || getUnitHp(target) <= 0) return;
 
-        const weaponClass = getUnitWeaponClass(attacker);
-        const isBow = weaponClass === 'bow';
+        if (opts.weaponClass) attacker.weaponClass = opts.weaponClass;
+        const weaponClass = opts.weaponClass || getUnitWeaponClass(attacker);
+        const isBow = weaponClass === 'bow' || opts.rangedStay === true;
         const isAxe = weaponClass === 'axe';
 
         if (!opts.skipCamera) {
@@ -5301,7 +5478,8 @@ export class GameController {
         return new Promise(async (resolve, reject) => {
             if (!attacker || !target) return reject("攻擊動畫的單位資訊不完整");
 
-            const weaponClass = getUnitWeaponClass(attacker);
+            if (opts.weaponClass) attacker.weaponClass = opts.weaponClass;
+            const weaponClass = opts.weaponClass || getUnitWeaponClass(attacker);
             const isBow = weaponClass === 'bow' || opts.rangedStay === true;
             const isAxe = weaponClass === 'axe';
             const isSpear = weaponClass === 'spear' || opts.spearPierce === true;
@@ -5448,6 +5626,7 @@ export class GameController {
                         effectId: opts.effectId,
                         comboHit: !!opts.comboHit,
                         powerSlash: !!opts.powerSlash,
+                        weaponClass,
                     });
                     // Secondary non-crit numbers already in weapon FX for spear; for crit secondaries show numbers
                     for (const h of hits) {
@@ -5738,6 +5917,7 @@ export class GameController {
                     attributes: target.attributes || null,
                     skills: target.skills || null,
                     bp: target.bp || null,
+                    ai_commands: Array.isArray(target.ai_commands) ? target.ai_commands : null,
                 }),
             });
             const data = await res.json();
@@ -6060,40 +6240,177 @@ export class GameController {
         attacker.isAttacking = false;
     }
 
-    async performV2QiBulletSmooth(attacker, level, meta, initialTargetId = null) {
+    async performV2QiBulletSmooth(attacker, level, meta, initialTargetId = null, partyOpts = null) {
         if (isSkillBlockedByWeapon(meta, attacker)) return;
         const effectId = meta.effectId || 'ml_v2_qi_bullet';
         attacker.isAttacking = true;
 
-        let primaryTarget = initialTargetId ? this.findUnit(initialTargetId) : null;
-        if (!primaryTarget?.alive || getUnitHp(primaryTarget) <= 0) {
-            primaryTarget = this.pickRandomEnemy(attacker);
+        const presetHits = Array.isArray(partyOpts?.hits) ? partyOpts.hits : null;
+        let targets = [];
+        if (presetHits?.length) {
+            targets = presetHits
+                .map((h) => ({ unit: this.findUnit(h.targetId), preset: h }))
+                .filter((t) => t.unit);
+        } else {
+            let primaryTarget = initialTargetId ? this.findUnit(initialTargetId) : null;
+            if (!primaryTarget?.alive || getUnitHp(primaryTarget) <= 0) {
+                primaryTarget = this.pickRandomEnemy(attacker);
+            }
+            if (!primaryTarget?.alive || getUnitHp(primaryTarget) <= 0) {
+                attacker.isAttacking = false;
+                return;
+            }
+            primaryTarget = this.resolveSkillTarget(attacker, primaryTarget, meta) || primaryTarget;
+            const slotToPos3D = (slot) => this.renderer.getSlot3D(slot);
+            const splash = getQiBulletSplashTargets(
+                primaryTarget.slotNumber,
+                level,
+                this.units,
+                attacker.slotNumber,
+                slotToPos3D,
+            );
+            targets = splash.map(({ unit }) => ({ unit, preset: null }));
         }
-        if (!primaryTarget?.alive || getUnitHp(primaryTarget) <= 0) {
+
+        targets = targets.filter((t) => t.unit?.alive && getUnitHp(t.unit) > 0);
+        if (!targets.length) {
             attacker.isAttacking = false;
             return;
         }
-        primaryTarget = this.resolveSkillTarget(attacker, primaryTarget, meta) || primaryTarget;
 
-        const slotToPos3D = (slot) => this.renderer.getSlot3D(slot);
-        const splash = getQiBulletSplashTargets(
-            primaryTarget.slotNumber,
-            level,
-            this.units,
-            attacker.slotNumber,
-            slotToPos3D,
-        );
-
+        const primaryTarget = targets[0].unit;
         this.playExecutionCameraIfNeeded(attacker, primaryTarget, 0);
+        if (partyOpts?.protectSwap) {
+            const protector = this.findUnit(partyOpts.protectorId) || primaryTarget;
+            const ward = this.findUnit(partyOpts.wardId);
+            if (protector && ward && partyOpts.protectorSlot != null && partyOpts.wardSlot != null) {
+                protector.slotNumber = partyOpts.protectorSlot;
+                ward.slotNumber = partyOpts.wardSlot;
+            }
+            if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
+        }
         await this.playTechChargeAtHome(attacker, primaryTarget, effectId, level);
 
-        for (let i = 0; i < splash.length; i++) {
+        // 預先結算每發傷害（單機）／套用伺服器預算（組隊），再同時飛出全部氣功彈
+        const resolved = [];
+        for (const { unit: target, preset } of targets) {
             if (!attacker.alive) break;
-            const { unit: target } = splash[i];
             if (!target?.alive || getUnitHp(target) <= 0) continue;
-            await this.performV2QiBulletHit(attacker, target, level, meta, { skipCamera: i > 0 });
-            if (this.checkBattleEnd()) break;
+            const physOpts = getPhysicalElementOptions(attacker, target);
+            let hit = preset || {};
+            let hpResolved = false;
+            if (preset?.damage == null && !this.partyBattle) {
+                const local = applyMeleePhysicalHit(attacker, target, Math.random, {
+                    getUnitId: (u) => u.id,
+                    onKill: (killer, victim) => this.recordClientKillOnMeleeHit(killer, victim),
+                    physicalElementOptions: physOpts,
+                    computeHitDamage: () => computeQiBulletDamageWithCrit(attacker, target, Math.random, physOpts),
+                    deferDeath: true,
+                    deferHpUpdate: true,
+                    skipCounter: true,
+                });
+                hpResolved = true;
+                hit = {
+                    damage: local.damage,
+                    missed: local.missed,
+                    isCrit: local.isCrit,
+                    counterChain: local.counterChain,
+                    targetHpAfter: local.targetHpAfter,
+                    targetAlive: local.targetAlive,
+                    hpBefore: local.hpBefore,
+                };
+            }
+            resolved.push({ target, hit, hpResolved });
         }
+
+        if (!resolved.length) {
+            attacker.isAttacking = false;
+            return;
+        }
+
+        const techFxScale = (this.renderer.getBattleFxScale?.() ?? 0.56) * 1.32;
+        const casterPos3D = attacker.pos3D || this.getUnitHome3D(attacker);
+        const multiImpactAnchors = resolved.map(({ target, hit }, i) => ({
+            resolveTarget: () => target.pos3D || this.renderer.getSlot3D(target.slotNumber),
+            advantage: !!hit.advantage || hasPhysicalAdvantage(attacker, target),
+            impactIndex: i,
+        }));
+
+        const applyAllStrikes = () => {
+            for (const { target, hit, hpResolved } of resolved) {
+                if (hit.missed) {
+                    target.evadeShift = 14;
+                    target.evadeDir = Math.random() > 0.5 ? 1 : -1;
+                    if (this.renderer?.trigger3DMissParticle) {
+                        const p = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
+                        this.renderer.trigger3DMissParticle(p);
+                    }
+                    continue;
+                }
+                if (!hpResolved && (hit.damage != null || hit.targetHpAfter != null)) {
+                    this.applyHitResult(attacker, target, { ...hit, skipShake: hit.isCrit, deferDeath: true });
+                }
+                if (!hit.isCrit && (hit.damage || 0) > 0) {
+                    target.shake = 10;
+                    const p = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
+                    if (this.renderer?.trigger3DDamageNumber) {
+                        this.renderer.trigger3DDamageNumber(p, hit.damage);
+                    } else if (this.renderer?.trigger3DAttackParticle) {
+                        this.renderer.trigger3DAttackParticle(p, hit.damage);
+                    }
+                }
+            }
+        };
+
+        if (this.renderer?.playSkillEffect) {
+            await this.renderer.playSkillEffect(
+                effectId,
+                primaryTarget.pos3D || this.renderer.getSlot3D(primaryTarget.slotNumber),
+                casterPos3D,
+                {
+                    level: level ?? 1,
+                    skipTechCharge: true,
+                    rangedRelease: true,
+                    strikeOnly: true,
+                    fxScale: techFxScale,
+                    onStrike: applyAllStrikes,
+                    advantage: hasPhysicalAdvantage(attacker, primaryTarget),
+                    multiImpactAnchors,
+                    ...this.skillFxAnchors(attacker, primaryTarget),
+                },
+            );
+        } else {
+            applyAllStrikes();
+        }
+
+        const critFx = resolved
+            .filter(({ hit }) => !hit.missed && hit.isCrit)
+            .map(({ target, hit }) => this.playMeleeHitFx(attacker, target, {
+                dmg: hit.damage || 0,
+                missed: false,
+                isCrit: true,
+                skipCritReact: this._willKnockFlyFromOpts(target, hit),
+            }));
+        if (critFx.length) await Promise.all(critFx);
+
+        const hpAnims = [];
+        for (const { target, hit, hpResolved } of resolved) {
+            if (hit.missed) continue;
+            const toHp = hit.targetHpAfter ?? Math.max(0, getUnitHp(target) - (hit.damage || 0));
+            const lethalHit = this._isLethalHitOpts(target, hit);
+            if (hpResolved && hit.targetHpAfter != null) {
+                if (hit.hpBefore != null) target._lastHitHpBefore = hit.hpBefore;
+                target._lastHitDamage = Number(hit.damage) || 0;
+                setUnitHp(target, hit.targetHpAfter, { deferDeath: true });
+            }
+            if (lethalHit) {
+                target.displayHp = toHp;
+                this.resolveDeathPresentation(attacker, target, hit);
+            } else if (hit.targetHpAfter != null || (hit.damage || 0) > 0) {
+                hpAnims.push(this.animateTargetHpBar(target, toHp));
+            }
+        }
+        if (hpAnims.length) await Promise.all(hpAnims);
 
         this.units.forEach(u => syncUnitAliveFromHp(u));
         attacker.isAttacking = false;
@@ -7042,6 +7359,16 @@ export class GameController {
             && window.currentMapConfig?.mapId === 'map004'
             && typeof window.currentMapConfig.onFloor20GuardVictory === 'function') {
             window.currentMapConfig.onFloor20GuardVictory();
+        }
+        if (win && this.tierInfo?.floor25GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && typeof window.currentMapConfig.onFloor25GuardVictory === 'function') {
+            window.currentMapConfig.onFloor25GuardVictory();
+        }
+        if (win && this.tierInfo?.floor30GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && typeof window.currentMapConfig.onFloor30GuardVictory === 'function') {
+            window.currentMapConfig.onFloor30GuardVictory();
         }
         if (win && this.tierInfo?.tutorialBattle && window.TutorialSystem?.onEvent) {
             window.TutorialSystem.onEvent('battle_won', {

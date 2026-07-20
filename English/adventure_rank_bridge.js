@@ -4,6 +4,8 @@ import {
     ADVENTURE_RANK_THRESHOLDS,
     ADVENTURE_F_QUESTS as _F,
     ADVENTURE_E_QUESTS as _E,
+    ADVENTURE_D_QUESTS as _D,
+    ADVENTURE_C_QUESTS as _C,
     computeAdvRank as _computeAdvRank,
     getAdvTitleLabel as _getAdvTitleLabel,
     getAdventureQuestTitle as _getAdventureQuestTitle,
@@ -33,8 +35,10 @@ function translateQuest(quest) {
 
 export const ADVENTURE_F_QUESTS = _F.map(translateQuest);
 export const ADVENTURE_E_QUESTS = _E.map(translateQuest);
-export const ADVENTURE_ALL_QUESTS = ADVENTURE_E_QUESTS.concat(ADVENTURE_F_QUESTS);
-export const ADVENTURE_QUEST_TIERS = [ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
+export const ADVENTURE_D_QUESTS = _D.map(translateQuest);
+export const ADVENTURE_C_QUESTS = _C.map(translateQuest);
+export const ADVENTURE_QUEST_TIERS = [ADVENTURE_C_QUESTS, ADVENTURE_D_QUESTS, ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
+export const ADVENTURE_ALL_QUESTS = ADVENTURE_QUEST_TIERS.flat();
 
 export function computeAdvRank(reputation, isAdventurer) {
     const result = _computeAdvRank(reputation, isAdventurer);

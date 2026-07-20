@@ -384,21 +384,23 @@ function premiumQiBullet(cx, cy, ctx) {
     const m = mgCtx(cx, cy, ctx);
     const fx = m.fx;
     const orbSize = QI_ORB_SIZE * fx;
-    const sx = m.casterX + 18 * fx;
-    const sy = m.casterY - 38 * fx;
+    const dirX = Math.sign((m.cx - m.casterX) || 1);
+    const flyY = Math.min(m.casterY, m.groundY) - 28 * fx;
+    const sx = m.casterX + dirX * 18 * fx;
+    const sy = flyY;
     const ex = m.cx;
-    const ey = m.groundY - 18 * fx;
+    const ey = flyY;
     const orbDelay = QI_ORB_RELEASE;
-    const impactDelay = orbDelay + 0.62;
+    const impactDelay = orbDelay + 0.55;
 
     const particles = [
         ...qiChargeRings(sx, sy, m.groundY, orbDelay, orbSize, fx),
         makeParticle({
             type: 'qiOrb', sx, sy, tx: ex, ty: ey, x: sx, y: sy,
-            life: 0.68, maxLife: 0.68, delay: orbDelay,
+            life: 0.58, maxLife: 0.58, delay: orbDelay,
             size: orbSize, sizeEnd: orbSize,
             color: '#00ccff', color2: '#ffffff', color3: '#0066ff',
-            glow: 42, blend: 'lighter', zPeak: 100 * fx, groundY: m.groundY, trail: true, pulse: 2.5
+            glow: 42, blend: 'lighter', zPeak: 0, groundY: m.groundY, trail: true, pulse: 2.5
         }),
         // secondary soft orb halo
         makeParticle({
@@ -410,10 +412,10 @@ function premiumQiBullet(cx, cy, ctx) {
         ...qiFlyTrailPremium(sx, sy, ex, ey, orbDelay, 28, fx),
         ...burst(12, (_, i) => makeParticle({
             type: 'spark', x: sx, y: sy,
-            vx: (ex - sx) * 0.045, vy: (ey - sy) * 0.045,
+            vx: Math.abs(ex - sx) * 0.045 * dirX, vy: 0,
             life: 0.4, maxLife: 0.4, delay: orbDelay + i * 0.028,
             size: 7 * fx, color: i % 2 ? '#00ccff' : '#ffcc00',
-            glow: 18, blend: 'lighter', trail: true, groundY: sy, z: 42
+            glow: 18, blend: 'lighter', trail: true, groundY: sy, z: 20
         })),
         ...qiMegaImpactPremium(ex, ey, m.groundY, impactDelay, fx, m.lv)
     ];

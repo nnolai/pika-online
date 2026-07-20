@@ -215,6 +215,8 @@ export async function startBattle(tierInfo) {
         floor10GuardBattle: !!(tierInfo.floor10GuardBattle || encounter.floor10GuardBattle),
         floor15GuardBattle: !!(tierInfo.floor15GuardBattle || encounter.floor15GuardBattle),
         floor20GuardBattle: !!(tierInfo.floor20GuardBattle || encounter.floor20GuardBattle),
+        floor25GuardBattle: !!(tierInfo.floor25GuardBattle || encounter.floor25GuardBattle),
+        floor30GuardBattle: !!(tierInfo.floor30GuardBattle || encounter.floor30GuardBattle),
         guaranteedPassItemId: tierInfo.guaranteedPassItemId || encounter.guaranteedPassItemId || null,
     };
     

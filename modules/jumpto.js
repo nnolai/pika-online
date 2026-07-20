@@ -1,7 +1,7 @@
 // /jumpto map004 [nF] [x,y] — 聊天室傳送指令
 
 const KNOWN_MAPS = new Set(['map003', 'map004']);
-const MAP004_MAX_FLOOR = 20;
+const MAP004_MAX_FLOOR = 31;
 
 export function parseJumptoCommand(text) {
     const raw = String(text || '').trim();

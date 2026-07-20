@@ -321,13 +321,13 @@ function generateAuthoritativeLayer5() {
 
 function resolveThemeIndex(level) {
     if (level === 5) return 5;
-    if (level >= 6 && level <= 21) return level;
+    if (level >= 6 && level <= 31) return level;
     return level;
 }
 
 function resolveLayerGenerator(level) {
     if (level === 5) return generateAuthoritativeLayer5;
-    if (level >= 6 && level <= 21) {
+    if (level >= 6 && level <= 31) {
         const deepGen = resolveDeepLayerGenerator(level);
         if (deepGen) return deepGen;
     }
@@ -402,7 +402,10 @@ function ensureOrthogonalReachability(grid, width, height, startX, startY, targe
 }
 
 function assignNextLevelPortal(grid, level, width, height, originX = 3, originY = 3) {
-    if (level === 5 || level === 10 || level === 15 || level === 20) return { gridX: -1, gridY: -1, active: false };
+    if (level === 5 || level === 10 || level === 15 || level === 20
+        || level === 25 || level === 30 || level === 31) {
+        return { gridX: -1, gridY: -1, active: false };
+    }
     const reachable = floodReachableCells(grid, width, height, originX, originY);
     const reachableSet = new Set(reachable.map(([x, y]) => `${x},${y}`));
 
@@ -436,14 +439,20 @@ function buildFloor10GuardEnemies(encounterTiers) {
     return buildFloorGuardEnemies(encounterTiers, '10', 'boss_002');
 }
 
-function buildFloorGuardEnemies(encounterTiers, floorKey, guardMonsterKey) {
+function buildFloorGuardEnemies(encounterTiers, floorKey, guardMonsterKey, minionCount = 4) {
     const tier = encounterTiers[floorKey];
-    const minionSlots = [36, 37, 39, 40];
+    // 小怪槽位（避開 38 給 Boss）；最多 7 隻 → Boss+7
+    const minionSlotPool = [32, 33, 34, 35, 36, 37, 39, 40];
+    const count = Math.max(0, Math.min(minionSlotPool.length, Number(minionCount) || 0));
+    const minionSlots = minionSlotPool.slice(0, count);
     const enemies = minionSlots.map((slotNumber) => ({
         battleData: { monsterKey: pickEncounterMonsterWithVariant(tier, MonsterDB) },
         slotNumber,
     }));
-    enemies.splice(2, 0, { battleData: { monsterKey: guardMonsterKey }, slotNumber: 38 });
+    enemies.splice(Math.min(2, enemies.length), 0, {
+        battleData: { monsterKey: guardMonsterKey },
+        slotNumber: 38,
+    });
     return enemies;
 }
 
@@ -579,6 +588,66 @@ const GATHER_FUR_LV2_NPC = {
     ],
 };
 
+const GATHER_WOOD_LV3_NPC = {
+    monsterKey: 'itemboss_303',
+    petId: 12,
+    spriteScale: 3,
+    label: '橡紋古木妖',
+    action: 'gather_wood3_npc',
+    nameColor: '#16a34a',
+    lines: [
+        '我係三級木靈……',
+        '橡紋盤錯，木心如鐵。',
+        '伐木未到 LV3，',
+        '斧刃都會崩缺。',
+    ],
+};
+
+const GATHER_THREAD_LV3_NPC = {
+    monsterKey: 'itemboss_333',
+    petId: 10,
+    spriteScale: 3,
+    label: '亞麻紡線織者',
+    action: 'gather_thread3_npc',
+    nameColor: '#0ea5e9',
+    lines: [
+        '亞麻線脈細而堅。',
+        '二級採線仍嫌生疏。',
+        '採線技能至少 LV3，',
+        '先可抽走我身的線。',
+    ],
+};
+
+const GATHER_ORE_LV3_NPC = {
+    monsterKey: 'itemboss_313',
+    petId: 13,
+    spriteScale: 3,
+    label: '錫脈礦花王',
+    action: 'gather_ore3_npc',
+    nameColor: '#ea580c',
+    lines: [
+        '錫脈藏於更深岩層。',
+        '挖礦 LV2 撬不開我。',
+        '挖礦技能到 LV3，',
+        '先有資格取礦。',
+    ],
+};
+
+const GATHER_FUR_LV3_NPC = {
+    monsterKey: 'itemboss_323',
+    petId: 31,
+    spriteScale: 3,
+    label: '野豬硬皮王',
+    action: 'gather_fur3_npc',
+    nameColor: '#ca8a04',
+    lines: [
+        '野豬硬皮厚如甲。',
+        '二級獵皮只會鈍刀。',
+        '獵皮技能到 LV3，',
+        '先有資格取材。',
+    ],
+};
+
 const GATHER_NPC_ACTIONS = new Set([
     'gather_wood_npc',
     'gather_ore_npc',
@@ -588,6 +657,10 @@ const GATHER_NPC_ACTIONS = new Set([
     'gather_ore2_npc',
     'gather_thread2_npc',
     'gather_fur2_npc',
+    'gather_wood3_npc',
+    'gather_ore3_npc',
+    'gather_thread3_npc',
+    'gather_fur3_npc',
 ]);
 
 const GATHER_SKILL_BY_ACTION = {
@@ -599,6 +672,10 @@ const GATHER_SKILL_BY_ACTION = {
     gather_ore2_npc: 'life_mining',
     gather_thread2_npc: 'life_threading',
     gather_fur2_npc: 'life_fur_hunting',
+    gather_wood3_npc: 'life_logging',
+    gather_ore3_npc: 'life_mining',
+    gather_thread3_npc: 'life_threading',
+    gather_fur3_npc: 'life_fur_hunting',
 };
 
 const GATHER_SKILL_MAP = {
@@ -606,24 +683,28 @@ const GATHER_SKILL_MAP = {
         rewardsByAction: {
             gather_wood_npc: { itemId: 301, requiredLevel: 1 },
             gather_wood2_npc: { itemId: 302, requiredLevel: 2 },
+            gather_wood3_npc: { itemId: 303, requiredLevel: 3 },
         },
     },
     life_mining: {
         rewardsByAction: {
             gather_ore_npc: { itemId: 311, requiredLevel: 1 },
             gather_ore2_npc: { itemId: 312, requiredLevel: 2 },
+            gather_ore3_npc: { itemId: 313, requiredLevel: 3 },
         },
     },
     life_threading: {
         rewardsByAction: {
             gather_thread_npc: { itemId: 331, requiredLevel: 1 },
             gather_thread2_npc: { itemId: 332, requiredLevel: 2 },
+            gather_thread3_npc: { itemId: 333, requiredLevel: 3 },
         },
     },
     life_fur_hunting: {
         rewardsByAction: {
             gather_fur_npc: { itemId: 321, requiredLevel: 1 },
             gather_fur2_npc: { itemId: 322, requiredLevel: 2 },
+            gather_fur3_npc: { itemId: 323, requiredLevel: 3 },
         },
     },
 };
@@ -688,6 +769,16 @@ export const map004Config = {
         19: DEEP_ELEMENT_THEMES[19],
         20: DEEP_ELEMENT_THEMES[20],
         21: DEEP_ELEMENT_THEMES[21],
+        22: DEEP_ELEMENT_THEMES[22],
+        23: DEEP_ELEMENT_THEMES[23],
+        24: DEEP_ELEMENT_THEMES[24],
+        25: DEEP_ELEMENT_THEMES[25],
+        26: DEEP_ELEMENT_THEMES[26],
+        27: DEEP_ELEMENT_THEMES[27],
+        28: DEEP_ELEMENT_THEMES[28],
+        29: DEEP_ELEMENT_THEMES[29],
+        30: DEEP_ELEMENT_THEMES[30],
+        31: DEEP_ELEMENT_THEMES[31],
     },
     collisionMapData: [],
     wallSeedData: [],
@@ -733,6 +824,26 @@ export const map004Config = {
         action: 'floor20_guard_battle',
     },
     floor20BossCleared: false,
+    floor25Guard: {
+        gridX: 50,
+        gridY: 48,
+        monsterKey: 'boss_005',
+        petId: 31,
+        spriteScale: 3,
+        label: '第二十五層地下城守衛',
+        action: 'floor25_guard_battle',
+    },
+    floor25BossCleared: false,
+    floor30Guard: {
+        gridX: 50,
+        gridY: 48,
+        monsterKey: 'boss_006',
+        petId: 25,
+        spriteScale: 3,
+        label: '第三十層地下城守衛',
+        action: 'floor30_guard_battle',
+    },
+    floor30BossCleared: false,
     dailyGatherWood: null,
     dailyGatherOre: null,
     dailyGatherThread: null,
@@ -741,6 +852,10 @@ export const map004Config = {
     deepGatherThreadLv2: null,
     deepGatherOreLv2: null,
     deepGatherFurLv2: null,
+    deepGatherWoodLv3: null,
+    deepGatherThreadLv3: null,
+    deepGatherOreLv3: null,
+    deepGatherFurLv3: null,
     origin_point: { gridX: 3, gridY: 3 },
     encounterTiers: {
         '1': { rate: 0.06, monsters: ['monster_051'], quantity: [1, 3], level: 1 },
@@ -890,11 +1005,85 @@ export const map004Config = {
         },
         '21': {
             rate: 0.06,
-            monsters: ['monster_016', 'monster_028', 'monster_027', 'monster_021', 'monster_019'],
-            featuredMonster: 'monster_016',
+            monsters: ['monster_029', 'monster_023', 'monster_024', 'monster_035'],
+            featuredMonster: 'monster_029',
             featuredRate: 0.8,
-            quantity: [3, 6],
+            quantity: [3, 10],
             level: 21,
+        },
+        '22': {
+            rate: 0.06,
+            monsters: ['monster_023', 'monster_029', 'monster_024', 'monster_035'],
+            featuredMonster: 'monster_023',
+            featuredRate: 0.8,
+            quantity: [3, 8],
+            level: 22,
+        },
+        '23': {
+            rate: 0.06,
+            monsters: ['monster_024', 'monster_029', 'monster_023', 'monster_035'],
+            featuredMonster: 'monster_024',
+            featuredRate: 0.8,
+            quantity: [3, 8],
+            level: 23,
+        },
+        '24': {
+            rate: 0.06,
+            monsters: ['monster_035', 'monster_029', 'monster_023', 'monster_024'],
+            featuredMonster: 'monster_035',
+            featuredRate: 0.8,
+            quantity: [3, 8],
+            level: 24,
+        },
+        '25': {
+            rate: 0.06,
+            monsters: ['monster_029', 'monster_023', 'monster_024', 'monster_035'],
+            quantity: [3, 8],
+            level: 25,
+        },
+        '26': {
+            rate: 0.06,
+            monsters: ['monster_018', 'monster_014', 'monster_030', 'monster_037'],
+            featuredMonster: 'monster_018',
+            featuredRate: 0.8,
+            quantity: [3, 8],
+            level: 26,
+        },
+        '27': {
+            rate: 0.06,
+            monsters: ['monster_014', 'monster_018', 'monster_030', 'monster_037'],
+            featuredMonster: 'monster_014',
+            featuredRate: 0.8,
+            quantity: [3, 8],
+            level: 27,
+        },
+        '28': {
+            rate: 0.06,
+            monsters: ['monster_030', 'monster_018', 'monster_014', 'monster_037'],
+            featuredMonster: 'monster_030',
+            featuredRate: 0.8,
+            quantity: [3, 10],
+            level: 28,
+        },
+        '29': {
+            rate: 0.06,
+            monsters: ['monster_037', 'monster_018', 'monster_014', 'monster_030'],
+            featuredMonster: 'monster_037',
+            featuredRate: 0.8,
+            quantity: [3, 8],
+            level: 29,
+        },
+        '30': {
+            rate: 0.06,
+            monsters: ['monster_018', 'monster_014', 'monster_030', 'monster_037'],
+            quantity: [3, 8],
+            level: 30,
+        },
+        '31': {
+            rate: 0.06,
+            monsters: ['monster_018', 'monster_014', 'monster_030', 'monster_037'],
+            quantity: [3, 8],
+            level: 31,
         },
     },
     loadedChunks: new Set(),
@@ -938,6 +1127,8 @@ export const map004Config = {
         if (level === 10) this.floor10BossCleared = false;
         if (level === 15) this.floor15BossCleared = false;
         if (level === 20) this.floor20BossCleared = false;
+        if (level === 25) this.floor25BossCleared = false;
+        if (level === 30) this.floor30BossCleared = false;
 
         this.nextLevelPortal = assignNextLevelPortal(
             this.collisionMapData,
@@ -1005,6 +1196,30 @@ export const map004Config = {
                 this.floor20Guard.gridY
             );
         }
+        if (level === 25) {
+            this.ensureNodeSafety(this.floor25Guard.gridX, this.floor25Guard.gridY);
+            ensureOrthogonalReachability(
+                this.collisionMapData,
+                this.width,
+                this.height,
+                this.origin_point.gridX,
+                this.origin_point.gridY,
+                this.floor25Guard.gridX,
+                this.floor25Guard.gridY
+            );
+        }
+        if (level === 30) {
+            this.ensureNodeSafety(this.floor30Guard.gridX, this.floor30Guard.gridY);
+            ensureOrthogonalReachability(
+                this.collisionMapData,
+                this.width,
+                this.height,
+                this.origin_point.gridX,
+                this.origin_point.gridY,
+                this.floor30Guard.gridX,
+                this.floor30Guard.gridY
+            );
+        }
         const ox = this.origin_point.gridX;
         const oy = this.origin_point.gridY;
         if (level === 1) {
@@ -1054,6 +1269,30 @@ export const map004Config = {
             this.ensureNodeSafety(this.deepGatherFurLv2.gridX, this.deepGatherFurLv2.gridY);
         } else {
             this.deepGatherFurLv2 = null;
+        }
+        if (level === 21) {
+            this.deepGatherWoodLv3 = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'wood_lv3_21');
+            this.ensureNodeSafety(this.deepGatherWoodLv3.gridX, this.deepGatherWoodLv3.gridY);
+        } else {
+            this.deepGatherWoodLv3 = null;
+        }
+        if (level === 22) {
+            this.deepGatherThreadLv3 = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'thread_lv3_22');
+            this.ensureNodeSafety(this.deepGatherThreadLv3.gridX, this.deepGatherThreadLv3.gridY);
+        } else {
+            this.deepGatherThreadLv3 = null;
+        }
+        if (level === 23) {
+            this.deepGatherOreLv3 = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'ore_lv3_23');
+            this.ensureNodeSafety(this.deepGatherOreLv3.gridX, this.deepGatherOreLv3.gridY);
+        } else {
+            this.deepGatherOreLv3 = null;
+        }
+        if (level === 24) {
+            this.deepGatherFurLv3 = pickDailyGatherPosition(this.collisionMapData, this.width, this.height, ox, oy, 'fur_lv3_24');
+            this.ensureNodeSafety(this.deepGatherFurLv3.gridX, this.deepGatherFurLv3.gridY);
+        } else {
+            this.deepGatherFurLv3 = null;
         }
         if (this.nextLevelPortal.active) {
             this.ensureNodeSafety(this.nextLevelPortal.gridX, this.nextLevelPortal.gridY);
@@ -1822,6 +2061,14 @@ export const map004Config = {
                     this.startFloor20GuardBattle();
                     return;
                 }
+                if (npcHit?.action === 'floor25_guard_battle') {
+                    this.startFloor25GuardBattle();
+                    return;
+                }
+                if (npcHit?.action === 'floor30_guard_battle') {
+                    this.startFloor30GuardBattle();
+                    return;
+                }
                 if (npcHit?.action && GATHER_NPC_ACTIONS.has(npcHit.action)) {
                     this.playFloorNpcDialogue(npcHit);
                     return;
@@ -2155,6 +2402,76 @@ export const map004Config = {
         this.ascendToFloor(21, { silent: true });
     },
 
+    getFloor25GuardTierInfo: function() {
+        return {
+            level: 25,
+            rate: 0,
+            floor25GuardBattle: true,
+            guaranteedPassItemId: 12,
+            enemies: buildFloorGuardEnemies(this.encounterTiers, '25', 'boss_005', 7).map(e => ({ ...e })),
+        };
+    },
+
+    startFloor25GuardBattle: function() {
+        if (window.isBattling) return;
+        if (this.currentLevel !== 25 || this.floor25BossCleared) return;
+        const tierInfo = this.getFloor25GuardTierInfo();
+        const party = window.myCurrentParty;
+        if (party && party.leader && party.leader !== myId) return;
+        this.three.isMovingState = false;
+        if (window.player) window.player.isMoving = false;
+        if (party && party.leader === myId && typeof sendPartyEncounter === 'function') {
+            sendPartyEncounter(tierInfo);
+            return;
+        }
+        if (typeof window.startEncounterBattle === 'function') {
+            window.startEncounterBattle(tierInfo);
+        }
+    },
+
+    onFloor25GuardVictory: function() {
+        if (this.floor25BossCleared) return;
+        this.floor25BossCleared = true;
+        this.disposeFloorNpcs();
+        alert('🎉 恭喜征服第二十五層地下城！進入第 26 層！');
+        this.ascendToFloor(26, { silent: true });
+    },
+
+    getFloor30GuardTierInfo: function() {
+        return {
+            level: 30,
+            rate: 0,
+            floor30GuardBattle: true,
+            guaranteedPassItemId: 13,
+            enemies: buildFloorGuardEnemies(this.encounterTiers, '30', 'boss_006', 7).map(e => ({ ...e })),
+        };
+    },
+
+    startFloor30GuardBattle: function() {
+        if (window.isBattling) return;
+        if (this.currentLevel !== 30 || this.floor30BossCleared) return;
+        const tierInfo = this.getFloor30GuardTierInfo();
+        const party = window.myCurrentParty;
+        if (party && party.leader && party.leader !== myId) return;
+        this.three.isMovingState = false;
+        if (window.player) window.player.isMoving = false;
+        if (party && party.leader === myId && typeof sendPartyEncounter === 'function') {
+            sendPartyEncounter(tierInfo);
+            return;
+        }
+        if (typeof window.startEncounterBattle === 'function') {
+            window.startEncounterBattle(tierInfo);
+        }
+    },
+
+    onFloor30GuardVictory: function() {
+        if (this.floor30BossCleared) return;
+        this.floor30BossCleared = true;
+        this.disposeFloorNpcs();
+        alert('🎉 恭喜征服第三十層地下城！進入第 31 層！');
+        this.ascendToFloor(31, { silent: true });
+    },
+
     disposePortalSprite: function() {
         if (this.three.portalParticles) {
             this.three.scene?.remove(this.three.portalParticles);
@@ -2286,6 +2603,12 @@ export const map004Config = {
         if (this.currentLevel === 20 && !this.floor20BossCleared) {
             list.push({ ...this.floor20Guard, gridX: this.floor20Guard.gridX, gridY: this.floor20Guard.gridY, nameColor: '#ff3bd1' });
         }
+        if (this.currentLevel === 25 && !this.floor25BossCleared) {
+            list.push({ ...this.floor25Guard, gridX: this.floor25Guard.gridX, gridY: this.floor25Guard.gridY, nameColor: '#c8a06a' });
+        }
+        if (this.currentLevel === 30 && !this.floor30BossCleared) {
+            list.push({ ...this.floor30Guard, gridX: this.floor30Guard.gridX, gridY: this.floor30Guard.gridY, nameColor: '#ff4433' });
+        }
         if (this.currentLevel === 1 && this.dailyGatherWood) {
             list.push({ ...GATHER_WOOD_NPC, gridX: this.dailyGatherWood.gridX, gridY: this.dailyGatherWood.gridY });
         }
@@ -2309,6 +2632,18 @@ export const map004Config = {
         }
         if (this.currentLevel === 14 && this.deepGatherFurLv2) {
             list.push({ ...GATHER_FUR_LV2_NPC, gridX: this.deepGatherFurLv2.gridX, gridY: this.deepGatherFurLv2.gridY });
+        }
+        if (this.currentLevel === 21 && this.deepGatherWoodLv3) {
+            list.push({ ...GATHER_WOOD_LV3_NPC, gridX: this.deepGatherWoodLv3.gridX, gridY: this.deepGatherWoodLv3.gridY });
+        }
+        if (this.currentLevel === 22 && this.deepGatherThreadLv3) {
+            list.push({ ...GATHER_THREAD_LV3_NPC, gridX: this.deepGatherThreadLv3.gridX, gridY: this.deepGatherThreadLv3.gridY });
+        }
+        if (this.currentLevel === 23 && this.deepGatherOreLv3) {
+            list.push({ ...GATHER_ORE_LV3_NPC, gridX: this.deepGatherOreLv3.gridX, gridY: this.deepGatherOreLv3.gridY });
+        }
+        if (this.currentLevel === 24 && this.deepGatherFurLv3) {
+            list.push({ ...GATHER_FUR_LV3_NPC, gridX: this.deepGatherFurLv3.gridX, gridY: this.deepGatherFurLv3.gridY });
         }
         for (const cfg of list) {
             this.spawnSingleFloorNpc(cfg);
@@ -3129,9 +3464,11 @@ export const map004Config = {
     },
 
     checkPortalTrigger: function(x, y) {
-        if (this.currentLevel === 5 || this.currentLevel === 10 || this.currentLevel === 15 || this.currentLevel === 20 || !this.nextLevelPortal.active) return;
+        if (this.currentLevel === 5 || this.currentLevel === 10 || this.currentLevel === 15
+            || this.currentLevel === 20 || this.currentLevel === 25 || this.currentLevel === 30
+            || !this.nextLevelPortal.active) return;
         if (x !== this.nextLevelPortal.gridX || y !== this.nextLevelPortal.gridY) return;
-        if (this.currentLevel < 21) {
+        if (this.currentLevel < 31) {
             this.ascendToFloor(this.currentLevel + 1);
         }
     },

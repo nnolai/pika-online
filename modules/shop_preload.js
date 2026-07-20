@@ -53,7 +53,7 @@ function validateShopRegistry(registry) {
     }
     const advQuest = registry['adventure_quest.js'];
     const questRev = advQuest && advQuest.ADVENTURE_QUEST_REVISION;
-    if (questRev !== 3) {
+    if (questRev !== 4) {
         bustModuleCache('adventure_quest.js outdated (rev=' + questRev + ')');
         return false;
     }
