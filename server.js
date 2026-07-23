@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_20_7_2026_6';
+const CLIENT_BUILD = 'ver_23_7_2026_1';
 
 const express = require('express');
 const https = require('https'); 
@@ -2942,14 +2942,46 @@ app.post('/update-pet-battle-result', async (req, res) => {
             if (rows.length === 0) return { notFound: true };
             const be = await loadBattleEngine();
             const petRow = rows[0];
-            const applied = be.applyExpLevelUp(petRow.level, petRow.exp, expGained || 0, { isPet: true });
+            const baseExp = Math.max(0, Math.floor(Number(expGained) || 0));
+            let affinityLv = 0;
+            try {
+                const affRows = await all(
+                    `SELECT ps.level
+                     FROM Player_Skills ps
+                     JOIN Skill_Definitions sd ON sd.skill_id = ps.skill_id
+                     WHERE ps.char_id = ? AND sd.skill_key = 'life_pet_affinity'
+                     LIMIT 1`,
+                    [charId]
+                );
+                affinityLv = Number(affRows[0]?.level || 0);
+            } catch (_) { /* ignore */ }
+            const affinity = typeof be.applyPetAffinityMult === 'function'
+                ? be.applyPetAffinityMult(baseExp, affinityLv)
+                : (() => {
+                    if (affinityLv <= 0 || baseExp <= 0) return { exp: baseExp, mult: 1, affinityLv };
+                    const mult = 1.5 + (affinityLv - 1) * 0.2;
+                    return { exp: Math.max(1, Math.floor(baseExp * mult)), mult: Number(mult.toFixed(2)), affinityLv };
+                })();
+            const expApplied = affinity.exp;
+            const applied = be.applyExpLevelUp(petRow.level, petRow.exp, expApplied, { isPet: true });
             const { maxHp: petMaxHp, maxMp: petMaxMp } = calcPetMaxStats({ ...petRow, level: applied.level }, be);
             const hpVal = Math.min(petMaxHp, Math.max(0, Number(currentHp) || 0));
             const mpVal = Math.min(petMaxMp, currentMp != null ? Math.max(0, Number(currentMp) || 0) : Math.max(0, Number(petRow.mp) || 0));
             await run('UPDATE Player_Pets SET exp = ?, level = ?, hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
                 [applied.exp, applied.level, hpVal, mpVal, petId, charId]);
             const autoRest = await autoRestPetIfDead(petId, charId, hpVal, run);
-            return { success: true, leveledUp: applied.leveledUp, newLevel: applied.level, hp: hpVal, mp: mpVal, autoRest };
+            return {
+                success: true,
+                leveledUp: applied.leveledUp,
+                newLevel: applied.level,
+                hp: hpVal,
+                mp: mpVal,
+                autoRest,
+                expBase: baseExp,
+                expApplied,
+                affinityMult: affinity.mult,
+                affinityLv: affinity.affinityLv,
+            };
         });
         if (result.notFound) return res.status(404).json({ success: false, message: '找不到寵物' });
         await broadcastPlayerUpdate(charId);
@@ -7896,6 +7928,8 @@ function tryOpenDecisionWindow(battleId) {
     };
     (session.recipients || []).forEach(id => { io.to(id).emit('battle_decision_open', openPayload); });
     partyBattleSessions.set(battleId, session);
+    // 全隊英雄已死（或無需指令）時立刻推進，避免空等 25 秒
+    tryFinalizeBattleCommands(session);
 }
 
 function isSocketInPvp(socketId) {
@@ -8536,6 +8570,24 @@ function getSessionUnit(session, unitId) {
     return session.unitState.find(u => u.unitId === unitId);
 }
 
+/** 組隊決策：只要求仍存活的英雄下指令（死者不阻塞回合） */
+function partyUnitsNeedingCommands(session) {
+    return (session.partyUnits || []).filter((u) => {
+        const unit = getSessionUnit(session, u.unitId);
+        return !!(unit && unit.alive);
+    });
+}
+
+function tryFinalizeBattleCommands(session) {
+    if (!session || session.roundPhase !== 'decision' || session.finalizing) return false;
+    const needed = partyUnitsNeedingCommands(session);
+    if (needed.every((u) => !!session.commands?.[u.unitId])) {
+        finalizeBattleSession(session.battleId);
+        return true;
+    }
+    return false;
+}
+
 function recordSessionKill(session, killer, victim) {
     if (victim.side !== 'red' || victim.alive) return;
     session.kills.push({
@@ -8591,6 +8643,24 @@ function resolveAttackTarget(attacker, targetId, session, be) {
         if (blocker) target = blocker;
     }
     return target;
+}
+
+/** 進攻目標已死時轉火下一個存活敵人（連擊以外技能／普攻） */
+function resolveOffensiveTargetOrRetarget(attacker, targetId, session, be, rng, skillMeta = null) {
+    let target = skillMeta
+        ? resolveSkillTarget(attacker, targetId, session, be, skillMeta)
+        : resolveAttackTarget(attacker, targetId, session, be);
+    if (target?.alive) return target;
+    const enemies = session.unitState.filter(u => u.side !== attacker.side && u.alive);
+    if (!enemies.length) return null;
+    const picked = typeof be.pickAttackTarget === 'function'
+        ? be.pickAttackTarget(attacker, enemies, session.unitState, rng)
+        : enemies[Math.floor((rng?.() ?? Math.random()) * enemies.length)];
+    if (!picked) return null;
+    const pickedId = picked.unitId || picked.id;
+    return skillMeta
+        ? resolveSkillTarget(attacker, pickedId, session, be, skillMeta)
+        : resolveAttackTarget(attacker, pickedId, session, be);
 }
 
 /** 位置保護：成功攔截後換位並把同回合後續目標改打保護者 */
@@ -9441,7 +9511,7 @@ async function simulateRound(battleId) {
                 continue;
             }
 
-            const target = resolveSkillTarget(attacker, act.targetId, session, be, skillMeta);
+            const target = resolveOffensiveTargetOrRetarget(attacker, act.targetId, session, be, rng, skillMeta);
             if (!target) continue;
 
             if (skillMeta.skillKind === 'v2_power_slash') {
@@ -9725,7 +9795,7 @@ async function simulateRound(battleId) {
 
         if (act.type !== 'attack') continue;
 
-        let target = resolveAttackTarget(attacker, act.targetId, session, be);
+        let target = resolveOffensiveTargetOrRetarget(attacker, act.targetId, session, be, rng, null);
         if (!target) continue;
 
         const isMagic = !!act.isMagic;
@@ -9961,11 +10031,14 @@ async function settlePartyBattleExp(session, win) {
                         if (petId) {
                             let rawPetExp = petKillExp + partyBonusExp;
                             const affinityLv = Number(meta.skills?.find((s) => s.skillKey === 'life_pet_affinity')?.level || 0);
-                            if (affinityLv > 0) {
-                                const mult = 1.5 + (affinityLv - 1) * 0.2;
-                                rawPetExp = Math.max(1, Math.floor(rawPetExp * mult));
-                            }
-                            petExp = rawPetExp;
+                            const affinity = typeof be.applyPetAffinityMult === 'function'
+                                ? be.applyPetAffinityMult(rawPetExp, affinityLv)
+                                : (() => {
+                                    if (affinityLv <= 0 || rawPetExp <= 0) return { exp: rawPetExp, mult: 1 };
+                                    const mult = 1.5 + (affinityLv - 1) * 0.2;
+                                    return { exp: Math.max(1, Math.floor(rawPetExp * mult)), mult };
+                                })();
+                            petExp = affinity.exp;
                         }
 
                         if (heroExp > 0) {
@@ -11145,7 +11218,7 @@ io.on('connection', socket => {
         if (session.commands && session.commands[data.command.attackerId]) return;
 
         session.commands[data.command.attackerId] = data.command;
-        if (session.partyUnits.every(u => !!session.commands[u.unitId])) finalizeBattleSession(data.battleId);
+        tryFinalizeBattleCommands(session);
     });
 
     socket.on('pvp_start', async ({ targetId, skipInvite }) => {

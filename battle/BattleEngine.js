@@ -1000,6 +1000,19 @@ export function applyExpLevelUp(level, exp, expGained, { isPet = false } = {}) {
     return { level: newLvl, exp: newExp, bpGained, leveledUp };
 }
 
+/** 寵物親和：Lv1=1.5x，每升 +0.2x。affinityLv<=0 時原樣回傳。 */
+export function applyPetAffinityMult(exp, affinityLv) {
+    const base = Math.max(0, Math.floor(Number(exp) || 0));
+    const lv = Math.max(0, Math.floor(Number(affinityLv) || 0));
+    if (lv <= 0 || base <= 0) return { exp: base, mult: 1, affinityLv: lv };
+    const mult = 1.5 + (lv - 1) * 0.2;
+    return {
+        exp: Math.max(1, Math.floor(base * mult)),
+        mult: Number(mult.toFixed(2)),
+        affinityLv: lv,
+    };
+}
+
 export function resolvePetMonsterId(raw, monsterDb = null) {
     if (raw == null) return 1;
     const s = String(raw);

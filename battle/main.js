@@ -13,6 +13,7 @@ import {
     sumTotalKillExpForKills,
     calcPartyBonusExp,
     getPartyBonusRate,
+    applyPetAffinityMult,
     applyMeleePhysicalHit,
     applyDamageToUnit,
     setUnitHp,
@@ -2259,7 +2260,7 @@ export class GameController {
             }
             if (this.timerDisplayEl) this.timerDisplayEl.style.display = 'none';
             if (this.partyBattle) {
-                if (this.commandQueue.length > 0 && !this.waitingForTimeline) this.submitPartyCommands();
+                if (!this.waitingForTimeline) this.submitPartyCommands();
                 this.menuZone.style.display = 'none';
                 this.gridWrapper.style.display = 'none';
             } else {
@@ -3199,6 +3200,9 @@ export class GameController {
                 const unit = this.findUnit(id);
                 if (unit && unit.alive) {
                     toSend.push({ attackerId: id, type: 'defense' });
+                } else if (unit && !unit.alive) {
+                    // 死者送 skip，避免組隊卡在等指令（伺服器亦只等存活者）
+                    toSend.push({ attackerId: id, type: 'skip' });
                 }
             });
         }
@@ -3380,12 +3384,13 @@ export class GameController {
         const petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit?.id, resolveVictimLevel) : 0;
         const petSettlements = Array.isArray(this._petSettlementResults) ? this._petSettlementResults.filter(Boolean) : [];
         const multiPet = petSettlements.length > 1;
+        const singleSettled = !multiPet && petSettlements.length === 1 ? petSettlements[0] : null;
         const totalPetExp = multiPet
             ? petSettlements.reduce((sum, p) => sum + (p.petExp || 0), 0)
-            : (petKillExp + partyBonusExp);
+            : (singleSettled?.petExp ?? (petKillExp + partyBonusExp));
         const totalPetKills = multiPet
             ? petSettlements.reduce((sum, p) => sum + (p.petKills || 0), 0)
-            : (win ? this.killLog.filter(k => k.killerId === myPetUnit?.id).length : 0);
+            : (singleSettled?.petKills ?? (win ? this.killLog.filter(k => k.killerId === myPetUnit?.id).length : 0));
         return {
             win: !!win,
             heroName,
@@ -3401,12 +3406,14 @@ export class GameController {
             petExp: totalPetExp,
             petKillExp: multiPet
                 ? petSettlements.reduce((sum, p) => sum + (p.petKillExp || 0), 0)
-                : petKillExp,
+                : (singleSettled?.petKillExp ?? petKillExp),
+            petExpBase: singleSettled?.petExpBase,
+            affinityMult: singleSettled?.affinityMult ?? 1,
             heroKills,
             petKills: totalPetKills,
             heroLeveledUp: !!this._heroLeveledUp,
             petLeveledUp: !!this._petLeveledUp,
-            hasPet: multiPet || !!(activePet?.pet_id && myPetUnit),
+            hasPet: multiPet || !!(activePet?.pet_id && (myPetUnit || singleSettled)),
             petSettlements: multiPet ? petSettlements : undefined,
             lootItems: this.formatBattleLootItems(
                 this.lootGrantedFromServer || this.battleLoot
@@ -3423,6 +3430,7 @@ export class GameController {
             const notes = [];
             if ((p.petKillExp ?? 0) > 0) notes.push(`尾刀${p.petKills || 0}`);
             if ((p.partyBonusExp ?? 0) > 0) notes.push('單人加成');
+            if ((p.affinityMult ?? 1) > 1) notes.push(`親和x${p.affinityMult}`);
             if (p.leveledUp) notes.push('★');
             const noteText = notes.length ? notes.join(' ') : (expVal <= 0 ? '無' : '');
             const zeroCls = expVal <= 0 ? ' br-pet-line-zero' : '';
@@ -3508,6 +3516,15 @@ export class GameController {
             const petRows = [];
             if ((summary.petKillExp ?? 0) > 0) petRows.push({ label: `尾刀 ${summary.petKills} 隻`, value: summary.petKillExp });
             if (summary.partyBonusExp > 0) petRows.push({ label: this._partyBonusLabel(summary), value: summary.partyBonusExp });
+            if ((summary.affinityMult ?? 1) > 1 && (summary.petExp ?? 0) > 0) {
+                petRows.push({
+                    label: `寵物親和 x${summary.affinityMult}`,
+                    value: summary.petExp,
+                    note: summary.petExpBase != null ? `基礎 ${summary.petExpBase}` : '',
+                });
+            } else if ((summary.petExp ?? 0) > 0 && petRows.length === 0) {
+                petRows.push({ label: '合計', value: summary.petExp });
+            }
             petSection = this._buildExpUnitSection({
                 sectionLabel: '寵物',
                 name: summary.petName,
@@ -4184,15 +4201,8 @@ export class GameController {
             if (!attacker || !attacker.alive) continue;
             try {
                 if (cmd.type === 'attack') {
-                    let target = this.findUnit(cmd.targetId);
+                    let target = this.retargetOffensiveIfDead(attacker, this.findUnit(cmd.targetId));
                     if (target && target.alive) {
-                        if (this.isTargetBlocked(target, attacker)) {
-                            const blocker = this.findBlocker(target, attacker);
-                            if (blocker) {
-                                console.log(`[戰術轉移] 目標被阻擋，攻擊強行移至前方阻擋者: ${blocker.name}`);
-                                target = blocker;
-                            }
-                        }
                         await this.performAttackSmooth(attacker, target);
                     }
                 } else if (cmd.type === 'skill') {
@@ -4238,6 +4248,7 @@ export class GameController {
                             await this.performV2ComboSmooth(attacker, level, catalogMeta, cmd.targetId);
                         }
                     } else if (catalogMeta.skillKind === 'v2_power_slash') {
+                        target = this.retargetOffensiveIfDead(attacker, target, catalogMeta);
                         if (!target || !target.alive) continue;
                         if (!this.partyBattle) {
                             await this.performV2PowerSlashSmooth(attacker, target, level, catalogMeta);
@@ -4245,6 +4256,7 @@ export class GameController {
                             await this.performAttackSmooth(attacker, target, cmd);
                         }
                     } else if (catalogMeta.skillKind === 'v2_mercy_strike') {
+                        target = this.retargetOffensiveIfDead(attacker, target, catalogMeta);
                         if (!target || !target.alive) continue;
                         await this.performV2MercyStrikeSmooth(attacker, target, level, catalogMeta);
                     } else if (catalogMeta.skillKind === 'v2_counter_stance') {
@@ -4258,6 +4270,10 @@ export class GameController {
                     } else if (catalogMeta.skillKind === 'v2_position_guard') {
                         await this.performV2PositionGuardSmooth(attacker, level, catalogMeta);
                     } else if (catalogMeta.skillKind === 'v2_qi_bullet') {
+                        if (!target?.alive) {
+                            target = this.retargetOffensiveIfDead(attacker, target, catalogMeta);
+                            if (target) cmd.targetId = target.id;
+                        }
                         if (!target || !target.alive) continue;
                         if (!this.partyBattle) {
                             await this.performV2QiBulletSmooth(attacker, level, catalogMeta, cmd.targetId);
@@ -4279,6 +4295,7 @@ export class GameController {
                             attacker, level, catalogMeta, anchorSlot, splashAxis,
                         );
                     } else if (catalogMeta.skillKind === 'v2_magic') {
+                        target = this.retargetOffensiveIfDead(attacker, target, catalogMeta);
                         if (!target || !target.alive) continue;
                         if (!this.partyBattle) {
                             const attackElement = catalogMeta?.element || null;
@@ -4310,6 +4327,7 @@ export class GameController {
                             await this.performSkillSmooth(attacker, target, { ...cmd, level });
                         }
                     } else {
+                        target = this.retargetOffensiveIfDead(attacker, target, catalogMeta);
                         if (!target || !target.alive) continue;
                         if (!this.partyBattle) {
                             if (this.isTargetBlocked(target, attacker)) {
@@ -6021,6 +6039,16 @@ export class GameController {
         return this.findUnit(picked.unitId);
     }
 
+    /** 進攻目標已死時轉火（連擊以外）；原目標仍存活則照舊含擋位 */
+    retargetOffensiveIfDead(attacker, target, skillMeta = null) {
+        if (target?.alive && getUnitHp(target) > 0) {
+            return this.resolveSkillTarget(attacker, target, skillMeta);
+        }
+        const alt = this.pickRandomEnemy(attacker);
+        if (!alt) return null;
+        return this.resolveSkillTarget(attacker, alt, skillMeta);
+    }
+
     resolveSkillTarget(attacker, target, skillMeta = null) {
         if (!target) return null;
         if (!skillBypassesFrontBlock(skillMeta) && this.isTargetBlocked(target, attacker)) {
@@ -7133,8 +7161,23 @@ export class GameController {
             const deployPets = !this.partyBattle && Array.isArray(this.tierInfo?.deployPets) && this.tierInfo.deployPets.length
                 ? this.tierInfo.deployPets
                 : null;
-            const affinityLv = Number((this.tierInfo?.skills || window.playerSkills || [])
-                .find((s) => s.skillKey === 'life_pet_affinity')?.level || 0);
+            const skillList = (this.playerSkills?.length ? this.playerSkills : null)
+                || (window.playerSkills?.length ? window.playerSkills : null)
+                || this.tierInfo?.skills
+                || [];
+            const affinityLv = Number(skillList.find((s) => s.skillKey === 'life_pet_affinity')?.level || 0);
+
+            const findDeployedPetUnit = (petId, formationSlot, battleSlot) => {
+                const pid = Number(petId);
+                const slot = Number(formationSlot);
+                const bSlot = battleSlot != null ? Number(battleSlot) : null;
+                return this.units.find((u) => u.id === `player-pet-${petId}-slot${slot}`)
+                    || this.units.find((u) => Number(u.pet_db_id) === pid && Number(u.beastKingSlot) === slot)
+                    || (bSlot != null
+                        ? this.units.find((u) => Number(u.pet_db_id) === pid && Number(u.slotNumber) === bSlot)
+                        : null)
+                    || this.units.find((u) => Number(u.pet_db_id) === pid);
+            };
 
             const settleOnePet = async (petId, myPetUnit, isMainPet, meta = {}) => {
                 const charId = window.player?.char_id;
@@ -7143,25 +7186,34 @@ export class GameController {
                 const battleSlot = meta.battleSlot ?? myPetUnit?.slotNumber ?? 8;
                 const emptyResult = {
                     petId, petName, formationSlot, battleSlot,
-                    petKillExp: 0, partyBonusExp: 0, petExp: 0, petKills: 0, leveledUp: false,
+                    petKillExp: 0, partyBonusExp: 0, petExp: 0, petExpBase: 0,
+                    affinityMult: 1, petKills: 0, leveledUp: false, applied: false,
                 };
-                if (!charId || !petId || !myPetUnit) return emptyResult;
-                const finalHp = Math.max(0, myPetUnit.curHp);
-                const petKills = win ? this.killLog.filter(k => k.killerId === myPetUnit.id).length : 0;
+                if (!charId || !petId) return emptyResult;
+
                 const resolveVictimLevel = (k) => {
                     if (k.victimLevel != null) return k.victimLevel;
                     const victim = this.units.find(u => u.id === k.victimId);
                     return victim?.level ?? 1;
                 };
-                let petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit.id, resolveVictimLevel) : 0;
+                const petKills = (win && myPetUnit)
+                    ? this.killLog.filter(k => k.killerId === myPetUnit.id).length
+                    : 0;
+                const petKillExp = (win && myPetUnit)
+                    ? sumKillExpForKills(this.killLog, myPetUnit.id, resolveVictimLevel)
+                    : 0;
                 const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
                 const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
-                let petExp = petKillExp + partyBonusExp;
-                if (affinityLv > 0 && petExp > 0) {
-                    const mult = 1.5 + (affinityLv - 1) * 0.2;
-                    petExp = Math.max(1, Math.floor(petExp * mult));
-                }
+                const petExpBase = petKillExp + partyBonusExp;
+                // Server applies affinity; send base EXP only (avoid double-multiply).
+                const previewAffinity = applyPetAffinityMult(petExpBase, affinityLv);
+                const finalHp = Math.max(0, Number(myPetUnit?.curHp ?? meta.fallbackHp) || 0);
+                const finalMp = Math.max(0, Number(myPetUnit?.curMp ?? myPetUnit?.mp ?? meta.fallbackMp) || 0);
+
                 let leveledUp = false;
+                let applied = false;
+                let petExp = 0;
+                let affinityMult = 1;
                 try {
                     const resp = await fetch('https://molai.mycloudnas.com:3001/update-pet-battle-result', {
                         method: 'POST',
@@ -7169,14 +7221,17 @@ export class GameController {
                         body: JSON.stringify({
                             charId,
                             petId,
-                            expGained: petExp,
+                            expGained: petExpBase,
                             currentHp: finalHp,
-                            currentMp: Math.max(0, myPetUnit.curMp ?? myPetUnit.mp ?? 0),
+                            currentMp: finalMp,
                         }),
                     });
                     const data = await resp.json();
                     if (data.success) {
+                        applied = true;
                         leveledUp = !!data.leveledUp;
+                        petExp = Number(data.expApplied ?? previewAffinity.exp) || 0;
+                        affinityMult = Number(data.affinityMult ?? previewAffinity.mult) || 1;
                         if (leveledUp) this._petLeveledUp = true;
                         if (isMainPet && (finalHp <= 0 || data.autoRest)) {
                             if (typeof window.updateMyPlayerPet === 'function') {
@@ -7189,113 +7244,71 @@ export class GameController {
                             window.player.active_pet.hp = data.hp ?? finalHp;
                             if (data.mp != null) window.player.active_pet.mp = data.mp;
                         }
-                    }
-                    if (petExp > 0) {
-                        const parts = [];
-                        if (petKillExp > 0) parts.push(`擊殺 +${petKillExp}`);
-                        if (partyBonusExp > 0) parts.push(`單人加成 +${partyBonusExp}`);
-                        console.log(`[戰鬥結算] 寵物${petId} +${petExp} EXP（${parts.join('、')}）`);
+                        if (petExp > 0) {
+                            const parts = [];
+                            if (petKillExp > 0) parts.push(`擊殺 +${petKillExp}`);
+                            if (partyBonusExp > 0) parts.push(`單人加成 +${partyBonusExp}`);
+                            if (affinityMult > 1) parts.push(`親和 x${affinityMult}`);
+                            console.log(`[戰鬥結算] 寵物${petId} +${petExp} EXP（${parts.join('、')}）`);
+                        }
+                    } else {
+                        console.warn('[戰鬥結算] 寵物 EXP 寫入失敗:', petId, data?.message || data);
                     }
                 } catch (e) {
                     console.error('寵物結算失敗:', e);
                 }
-                return { petId, petName, formationSlot, battleSlot, petKillExp, partyBonusExp, petExp, petKills, leveledUp };
+                return {
+                    petId, petName, formationSlot, battleSlot,
+                    petKillExp, partyBonusExp,
+                    petExp: applied ? petExp : 0,
+                    petExpBase,
+                    affinityMult: applied ? affinityMult : 1,
+                    petKills, leveledUp, applied,
+                };
             };
 
             if (deployPets) {
                 const activePetId = Number(window.player?.active_pet?.pet_id || this.tierInfo?.pet?.pet_id || 0);
-                const results = await Promise.all(deployPets.map(async (entry) => {
+                const results = [];
+                for (const entry of deployPets) {
                     const pet = entry?.pet;
-                    if (!pet?.pet_id) return null;
+                    if (!pet?.pet_id) continue;
                     const formationSlot = Number(entry.slot || 3);
-                    const myPetUnit = this.units.find((u) =>
-                        u.id === `player-pet-${pet.pet_id}-slot${formationSlot}`
-                    );
-                    return settleOnePet(
+                    const battleSlot = entry.battleSlot ?? BEAST_KING_SLOT_TO_BATTLE_SLOT[formationSlot];
+                    const myPetUnit = findDeployedPetUnit(pet.pet_id, formationSlot, battleSlot);
+                    results.push(await settleOnePet(
                         pet.pet_id,
                         myPetUnit,
                         Number(pet.pet_id) === activePetId,
                         {
                             petName: pet.pet_name || pet.name || '寵物',
                             formationSlot,
-                            battleSlot: entry.battleSlot,
+                            battleSlot,
+                            fallbackHp: pet.hp,
+                            fallbackMp: pet.mp,
                         },
-                    );
-                }));
-                this._petSettlementResults = results.filter(Boolean);
+                    ));
+                }
+                this._petSettlementResults = results;
             } else {
             const activePet = this.tierInfo?.pet || window.player?.active_pet;
             const myPetUnit = this.units.find(u =>
                 u.id.startsWith('player-pet') || u.id === 'pet-main' || u.id === `pet-${window.myId}`
             );
-            if (activePet?.pet_id && myPetUnit) {
-                const charId = window.player?.char_id;
-                const finalHp = Math.max(0, myPetUnit.curHp);
-                const petKills = win ? this.killLog.filter(k => k.killerId === myPetUnit.id).length : 0;
-                const resolveVictimLevel = (k) => {
-                    if (k.victimLevel != null) return k.victimLevel;
-                    const victim = this.units.find(u => u.id === k.victimId);
-                    return victim?.level ?? 1;
-                };
-                const petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit.id, resolveVictimLevel) : 0;
-                const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
-                const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
-                let petExp = petKillExp + partyBonusExp;
-                if (affinityLv > 0 && petExp > 0) {
-                    const mult = 1.5 + (affinityLv - 1) * 0.2;
-                    petExp = Math.max(1, Math.floor(petExp * mult));
-                }
-                let leveledUp = false;
-                if (charId) {
-                    try {
-                        const resp = await fetch('https://molai.mycloudnas.com:3001/update-pet-battle-result', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                charId,
-                                petId: activePet.pet_id,
-                                expGained: petExp,
-                                currentHp: finalHp,
-                                currentMp: Math.max(0, myPetUnit.curMp ?? myPetUnit.mp ?? 0),
-                            })
-                        });
-                        const data = await resp.json();
-                        if (data.success) {
-                            leveledUp = !!data.leveledUp;
-                            if (leveledUp) this._petLeveledUp = true;
-                            if (finalHp <= 0 || data.autoRest) {
-                                if (typeof window.updateMyPlayerPet === 'function') {
-                                    window.updateMyPlayerPet(null);
-                                } else if (window.player) {
-                                    window.player.active_pet = null;
-                                }
-                                console.log('[戰鬥結算] 寵物 HP 歸零，已自動休戰');
-                            } else if (window.player?.active_pet) {
-                                window.player.active_pet.hp = data.hp ?? finalHp;
-                                if (data.mp != null) window.player.active_pet.mp = data.mp;
-                            }
-                        }
-                        if (petExp > 0) {
-                            const parts = [];
-                            if (petKillExp > 0) parts.push(`擊殺 +${petKillExp}`);
-                            if (partyBonusExp > 0) parts.push(`單人加成 +${partyBonusExp}`);
-                            console.log(`[戰鬥結算] 寵物 +${petExp} EXP（${parts.join('、')}）`);
-                        }
-                    } catch (e) {
-                        console.error('寵物結算失敗:', e);
-                    }
-                }
-                this._petSettlementResults = [{
-                    petId: activePet.pet_id,
-                    petName: activePet.pet_name || activePet.name || '寵物',
-                    formationSlot: 3,
-                    battleSlot: myPetUnit.slotNumber ?? 8,
-                    petKillExp,
-                    partyBonusExp,
-                    petExp,
-                    petKills,
-                    leveledUp,
-                }];
+            if (activePet?.pet_id) {
+                const settled = await settleOnePet(
+                    activePet.pet_id,
+                    myPetUnit,
+                    true,
+                    {
+                        petName: activePet.pet_name || activePet.name || '寵物',
+                        formationSlot: 3,
+                        battleSlot: myPetUnit?.slotNumber ?? 8,
+                        fallbackHp: activePet.hp,
+                        fallbackMp: activePet.mp,
+                    },
+                );
+                this._petSettlementResults = [settled];
             }
             }
         }
