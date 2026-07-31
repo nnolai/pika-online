@@ -58,12 +58,18 @@
         walkRoot(document.getElementById('trade-mode-hint'));
         walkRoot(document.getElementById('skill-detail-overlay'));
         walkRoot(document.getElementById('item-detail-panel'));
+        walkRoot(document.getElementById('tutorial-overlay-root'));
+        walkRoot(document.getElementById('tutorial-banner'));
+        walkRoot(document.getElementById('tutorial-gesture-hint'));
+        walkRoot(document.getElementById('tutorial-spotlight-root'));
+        walkRoot(document.querySelector('.craft-panel'));
+        walkRoot(document.getElementById('craft-overlay'));
         document.querySelectorAll(
-            '.skill-card, .stat-section, .item-detail-name, .item-detail-desc, .item-detail-stats, .item-detail-btn, .skill-meta-line, .skill-name'
+            '.skill-card, .stat-section, .item-detail-name, .item-detail-desc, .item-detail-stats, .item-detail-btn, .skill-meta-line, .skill-name, .craft-panel, #tutorial-overlay-root, #tutorial-banner'
         ).forEach(function (el) {
             walkRoot(el);
         });
-        document.querySelectorAll('.btn-text, #guardQuestYes, #guardQuestNo, #guardQuestConfirmText').forEach(function (el) {
+        document.querySelectorAll('.btn-text, #guardQuestYes, #guardQuestNo, #guardQuestConfirmText, #tutorial-btn-yes, #tutorial-btn-no, #tutorial-line-next, #tutorial-reward-ok').forEach(function (el) {
             if (el && el.childNodes.length === 1 && el.childNodes[0].nodeType === 3) {
                 translateTextNode(el.childNodes[0]);
             } else if (el) {

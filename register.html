@@ -50,11 +50,11 @@
         <h2>魔 拉 大 冒 險</h2>
         <div class="input-group">
             <label>新冒險者 ID</label>
-            <input type="text" id="username" placeholder="請輸入稱號..." required>
+            <input type="text" id="username" placeholder="2–16 字：中英文／數字／底線" maxlength="16" required>
         </div>
         <div class="input-group">
             <label>通行密鑰 (Password)</label>
-            <input type="password" id="password" placeholder="請輸入密碼..." required>
+            <input type="password" id="password" placeholder="4–64 字" maxlength="64" required>
         </div>
 
         <!-- ✅ 填入新的 Site Key -->
@@ -67,10 +67,13 @@
     <script>
         async function doRegister() {
             const user = document.getElementById('username').value.trim();
-            const pass = document.getElementById('password').value.trim();
+            const pass = document.getElementById('password').value;
             const captcha = grecaptcha.getResponse(); // ✅ 攞驗證結果
+            const nameOk = /^[\u4e00-\u9fffA-Za-z0-9_]{2,16}$/.test(user);
 
             if (!user || !pass) return alert("請填寫稱號同密鑰！");
+            if (!nameOk) return alert("稱號須為 2–16 字，只可用中英文、數字、底線！");
+            if (pass.length < 4 || pass.length > 64) return alert("密碼長度須為 4–64 字！");
             if (!captcha) return alert("請勾選「我不是機器人」！");
 
             try {

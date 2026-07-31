@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_23_7_2026_1';
+const CLIENT_BUILD = 'ver_31_7_2026_1';
 
 const express = require('express');
 const https = require('https'); 
@@ -11,7 +11,9 @@ const path = require('path');
 const cors = require('cors');
 const fs = require('fs');
 const vm = require('vm');
-const mysql = require('mysql2'); 
+const mysql = require('mysql2');
+
+ 
 
 const { pathToFileURL } = require('url');
 const {
@@ -1447,6 +1449,8 @@ const ITEM_SHOP_BUY_PRICES = {
     802: 3000,
     803: 3000,
     804: 3000,
+    805: 10000,
+    806: 10000,
 };
 
 const ITEM_USE_EFFECTS = {
@@ -1579,6 +1583,14 @@ const ADVENTURE_C_QUESTS = [
     { questKey: 'adv_c_daily_214', type: 'daily', itemId: 214, qty: 10, reward: 700, monsterId: 14, itemName: '劇毒磨菇印記', requiredRank: 4 },
     { questKey: 'adv_c_daily_230', type: 'daily', itemId: 230, qty: 10, reward: 700, monsterId: 30, itemName: '金屬甲蟲印記', requiredRank: 4 },
     { questKey: 'adv_c_daily_237', type: 'daily', itemId: 237, qty: 10, reward: 700, monsterId: 37, itemName: '熔岩犬印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_215', type: 'daily', itemId: 215, qty: 10, price: 800, npcId: 15, itemName: '翠綠豌豆射手印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_231', type: 'daily', itemId: 231, qty: 10, price: 800, npcId: 31, itemName: '狂暴灰熊印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_238', type: 'daily', itemId: 238, qty: 10, price: 800, npcId: 38, itemName: '潮汐海豹印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_222', type: 'daily', itemId: 222, qty: 10, price: 800, npcId: 22, itemName: '鎧甲獨角仙印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_232', type: 'daily', itemId: 232, qty: 10, price: 900, npcId: 32, itemName: '疾風之狼印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_225', type: 'daily', itemId: 225, qty: 10, price: 900, npcId: 25, itemName: '噴火蟻印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_233', type: 'daily', itemId: 233, qty: 10, price: 900, npcId: 33, itemName: '雪地白狐印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_253', type: 'daily', itemId: 253, qty: 10, price: 900, npcId: 53, itemName: '潮汐浪狗印記', requiredRank: 4 },
     { questKey: 'adv_c_reg_229', type: 'regular', itemId: 229, qty: 10, reward: 300, monsterId: 29, itemName: '潛水龍蝨印記', requiredRank: 4 },
     { questKey: 'adv_c_reg_223', type: 'regular', itemId: 223, qty: 10, reward: 300, monsterId: 23, itemName: '鐮刀螳螂印記', requiredRank: 4 },
     { questKey: 'adv_c_reg_224', type: 'regular', itemId: 224, qty: 10, reward: 300, monsterId: 24, itemName: '冰晶蟬印記', requiredRank: 4 },
@@ -1587,8 +1599,44 @@ const ADVENTURE_C_QUESTS = [
     { questKey: 'adv_c_reg_214', type: 'regular', itemId: 214, qty: 10, reward: 350, npcId: 14, itemName: '劇毒磨菇印記', requiredRank: 4 },
     { questKey: 'adv_c_reg_230', type: 'regular', itemId: 230, qty: 10, reward: 350, npcId: 30, itemName: '金屬甲蟲印記', requiredRank: 4 },
     { questKey: 'adv_c_reg_237', type: 'regular', itemId: 237, qty: 10, reward: 350, npcId: 37, itemName: '熔岩犬印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_215', type: 'regular', itemId: 215, qty: 10, price: 400, npcId: 15, itemName: '翠綠豌豆射手印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_231', type: 'regular', itemId: 231, qty: 10, price: 400, npcId: 31, itemName: '狂暴灰熊印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_238', type: 'regular', itemId: 238, qty: 10, price: 400, npcId: 38, itemName: '潮汐海豹印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_222', type: 'regular', itemId: 222, qty: 10, price: 400, npcId: 22, itemName: '鎧甲獨角仙印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_232', type: 'regular', itemId: 232, qty: 10, price: 450, npcId: 32, itemName: '疾風之狼印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_225', type: 'regular', itemId: 225, qty: 10, price: 450, npcId: 25, itemName: '噴火蟻印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_233', type: 'regular', itemId: 233, qty: 10, price: 450, npcId: 33, itemName: '雪地白狐印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_253', type: 'regular', itemId: 253, qty: 10, price: 450, npcId: 53, itemName: '潮汐浪狗印記', requiredRank: 4 },
 ];
-const ADVENTURE_QUEST_TIERS = [ADVENTURE_C_QUESTS, ADVENTURE_D_QUESTS, ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
+const ADVENTURE_B_QUESTS = [
+    { questKey: 'adv_b_daily_226', type: 'daily', itemId: 226, qty: 10, price: 1000, npcId: 26, itemName: '幻紫蝴蝶印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_213', type: 'daily', itemId: 213, qty: 10, price: 1000, npcId: 13, itemName: '烈焰食人花印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_236', type: 'daily', itemId: 236, qty: 10, price: 1000, npcId: 36, itemName: '幻影豹印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_246', type: 'daily', itemId: 246, qty: 10, price: 1000, npcId: 46, itemName: '翡翠幼龍印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_248', type: 'daily', itemId: 248, qty: 10, price: 1100, npcId: 48, itemName: '冰霜之翼印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_234', type: 'daily', itemId: 234, qty: 10, price: 1100, npcId: 34, itemName: '劍齒虎印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_247', type: 'daily', itemId: 247, qty: 10, price: 1100, npcId: 47, itemName: '烈陽龍印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_240', type: 'daily', itemId: 240, qty: 10, price: 1100, npcId: 40, itemName: '智慧之猿印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_226', type: 'regular', itemId: 226, qty: 10, price: 500, npcId: 26, itemName: '幻紫蝴蝶印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_213', type: 'regular', itemId: 213, qty: 10, price: 500, npcId: 13, itemName: '烈焰食人花印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_236', type: 'regular', itemId: 236, qty: 10, price: 500, npcId: 36, itemName: '幻影豹印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_246', type: 'regular', itemId: 246, qty: 10, price: 500, npcId: 46, itemName: '翡翠幼龍印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_248', type: 'regular', itemId: 248, qty: 10, price: 550, npcId: 48, itemName: '冰霜之翼印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_234', type: 'regular', itemId: 234, qty: 10, price: 550, npcId: 34, itemName: '劍齒虎印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_247', type: 'regular', itemId: 247, qty: 10, price: 550, npcId: 47, itemName: '烈陽龍印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_240', type: 'regular', itemId: 240, qty: 10, price: 550, npcId: 40, itemName: '智慧之猿印記', requiredRank: 5 },
+];
+const ADVENTURE_A_QUESTS = [
+    { questKey: 'adv_a_daily_212', type: 'daily', itemId: 212, qty: 10, price: 1200, npcId: 12, itemName: '枯木衛兵印記', requiredRank: 6 },
+    { questKey: 'adv_a_daily_239', type: 'daily', itemId: 239, qty: 10, price: 1200, npcId: 39, itemName: '雷鳴金剛印記', requiredRank: 6 },
+    { questKey: 'adv_a_daily_208', type: 'daily', itemId: 208, qty: 10, price: 1200, npcId: 8, itemName: '異教徒印記', requiredRank: 6 },
+    { questKey: 'adv_a_daily_252', type: 'daily', itemId: 252, qty: 10, price: 1200, npcId: 52, itemName: '幻影狼印記', requiredRank: 6 },
+    { questKey: 'adv_a_reg_212', type: 'regular', itemId: 212, qty: 10, price: 600, npcId: 12, itemName: '枯木衛兵印記', requiredRank: 6 },
+    { questKey: 'adv_a_reg_239', type: 'regular', itemId: 239, qty: 10, price: 600, npcId: 39, itemName: '雷鳴金剛印記', requiredRank: 6 },
+    { questKey: 'adv_a_reg_208', type: 'regular', itemId: 208, qty: 10, price: 600, npcId: 8, itemName: '異教徒印記', requiredRank: 6 },
+    { questKey: 'adv_a_reg_252', type: 'regular', itemId: 252, qty: 10, price: 600, npcId: 52, itemName: '幻影狼印記', requiredRank: 6 },
+];
+const ADVENTURE_QUEST_TIERS = [ADVENTURE_A_QUESTS, ADVENTURE_B_QUESTS, ADVENTURE_C_QUESTS, ADVENTURE_D_QUESTS, ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
 const ADVENTURE_ALL_QUESTS = ADVENTURE_QUEST_TIERS.flat();
 const ADVENTURE_QUEST_KEYS = new Set(ADVENTURE_ALL_QUESTS.map((q) => q.questKey));
 
@@ -2097,6 +2145,70 @@ function ensureBossPassGrant(grantMap, monsterKey) {
     if (!grantMap[passId]) grantMap[passId] = 1;
 }
 
+function skillUsesToCounts(skillUses) {
+    const counts = {};
+    for (const entry of skillUses || []) {
+        if (!entry?.skillKey) continue;
+        counts[entry.skillKey] = Math.max(0, Number(entry.count) || 0);
+    }
+    return counts;
+}
+
+function sumSoloKillExpFromPayload(kills, killer, fighterLevel, be) {
+    if (!Array.isArray(kills) || !kills.length || !be?.calcKillExpForFighter) return 0;
+    let total = 0;
+    for (const k of kills) {
+        if (!k?.monsterKey) continue;
+        if (killer === 'hero' && k.killer !== 'hero') continue;
+        if (killer === 'pet' && k.killer !== 'pet') continue;
+        const mLv = Math.max(1, Math.floor(Number(k.victimLevel) || 1));
+        total += be.calcKillExpForFighter(fighterLevel, mLv);
+    }
+    return total;
+}
+
+function sumSoloTotalKillExpFromPayload(kills, fighterLevel, be) {
+    if (!Array.isArray(kills) || !kills.length || !be?.calcKillExpForFighter) return 0;
+    let total = 0;
+    for (const k of kills) {
+        if (!k?.monsterKey) continue;
+        const mLv = Math.max(1, Math.floor(Number(k.victimLevel) || 1));
+        total += be.calcKillExpForFighter(fighterLevel, mLv);
+    }
+    return total;
+}
+
+function computeSoloHeroExp({ win, fled, level, kills, skillUses, be }) {
+    if (fled || !win) return { heroExp: 0, killExp: 0, healCharExp: 0, partyBonusExp: 0 };
+    const skillCounts = skillUsesToCounts(skillUses);
+    const healCharExp = typeof be.computeHealCharExpFromUses === 'function'
+        ? be.computeHealCharExpFromUses(level, skillCounts)
+        : 0;
+    const killExp = sumSoloKillExpFromPayload(kills, 'hero', level, be);
+    const totalBattleKillExp = sumSoloTotalKillExpFromPayload(kills, level, be);
+    const partyBonusExp = typeof be.calcPartyBonusExp === 'function'
+        ? be.calcPartyBonusExp(totalBattleKillExp, 1)
+        : 0;
+    return {
+        heroExp: killExp + healCharExp + partyBonusExp,
+        killExp,
+        healCharExp,
+        partyBonusExp,
+    };
+}
+
+function computeSoloPetExp({ win, fled, petLevel, kills, battleKills, be }) {
+    if (fled || !win) return { baseExp: 0, killExp: 0, partyBonusExp: 0 };
+    const killSource = Array.isArray(kills) && kills.length ? kills : battleKills;
+    const battleSource = Array.isArray(battleKills) && battleKills.length ? battleKills : kills;
+    const killExp = sumSoloKillExpFromPayload(killSource, 'pet', petLevel, be);
+    const totalBattleKillExp = sumSoloTotalKillExpFromPayload(battleSource, petLevel, be);
+    const partyBonusExp = typeof be.calcPartyBonusExp === 'function'
+        ? be.calcPartyBonusExp(totalBattleKillExp, 1)
+        : 0;
+    return { baseExp: killExp + partyBonusExp, killExp, partyBonusExp };
+}
+
 function buildSoloLootGrantList(kills, monsterDb, be) {
     const grantMap = {};
     for (const k of kills || []) {
@@ -2133,7 +2245,7 @@ function normalizePetScale(rawScale, fallback = 1) {
     const parsed = Number(rawScale);
     const base = Number.isFinite(parsed) ? parsed : Number(fallback);
     const safeBase = Number.isFinite(base) ? base : 1;
-    return Math.max(0.5, Math.min(2.5, Number(safeBase.toFixed(2))));
+    return Math.max(0.3, Math.min(2.5, Number(safeBase.toFixed(2))));
 }
 
 function rollPetSpawnScale(min = 0.8, max = 2.2) {
@@ -2466,6 +2578,20 @@ async function ensureSkillSchema() {
     try {
         await dbPromise.query(
             'ALTER TABLE users ADD COLUMN pet_formation_json text DEFAULT NULL'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
+    try {
+        await dbPromise.query(
+            'ALTER TABLE users ADD COLUMN rebirth_bp int NOT NULL DEFAULT 0'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
+    try {
+        await dbPromise.query(
+            'ALTER TABLE Player_Pets ADD COLUMN rebirth_bp int NOT NULL DEFAULT 0'
         );
     } catch (err) {
         if (err.code !== 'ER_DUP_FIELDNAME') throw err;
@@ -2863,6 +2989,97 @@ app.post('/add-point', async (req, res) => {
         res.status(500).json({ success: false, message: "伺服器通訊錯誤" });
     }
 });
+/** 轉生：Lv≥51 → Lv1 / EXP0；轉生 BP = (lv-50) 累加；可配點重置為 40+rebirth_bp；寵物≥51 同步轉生 */
+app.post('/rebirth', async (req, res) => {
+    const charId = Number(req.body?.charId);
+    const username = String(req.body?.username || '').trim();
+    if (!charId || !username) {
+        return res.status(400).json({ success: false, message: '參數不完整' });
+    }
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const rows = await all(
+                'SELECT id, username, level, exp, bp_points, bp_data, rebirth_bp FROM users WHERE id = ? AND username = ? FOR UPDATE',
+                [charId, username]
+            );
+            if (!rows.length) return { success: false, message: '找不到角色' };
+            const u = rows[0];
+            const level = Number(u.level) || 1;
+            if (level < 51) return { success: false, message: '尚未達到 51 級，無法轉生' };
+
+            const bonus = level - 50;
+            const prevRebirth = Math.max(0, Number(u.rebirth_bp) || 0);
+            const nextRebirth = prevRebirth + bonus;
+            const emptyBp = { vit: 0, str: 0, tgh: 0, agi: 0, mag: 0 };
+            const bpPoints = 40 + nextRebirth;
+            const stats = calculateCombatStats(emptyBp);
+
+            await run(
+                `UPDATE users SET level = 1, exp = 0, bp_data = ?, bp_points = ?, rebirth_bp = ?,
+                 hp = ?, mp = ?, max_hp = ?, max_mp = ? WHERE id = ? AND username = ?`,
+                [
+                    JSON.stringify(emptyBp), bpPoints, nextRebirth,
+                    stats.maxHp, stats.maxMp, stats.maxHp, stats.maxMp,
+                    charId, username,
+                ]
+            );
+
+            const petRows = await all(
+                'SELECT pet_id, level, rebirth_bp, bp, ai_commands, hp, mp, scale FROM Player_Pets WHERE owner_id = ? FOR UPDATE',
+                [charId]
+            );
+            const be = await loadBattleEngine();
+            const rebornPets = [];
+            for (const pet of petRows) {
+                const petLv = Number(pet.level) || 1;
+                if (petLv < 51) continue;
+                const petBonus = petLv - 50;
+                const petPrev = Math.max(0, Number(pet.rebirth_bp) || 0);
+                const petNext = petPrev + petBonus;
+                const updated = {
+                    ...pet,
+                    level: 1,
+                    exp: 0,
+                    rebirth_bp: petNext,
+                };
+                const maxStats = calcPetMaxStats(updated, be);
+                await run(
+                    'UPDATE Player_Pets SET level = 1, exp = 0, rebirth_bp = ?, hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
+                    [petNext, maxStats.maxHp, maxStats.maxMp, pet.pet_id, charId]
+                );
+                rebornPets.push({
+                    pet_id: pet.pet_id,
+                    bonus: petBonus,
+                    rebirth_bp: petNext,
+                    level: 1,
+                    hp: maxStats.maxHp,
+                    mp: maxStats.maxMp,
+                });
+            }
+
+            return {
+                success: true,
+                bonus,
+                rebirth_bp: nextRebirth,
+                bp_points: bpPoints,
+                bp: emptyBp,
+                level: 1,
+                exp: 0,
+                max_hp: stats.maxHp,
+                max_mp: stats.maxMp,
+                hp: stats.maxHp,
+                mp: stats.maxMp,
+                pets: rebornPets,
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        res.json(result);
+    } catch (err) {
+        console.error('[rebirth]', err);
+        res.status(500).json({ success: false, message: err.message || '轉生失敗' });
+    }
+});
+
 app.post('/update-battle-result', async (req, res) => {
     const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses, equippedWeaponClass, hadPetDeployed } = req.body;
     try {
@@ -2880,9 +3097,20 @@ app.post('/update-battle-result', async (req, res) => {
             let maxHp = effective.maxHp;
             let maxMp = effective.maxMp;
             let leveledUp = false;
+            const soloExp = computeSoloHeroExp({
+                win: !!win,
+                fled: !!fled,
+                level,
+                kills,
+                skillUses,
+                be,
+            });
+            const heroExp = soloExp.heroExp > 0
+                ? soloExp.heroExp
+                : Math.max(0, Math.floor(Number(expGained) || 0));
 
-            if (!fled && (expGained || 0) > 0) {
-                const applied = be.applyExpLevelUp(level, exp, expGained);
+            if (!fled && heroExp > 0) {
+                const applied = be.applyExpLevelUp(level, exp, heroExp);
                 level = applied.level;
                 exp = applied.exp;
                 bp_points += applied.bpGained;
@@ -2923,6 +3151,10 @@ app.post('/update-battle-result', async (req, res) => {
                 maxMp,
                 lootGranted,
                 skillExpReport,
+                expApplied: heroExp,
+                killExp: soloExp.killExp,
+                healCharExp: soloExp.healCharExp,
+                partyBonusExp: soloExp.partyBonusExp,
                 message: leveledUp ? `恭喜升到 ${level} 級！` : (fled ? '已保存 HP/MP' : '戰鬥完成'),
             };
         });
@@ -2934,15 +3166,29 @@ app.post('/update-battle-result', async (req, res) => {
 });
 
 app.post('/update-pet-battle-result', async (req, res) => {
-    const { charId, petId, expGained, currentHp, currentMp } = req.body;
+    const { charId, petId, expGained, currentHp, currentMp, win, fled, kills, battleKills } = req.body;
     if (!charId || petId == null) return res.status(400).json({ success: false, message: '參數不全' });
     try {
         const result = await withTransaction(async ({ all, run }) => {
-            const rows = await all('SELECT level, exp, mp, bp, ai_commands FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            const rows = await all(
+                'SELECT level, exp, hp, mp, bp, ai_commands, scale FROM Player_Pets WHERE pet_id = ? AND owner_id = ?',
+                [petId, charId]
+            );
             if (rows.length === 0) return { notFound: true };
             const be = await loadBattleEngine();
             const petRow = rows[0];
-            const baseExp = Math.max(0, Math.floor(Number(expGained) || 0));
+            const petLevel = Number(petRow.level) || 1;
+            const soloPetExp = computeSoloPetExp({
+                win: !!win,
+                fled: !!fled,
+                petLevel,
+                kills,
+                battleKills,
+                be,
+            });
+            const baseExp = soloPetExp.baseExp > 0
+                ? soloPetExp.baseExp
+                : Math.max(0, Math.floor(Number(expGained) || 0));
             let affinityLv = 0;
             try {
                 const affRows = await all(
@@ -3091,7 +3337,8 @@ app.post('/battle-capture-pet', async (req, res) => {
 
 function calcPetAbsoluteBP(petRow) {
     const petLevel = petRow.level || 1;
-    const totalBP = 40 + (petLevel - 1) * 5;
+    const rebirthBonus = Math.max(0, Number(petRow.rebirth_bp) || 0);
+    const totalBP = 40 + (petLevel - 1) * 5 + rebirthBonus;
     const growthRates = parseJsonField(petRow.bp, { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 });
     const sumOfRates = Object.values(growthRates).reduce((a, b) => a + b, 0) || 1;
     const absoluteBP = {};
@@ -3893,8 +4140,9 @@ app.post('/adventure-quest-turnin', async (req, res) => {
             const prevRank = computeAdvRank(user.reputation || 0, true).rank;
             let gold = user.gold ?? 0;
             let reputation = user.reputation ?? 0;
-            gold += questDef.reward;
-            reputation += questDef.reward;
+            const questReward = Number(questDef.reward ?? questDef.price ?? 0) || 0;
+            gold += questReward;
+            reputation += questReward;
             const newRankInfo = computeAdvRank(reputation, true);
             await run(
                 'UPDATE users SET gold = ?, reputation = ?, adv_rank = ? WHERE id = ?',
@@ -3910,7 +4158,7 @@ app.post('/adventure-quest-turnin', async (req, res) => {
                 success: true,
                 gold,
                 reputation,
-                reward: questDef.reward,
+                reward: questReward,
                 advRank: newRankInfo.rank,
                 rankLabel: newRankInfo.rankLabel,
                 rankUp: newRankInfo.rank > prevRank,
@@ -6683,6 +6931,96 @@ app.post('/use-item', async (req, res) => {
     }
 });
 
+app.post('/use-pet-scale-item', async (req, res) => {
+    const { username, charId, instanceId, petId } = req.body || {};
+    const instId = parseInt(instanceId, 10);
+    const cid = parseInt(charId, 10);
+    const pid = parseInt(petId, 10);
+    if (!username || !instId || !cid || !pid) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const invRows = await all(
+                'SELECT * FROM Player_Inventory WHERE instance_id = ? AND username = ?',
+                [instId, username]
+            );
+            if (invRows.length === 0) return { success: false, message: '找不到物品' };
+            const row = invRows[0];
+            const bagSlot = Number(row.slot_id);
+            if (bagSlot < 0 || bagSlot > 19) return { success: false, message: '只能使用背包內的物品' };
+
+            const itemId = Number(row.item_id);
+            const itemDef = getItemDef(itemId) || loadItemDatabase()[String(itemId)] || loadItemDatabase()[itemId];
+            const delta = Number(itemDef?.petScaleDelta);
+            if (!itemDef || !Number.isFinite(delta) || delta === 0) {
+                return { success: false, message: '此物品無法改變寵物體型' };
+            }
+
+            const petRows = await all(
+                'SELECT * FROM Player_Pets WHERE pet_id = ? AND owner_id = ? FOR UPDATE',
+                [pid, cid]
+            );
+            if (petRows.length === 0) return { success: false, message: '找不到寵物' };
+            const petRow = petRows[0];
+            const be = await loadBattleEngine();
+            const oldScale = normalizePetScale(petRow.scale, 1);
+            const newScale = normalizePetScale(oldScale + delta, oldScale);
+            if (newScale === oldScale) {
+                return {
+                    success: false,
+                    message: delta > 0 ? '體型已達上限（2.50）' : '體型已達下限（0.30）',
+                };
+            }
+
+            const oldMax = calcPetMaxStats({ ...petRow, scale: oldScale }, be);
+            const newMax = calcPetMaxStats({ ...petRow, scale: newScale }, be);
+            const oldHp = Math.max(0, Number(petRow.hp) || 0);
+            const oldMp = Math.max(0, Number(petRow.mp) || 0);
+            // 體型改變時按舊上限比例保留血／魔，再夾入新上限
+            const hpRatio = oldMax.maxHp > 0 ? Math.min(1, oldHp / oldMax.maxHp) : 1;
+            const mpRatio = oldMax.maxMp > 0 ? Math.min(1, oldMp / oldMax.maxMp) : 1;
+            const nextHp = Math.max(0, Math.min(newMax.maxHp, Math.floor(newMax.maxHp * hpRatio)));
+            const nextMp = Math.max(0, Math.min(newMax.maxMp, Math.floor(newMax.maxMp * mpRatio)));
+
+            const qty = Math.max(0, Number(row.quantity) || 0);
+            if (qty <= 1) {
+                await run('DELETE FROM Player_Inventory WHERE instance_id = ? AND username = ?', [instId, username]);
+            } else {
+                await run(
+                    'UPDATE Player_Inventory SET quantity = ? WHERE instance_id = ? AND username = ?',
+                    [qty - 1, instId, username]
+                );
+            }
+            await run(
+                'UPDATE Player_Pets SET scale = ?, hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
+                [newScale, nextHp, nextMp, pid, cid]
+            );
+
+            return {
+                success: true,
+                petId: pid,
+                petName: petRow.pet_name,
+                oldScale,
+                scale: newScale,
+                hp: nextHp,
+                mp: nextMp,
+                maxHp: newMax.maxHp,
+                maxMp: newMax.maxMp,
+            };
+        });
+        if (!result.success) {
+            return res.status(400).json(result);
+        }
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /use-pet-scale-item]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
 app.post('/use-pet-command-item', async (req, res) => {
     const { username, charId, instanceId, petId, slotIndex } = req.body;
     const instId = parseInt(instanceId, 10);
@@ -8221,7 +8559,7 @@ async function buildPartyBattleUnitAsync(socket, unitId) {
         const beastKingLv = Number(base.skills.find((s) => s.skillKey === 'life_beast_king')?.level || 0);
         base.beastKingLevel = beastKingLv;
         const pets = await dbAll(
-            'SELECT pet_id, monster_id, pet_name, level, hp, mp, bp, ai_commands FROM Player_Pets WHERE owner_id = ?',
+            'SELECT pet_id, monster_id, pet_name, level, hp, mp, bp, ai_commands, scale FROM Player_Pets WHERE owner_id = ?',
             [charId]
         );
         const ownedPets = pets.map((p) => formatActivePet(p));
@@ -8500,16 +8838,10 @@ function buildInitialUnits(partyUnits, enemies, be) {
                 });
             });
         } else {
-            // 組隊：僅出戰 active 主寵（不變）；socket 過期時從 multiPets 槽3 fallback
-            let pet = (member.pet && member.pet.monster_id != null && petHpDeployable(member.pet.hp))
+            // 組隊：只允許 active 主寵出戰；不再從馴獸師之王 multiPets fallback
+            const pet = (member.pet && member.pet.monster_id != null && petHpDeployable(member.pet.hp))
                 ? member.pet
                 : null;
-            if (!pet && Array.isArray(member.multiPets)) {
-                const mainEntry = member.multiPets.find((e) => Number(e?.slot) === 3) || member.multiPets[0];
-                if (mainEntry?.pet && petHpDeployable(mainEntry.pet.hp) && mainEntry.pet.monster_id != null) {
-                    pet = mainEntry.pet;
-                }
-            }
             if (pet) {
                 const petFields = buildServerPetBattleFields(pet, be);
                 const petUnitId = member.unitId === 'player-main' ? 'pet-main' : `pet-${member.socketId}`;
@@ -8693,7 +9025,8 @@ function applySessionProtectIntercept(session, attacker, target, be, {
     return {
         target: result.protector,
         protectMeta: {
-            protectSwap: true,
+            protectSwap: !!result.swapInfo,
+            protectAbsorb: true,
             protectorId,
             wardId,
             protectorSlot: result.protector.slotNumber,
@@ -9353,7 +9686,14 @@ async function simulateRound(battleId) {
                 let comboLockedTargetId = null;
                 for (let i = 0; i < hitCount; i++) {
                     let target = null;
-                    if (i === 0 && act.targetId) {
+                    // 鎖定保護者後：後續 hit 直接打鎖定單位（唔再經前排擋路 rewrite）
+                    if (i > 0 && comboLockedTargetId) {
+                        const locked = getSessionUnit(session, comboLockedTargetId);
+                        if (locked?.alive && (locked.hp ?? 0) > 0) {
+                            target = locked;
+                        }
+                    }
+                    if (i === 0 && act.targetId && !target?.alive) {
                         const specified = getSessionUnit(session, act.targetId);
                         if (specified?.alive) {
                             target = resolveAttackTarget(attacker, specified.unitId, session, be);
@@ -9366,19 +9706,12 @@ async function simulateRound(battleId) {
                             target = resolveAttackTarget(attacker, picked.unitId, session, be);
                         }
                     }
-                    if ((!target?.alive || (target?.hp ?? 0) <= 0) && i > 0 && comboLockedTargetId) {
-                        const locked = getSessionUnit(session, comboLockedTargetId);
-                        if (locked?.alive && (locked.hp ?? 0) > 0) {
-                            target = resolveAttackTarget(attacker, locked.unitId, session, be);
-                        } else {
-                            target = null;
-                        }
+                    if (!target?.alive || (target?.hp ?? 0) <= 0) {
+                        break;
                     }
-                    if (!target?.alive || (target?.hp ?? 0) <= 0) break;
-                    if (!attacker.alive) break;
-                    // 鎖定「原本要打嘅人」；保護換位後仍對原目標續連擊，方便再保護他人
-                    const intendedTargetId = target.unitId;
-                    comboLockedTargetId = intendedTargetId;
+                    if (!attacker.alive) {
+                        break;
+                    }
                     const peekMissed = !be.rollPhysicalHit(attacker, target, rng);
                     let protectPack = { protectMeta: null };
                     if (!peekMissed) {
@@ -9389,6 +9722,8 @@ async function simulateRound(battleId) {
                         });
                         target = protectPack.target;
                     }
+                    // 攔截後鎖定實際受傷者（保護者），後續連擊唔跳轉
+                    comboLockedTargetId = target.unitId;
                     const physicalElementOptions = {
                         monsterDb: MonsterDB,
                         attackerHeroEle: resolveSessionHeroEle(session, attacker),
@@ -9978,7 +10313,7 @@ async function settlePartyBattleExp(session, win) {
 
     const partySize = (session.partyUnits || []).length;
     const totalBattleKillExp = win ? be.sumTotalSessionKillExp(session) : 0;
-    const partyBonusExp = win ? be.calcPartyBonusExp(totalBattleKillExp, partySize) : 0;
+    let partyBonusExp = win ? be.calcPartyBonusExp(totalBattleKillExp, partySize) : 0;
     const partyBonusRate = be.getPartyBonusRate(partySize);
 
     for (const meta of session.partyUnits || []) {
@@ -9987,11 +10322,11 @@ async function settlePartyBattleExp(session, win) {
         const username = socket?.data?.username || meta.username;
         const heroUnit = getSessionUnit(session, meta.unitId);
         const heroKills = killCounts[meta.unitId] || 0;
-        const petUnitId = meta.unitId === 'player-main' ? 'pet-main' : `pet-${meta.socketId}`;
-        const petKills = killCounts[petUnitId] || 0;
-        const killExp = win ? be.sumKillExpForSessionKills(session, meta.unitId) : 0;
-        const petKillExp = win ? be.sumKillExpForSessionKills(session, petUnitId) : 0;
-        let petExp = petKillExp;
+        const ownerPetUnits = (session.unitState || []).filter((u) => u.isPet && u.ownerSocketId === meta.socketId);
+        const petKills = ownerPetUnits.reduce((sum, u) => sum + (killCounts[u.unitId] || 0), 0);
+        let killExp = 0;
+        let petKillExp = 0;
+        let petExp = 0;
         const recoverUses = charId && session.skillUses?.[charId]?.ml_recover
             ? Math.max(0, session.skillUses[charId].ml_recover) : 0;
         const groupHealUses = charId && session.skillUses?.[charId]?.ml_v2_group_heal
@@ -10003,6 +10338,7 @@ async function settlePartyBattleExp(session, win) {
 
         let heroLeveledUp = false;
         let petLeveledUp = false;
+        const petSettlements = [];
         let petId = meta.pet?.pet_id || null;
         let lootItems = [];
         let skillExpReport = [];
@@ -10027,19 +10363,12 @@ async function settlePartyBattleExp(session, win) {
                             ml_v2_group_heal: groupHealUses,
                             ml_v2_position_guard: protectUses,
                         });
-                        heroExp = killExp + healCharExp + partyBonusExp;
-                        if (petId) {
-                            let rawPetExp = petKillExp + partyBonusExp;
-                            const affinityLv = Number(meta.skills?.find((s) => s.skillKey === 'life_pet_affinity')?.level || 0);
-                            const affinity = typeof be.applyPetAffinityMult === 'function'
-                                ? be.applyPetAffinityMult(rawPetExp, affinityLv)
-                                : (() => {
-                                    if (affinityLv <= 0 || rawPetExp <= 0) return { exp: rawPetExp, mult: 1 };
-                                    const mult = 1.5 + (affinityLv - 1) * 0.2;
-                                    return { exp: Math.max(1, Math.floor(rawPetExp * mult)), mult };
-                                })();
-                            petExp = affinity.exp;
-                        }
+                        killExp = win ? be.sumKillExpForSessionKills(session, meta.unitId, level) : 0;
+                        const heroPartyBonusExp = win
+                            ? be.calcPartyBonusExp(be.sumTotalSessionKillExp(session, level), partySize)
+                            : 0;
+                        heroExp = killExp + healCharExp + heroPartyBonusExp;
+                        partyBonusExp = heroPartyBonusExp;
 
                         if (heroExp > 0) {
                             const applied = be.applyExpLevelUp(level, exp, heroExp);
@@ -10089,27 +10418,70 @@ async function settlePartyBattleExp(session, win) {
                         if (beastKingReport) skillExpReport.push(beastKingReport);
                     }
 
-                    if ((petExp > 0 || partyBonusExp > 0) && charId && petId) {
-                        const pr = await all('SELECT level, exp, mp FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
-                        if (pr.length > 0) {
-                            const petU = getSessionUnit(session, petUnitId);
-                            const petHpVal = Math.max(0, Number(petU?.hp ?? pr[0].hp) || 0);
-                            const petMpVal = Math.max(0, Number(petU?.mp ?? petU?.curMp ?? pr[0].mp) || 0);
-                            const applied = be.applyExpLevelUp(pr[0].level, pr[0].exp, petExp, { isPet: true });
-                            petLeveledUp = applied.leveledUp;
-                            await run('UPDATE Player_Pets SET exp = ?, level = ?, hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
-                                [applied.exp, applied.level, petHpVal, petMpVal, petId, charId]);
-                            await autoRestPetIfDead(petId, charId, petHpVal, run);
+                    if (charId && ownerPetUnits.length) {
+                        const petRows = await all(
+                            'SELECT pet_id, level, exp, hp, mp, bp, ai_commands, scale FROM Player_Pets WHERE owner_id = ?',
+                            [charId]
+                        );
+                        const petRowById = new Map(petRows.map((row) => [Number(row.pet_id), row]));
+                        const affinityLv = Number(meta.skills?.find((s) => s.skillKey === 'life_pet_affinity')?.level || 0);
+                        let anyPetLeveledUp = false;
+                        let totalPetExp = 0;
+                        let totalPetKillExp = 0;
+                        for (const petU of ownerPetUnits) {
+                            const pid = Number(petU.petId);
+                            if (!pid) continue;
+                            const row = petRowById.get(pid);
+                            if (!row) continue;
+                            const petLevel = Number(row.level) || 1;
+                            const rawKillExp = win ? be.sumKillExpForSessionKills(session, petU.unitId, petLevel) : 0;
+                            const petPartyBonusExp = win
+                                ? be.calcPartyBonusExp(be.sumTotalSessionKillExp(session, petLevel), partySize)
+                                : 0;
+                            const rawPetExp = rawKillExp + petPartyBonusExp;
+                            const affinity = typeof be.applyPetAffinityMult === 'function'
+                                ? be.applyPetAffinityMult(rawPetExp, affinityLv)
+                                : (() => {
+                                    if (affinityLv <= 0 || rawPetExp <= 0) return { exp: rawPetExp, mult: 1 };
+                                    const mult = 1.5 + (affinityLv - 1) * 0.2;
+                                    return { exp: Math.max(1, Math.floor(rawPetExp * mult)), mult };
+                                })();
+                            const gained = Math.max(0, Number(affinity.exp) || 0);
+                            const petHpVal = Math.max(0, Number(petU.hp ?? row.hp) || 0);
+                            const petMpVal = Math.max(0, Number(petU.mp ?? petU.curMp ?? row.mp) || 0);
+                            let leveledUp = false;
+                            if (gained > 0) {
+                                const applied = be.applyExpLevelUp(row.level, row.exp, gained, { isPet: true });
+                                leveledUp = !!applied.leveledUp;
+                                anyPetLeveledUp = anyPetLeveledUp || leveledUp;
+                                await run(
+                                    'UPDATE Player_Pets SET exp = ?, level = ?, hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
+                                    [applied.exp, applied.level, petHpVal, petMpVal, pid, charId]
+                                );
+                            } else {
+                                await run(
+                                    'UPDATE Player_Pets SET hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
+                                    [petHpVal, petMpVal, pid, charId]
+                                );
+                            }
+                            await autoRestPetIfDead(pid, charId, petHpVal, run);
+                            totalPetKillExp += rawKillExp;
+                            totalPetExp += gained;
+                            petSettlements.push({
+                                petId: pid,
+                                petName: petU.name || '寵物',
+                                petLevel: petLevel,
+                                petKills: killCounts[petU.unitId] || 0,
+                                petKillExp: rawKillExp,
+                                partyBonusExp: petPartyBonusExp,
+                                affinityMult: Number(affinity.mult || 1),
+                                petExp: gained,
+                                leveledUp,
+                            });
                         }
-                    } else if (charId && petId) {
-                        const petU = getSessionUnit(session, petUnitId);
-                        if (petU) {
-                            const petHpVal = Math.max(0, Number(petU.hp) || 0);
-                            const petMpVal = Math.max(0, Number(petU.mp ?? petU.curMp) || 0);
-                            await run('UPDATE Player_Pets SET hp = ?, mp = ? WHERE pet_id = ? AND owner_id = ?',
-                                [petHpVal, petMpVal, petId, charId]);
-                            await autoRestPetIfDead(petId, charId, petHpVal, run);
-                        }
+                        petLeveledUp = anyPetLeveledUp;
+                        petKillExp = totalPetKillExp;
+                        petExp = totalPetExp;
                     }
                 });
                 if (charId) await broadcastPlayerUpdate(charId);
@@ -10137,6 +10509,7 @@ async function settlePartyBattleExp(session, win) {
             heroMp: heroUnit?.mp ?? 0,
             leveledUp: heroLeveledUp,
             petLeveledUp,
+            petSettlements,
             lootItems,
             skillExpReport,
         });

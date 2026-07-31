@@ -136,6 +136,7 @@ function petCommandPatchToLabel(patch, info) {
         const skillNames = {
             ml_v2_combo: '連擊 Lv1',
             ml_v2_power_slash: '強力斬 Lv1',
+            ml_v2_armor_break: '破防擊 Lv1',
             ml_v2_counter_stance: '主動反擊 Lv1',
             ml_v2_flash_strike: '主動閃擊 Lv1',
             ml_v2_position_guard: '位置保護 Lv1',

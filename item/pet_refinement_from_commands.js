@@ -43,7 +43,8 @@
 
     function calcPetBP(pet) {
         const petLevel = pet.level || 1;
-        const totalBP = 40 + (petLevel - 1) * 5;
+        const rebirthBonus = Math.max(0, Number(pet.rebirth_bp) || 0);
+        const totalBP = 40 + (petLevel - 1) * 5 + rebirthBonus;
         const growthRates = pet.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };
         const sumOfRates = Object.values(growthRates).reduce((a, b) => a + b, 0) || 1;
         const absoluteBP = {};
@@ -63,6 +64,35 @@
             def: f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75),
             agi: f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75),
         };
+    }
+
+    function normalizePetScale(rawScale, fallback) {
+        const parsed = Number(rawScale);
+        const base = Number.isFinite(parsed) ? parsed : Number(fallback);
+        const safeBase = Number.isFinite(base) ? base : 1;
+        return Math.max(0.3, Math.min(2.5, Number(safeBase.toFixed(2))));
+    }
+
+    /** 體型只乘純 BP；精修差額之後再加 */
+    function applySizeStatBonus(pureStats, stats, scale) {
+        const s = normalizePetScale(scale, 1);
+        const pure = pureStats || {};
+        const out = {
+            hp: Number(stats?.hp) || 0,
+            mp: Number(stats?.mp) || 0,
+            atk: Number(stats?.atk) || 0,
+            def: Number(stats?.def) || 0,
+            agi: Number(stats?.agi) || 0,
+        };
+        if (s > 1) {
+            const multExtra = s - 1;
+            out.atk = Math.floor(out.atk + (Number(pure.atk) || 0) * multExtra);
+            out.hp = Math.floor(out.hp + (Number(pure.hp) || 0) * multExtra);
+        } else if (s < 1 && s > 0) {
+            const multExtra = (1 / s) - 1;
+            out.agi = Math.floor(out.agi + (Number(pure.agi) || 0) * multExtra);
+        }
+        return out;
     }
 
     function applyBpRefinementToBP(bp, skills) {
@@ -112,7 +142,9 @@
         }
         const refinedBP = applyBpRefinementToBP(baseBP, refinementSkills);
         const baseStats = calcStatsFromBP(baseBP);
-        const stats = calcStatsFromBP(refinedBP);
+        const refinedStats = calcStatsFromBP(refinedBP);
+        const scale = pet?.scale ?? pet?.renderScale ?? 1;
+        const stats = applySizeStatBonus(baseStats, refinedStats, scale);
         const pctBonus = {
             hit: sumPctRefinement(refinementSkills, 'hit_refinement'),
             evade: sumPctRefinement(refinementSkills, 'evade_refinement'),
@@ -126,7 +158,17 @@
             hp: stats.hp - baseStats.hp,
             mp: stats.mp - baseStats.mp,
         };
-        return { baseBP, refinedBP, baseStats, stats, bpBonus, pctBonus, statDelta, refinementSkills };
+        return {
+            baseBP,
+            refinedBP,
+            baseStats,
+            stats,
+            bpBonus,
+            pctBonus,
+            statDelta,
+            refinementSkills,
+            scale: normalizePetScale(scale, 1),
+        };
     }
 
     root.PetRefinementFromCommands = {

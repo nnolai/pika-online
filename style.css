@@ -120,6 +120,23 @@ body {
 }
 #shortcut-book-btn { left: 12px; bottom: calc(15px + env(safe-area-inset-bottom, 0px)); }
 #shortcut-action-btn { right: 12px; bottom: calc(15px + env(safe-area-inset-bottom, 0px)); }
+.shortcut-fab .friend-mail-badge {
+    position: absolute;
+    top: -4px;
+    right: -6px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: #e74c3c;
+    color: #fff;
+    font-size: 10px;
+    font-weight: bold;
+    line-height: 16px;
+    text-align: center;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+}
 .shortcut-fab:active {
     transform: scale(0.88);
     opacity: 0.85;

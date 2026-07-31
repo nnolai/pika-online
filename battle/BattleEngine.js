@@ -220,8 +220,10 @@ const FLOOR_REFINEMENT_POOL = [
 const FLOOR_TECH_POOL = [
     'ml_v2_combo',
     'ml_v2_power_slash',
+    'ml_v2_armor_break',
     'ml_v2_counter_stance',
     'ml_v2_flash_strike',
+    'ml_v2_position_guard',
     'ml_v2_mercy_strike',
 ];
 
@@ -236,6 +238,19 @@ const FLOOR_BOSS_BOOST = {
     boss_004: { comboLevel: 2, refinementCount: 4, refinementLevel: 2 },
     boss_005: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
     boss_006: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
+    boss_007: { mode: 'split50', skillLevel: 4, refinementLevel: 4 },
+    boss_008: { mode: 'split50', skillLevel: 4, refinementLevel: 4 },
+    boss_009: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
+    boss_010: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
+    boss_011: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
+};
+
+/** 鬥技槽內 30% 改三連魔法（跟主要元素） */
+const SPECIAL_GROUP_MAGIC_OVERRIDES = {
+    monster_015: { skillKey: 'ml_v2_group_magic_earth', groupLevel: 3 },
+    monster_026: { skillKey: 'ml_v2_group_magic_wind', groupLevel: 4 },
+    monster_048: { skillKey: 'ml_v2_group_magic_water', groupLevel: 5 },
+    monster_012: { skillKey: 'ml_v2_group_magic_earth', groupLevel: 6 },
 };
 
 function shuffleWithRng(arr, rng) {
@@ -256,7 +271,11 @@ function pickPoolItem(pool, rng) {
 function resolveFloorEnemyBoostConfig(floor) {
     const f = Number(floor) || 0;
     if (f >= 16 && f <= 20) return { refinementCount: 3, refinementLevel: 1, skillChance: 0.5, skillLevel: 1 };
-    if (f >= 21 && f <= 30) return { refinementCount: 4, refinementLevel: 2, skillChance: 0.5, skillLevel: 2 };
+    // 21–55：同一套 7 精修 + 5 戰鬥 + 25% 攻 + 15% 待機（LV 跟層）
+    if (f >= 21 && f <= 30) return { mode: 'split50', skillLevel: 2, refinementLevel: 2 };
+    if (f >= 31 && f <= 40) return { mode: 'split50', skillLevel: 3, refinementLevel: 3 };
+    if (f >= 41 && f <= 50) return { mode: 'split50', skillLevel: 4, refinementLevel: 4 };
+    if (f >= 51 && f <= 55) return { mode: 'split50', skillLevel: 5, refinementLevel: 5 };
     return null;
 }
 
@@ -270,6 +289,31 @@ function buildBoostCombatTrait(activeSkillKey, activeSkillLevel) {
             { type: 'skip', weight: 0.2 },
         ],
     };
+}
+
+function buildBoostCombatTraitFromSkillSlots(skillSlots, extras = null) {
+    const actionWeights = [];
+    if (Array.isArray(skillSlots) && skillSlots.length > 0) {
+        const counts = new Map();
+        for (const slot of skillSlots) {
+            const key = `${slot.skillKey}::${slot.level}`;
+            const prev = counts.get(key) || { skillKey: slot.skillKey, level: slot.level, n: 0 };
+            prev.n += 1;
+            counts.set(key, prev);
+        }
+        for (const entry of counts.values()) {
+            actionWeights.push({
+                type: 'skill',
+                skillKey: entry.skillKey,
+                level: entry.level,
+                weight: entry.n / 20,
+            });
+        }
+    }
+    if (extras?.attackWeight) actionWeights.push({ type: 'attack', weight: extras.attackWeight });
+    if (extras?.defenseWeight) actionWeights.push({ type: 'defense', weight: extras.defenseWeight });
+    if (extras?.skipWeight) actionWeights.push({ type: 'skip', weight: extras.skipWeight });
+    return actionWeights.length ? { actionWeights } : null;
 }
 
 function buildBoostAiCommands(refinementKeys, refinementLevel, activeSkillKey, activeSkillLevel, rng) {
@@ -327,10 +371,91 @@ function assembleFloorBoost(refinementCount, refinementLevel, activeSkillKey, ac
     };
 }
 
-/** 16F+ 一般敵人：隨機精修 + 50% 主動出技；monster_018 主動槽改魔法 Lv1 */
+/** 21–55F：預設 7 精修 + 5 鬥技 + 5 攻 + 3 待機（20 槽）；特殊四隻僅 31F+ */
+function assembleSplit50FloorBoost(skillLevel, refinementLevel, monsterKey, rng, floor = 0) {
+    const baseKey = resolveBaseMonsterKey(monsterKey);
+    const special = (Number(floor) || 0) >= 31
+        ? (SPECIAL_GROUP_MAGIC_OVERRIDES[baseKey] || null)
+        : null;
+
+    // 指定怪（015/026/048/012，31–55 層會抽到）：30% 魔法 + 20% 攻擊 + 35% 被動精修(=防禦) + 15% 待機
+    if (special) {
+        const refinementKeys = [];
+        for (let i = 0; i < 7; i++) {
+            refinementKeys.push(pickPoolItem(FLOOR_REFINEMENT_POOL, rng));
+        }
+        const skillSlots = [];
+        for (let i = 0; i < 6; i++) {
+            skillSlots.push({ skillKey: special.skillKey, level: special.groupLevel });
+        }
+        const cmds = [];
+        for (const key of refinementKeys) {
+            cmds.push(`skill_${key}_lv${refinementLevel}`);
+        }
+        for (const slot of skillSlots) {
+            cmds.push(`skill_${slot.skillKey}_lv${slot.level}`);
+        }
+        for (let i = 0; i < 4; i++) cmds.push('attack');
+        for (let i = 0; i < 3; i++) cmds.push('standby');
+        const primary = skillSlots[0] || null;
+        return {
+            refinementKeys,
+            refinementLevel,
+            activeSkillKey: primary?.skillKey || null,
+            activeSkillLevel: primary?.level ?? null,
+            combatTrait: {
+                actionWeights: [
+                    { type: 'skill', skillKey: special.skillKey, level: special.groupLevel, weight: 0.30 },
+                    { type: 'attack', weight: 0.20 },
+                    { type: 'defense', weight: 0.35 },
+                    { type: 'skip', weight: 0.15 },
+                ],
+            },
+            aiCommands: shuffleWithRng(cmds, rng),
+        };
+    }
+
+    // 一般：7 精修（被動數值）+ 5 戰鬥技能 + 5 攻擊 + 3 待機
+    // combatTrait：skill 25% / attack 25% / defense 35%（精修槽等效）/ skip 15%
+    const refinementKeys = [];
+    for (let i = 0; i < 7; i++) {
+        refinementKeys.push(pickPoolItem(FLOOR_REFINEMENT_POOL, rng));
+    }
+    const skillSlots = [];
+    for (let i = 0; i < 5; i++) {
+        skillSlots.push({ skillKey: pickPoolItem(FLOOR_TECH_POOL, rng), level: skillLevel });
+    }
+    const cmds = [];
+    for (const key of refinementKeys) {
+        cmds.push(`skill_${key}_lv${refinementLevel}`);
+    }
+    for (const slot of skillSlots) {
+        cmds.push(`skill_${slot.skillKey}_lv${slot.level}`);
+    }
+    for (let i = 0; i < 5; i++) cmds.push('attack');
+    for (let i = 0; i < 3; i++) cmds.push('standby');
+    const primary = skillSlots[0] || null;
+    return {
+        refinementKeys,
+        refinementLevel,
+        activeSkillKey: primary?.skillKey || null,
+        activeSkillLevel: primary?.level ?? null,
+        combatTrait: buildBoostCombatTraitFromSkillSlots(skillSlots, {
+            attackWeight: 0.25,
+            defenseWeight: 0.35,
+            skipWeight: 0.15,
+        }),
+        aiCommands: shuffleWithRng(cmds, rng),
+    };
+}
+
+/** 16F+ 一般敵人：隨機精修 + 50% 主動出技；monster_018 主動槽改魔法 Lv1；31F+ 為 50/50 鬥技/精修 */
 export function buildFloorEnemyBoost(floor, monsterKey, rng = Math.random) {
     const cfg = resolveFloorEnemyBoostConfig(floor);
     if (!cfg) return null;
+    if (cfg.mode === 'split50') {
+        return assembleSplit50FloorBoost(cfg.skillLevel, cfg.refinementLevel, monsterKey, rng, floor);
+    }
     let activeSkillKey = null;
     let activeSkillLevel = cfg.skillLevel;
     if (rng() < cfg.skillChance) {
@@ -345,11 +470,14 @@ export function buildFloorEnemyBoost(floor, monsterKey, rng = Math.random) {
     return assembleFloorBoost(cfg.refinementCount, cfg.refinementLevel, activeSkillKey, activeSkillLevel, rng);
 }
 
-/** 20/25/30 Boss：固定連擊等級 + 4 精修 */
+/** 20/25/30 Boss：固定連擊等級 + 4 精修；35+ Boss：50/50 鬥技/精修 */
 export function buildFloorBossBoost(bossKey, rng = Math.random) {
     const key = resolveBaseMonsterKey(bossKey);
     const cfg = FLOOR_BOSS_BOOST[key];
     if (!cfg) return null;
+    if (cfg.mode === 'split50') {
+        return assembleSplit50FloorBoost(cfg.skillLevel, cfg.refinementLevel, key, rng, 55);
+    }
     return assembleFloorBoost(
         cfg.refinementCount,
         cfg.refinementLevel,
@@ -366,7 +494,10 @@ export function applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, skillMetaRes
     unit.combatTrait = boost.combatTrait || null;
     const refinementSkills = parsePetRefinementSkillsFromCommands(unit.ai_commands, skillMetaResolver);
     const refinedBP = applyBpRefinementToBP(absoluteBP, refinementSkills);
-    const stats = typeof calcStatsFn === 'function' ? calcStatsFn(refinedBP) : calcStatsFromBP(refinedBP);
+    const pureStats = typeof calcStatsFn === 'function' ? calcStatsFn(absoluteBP) : calcStatsFromBP(absoluteBP);
+    const refinedStats = typeof calcStatsFn === 'function' ? calcStatsFn(refinedBP) : calcStatsFromBP(refinedBP);
+    const scale = unit.renderScale ?? unit.scale ?? 1;
+    const stats = applySizeStatBonus(pureStats, refinedStats, scale);
     unit.atk = stats.atk;
     unit.def = stats.def;
     unit.agi = stats.agi;
@@ -486,6 +617,77 @@ export function calcStatsFromBP(bp) {
     const def = f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75);
     const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75);
     return { hp, mp, atk, def, agi };
+}
+
+/** 體型絕對上下限（道具／舊寵可達；遇敵抽選見 PET_SCALE_WEIGHT_TABLE） */
+export const PET_SCALE_MIN = 0.3;
+export const PET_SCALE_MAX = 2.5;
+
+/** 體型加權表（遇敵／寵物生產共用；0.55–2.0，總和 100） */
+export const PET_SCALE_WEIGHT_TABLE = [
+    { scale: 0.55, weight: 0.5 },
+    { scale: 0.6, weight: 1.5 },
+    { scale: 0.65, weight: 2.5 },
+    { scale: 0.7, weight: 3.5 },
+    { scale: 0.75, weight: 4.5 },
+    { scale: 0.8, weight: 5.5 },
+    { scale: 0.85, weight: 6.5 },
+    { scale: 0.9, weight: 7.5 },
+    { scale: 0.95, weight: 8.5 },
+    { scale: 1.0, weight: 9.5 },
+    { scale: 1.1, weight: 8.5 },
+    { scale: 1.2, weight: 7.5 },
+    { scale: 1.3, weight: 6.5 },
+    { scale: 1.4, weight: 5.5 },
+    { scale: 1.5, weight: 4.5 },
+    { scale: 1.6, weight: 3.5 },
+    { scale: 1.7, weight: 2.5 },
+    { scale: 1.8, weight: 1.5 },
+    { scale: 2.0, weight: 0.5 },
+];
+
+export function normalizePetScale(rawScale, fallback = 1) {
+    const parsed = Number(rawScale);
+    const base = Number.isFinite(parsed) ? parsed : Number(fallback);
+    const safeBase = Number.isFinite(base) ? base : 1;
+    return Math.max(PET_SCALE_MIN, Math.min(PET_SCALE_MAX, Number(safeBase.toFixed(2))));
+}
+
+/** 加權抽選體型（新抽 0.55–2.0；舊寵／道具可到 0.3–2.5） */
+export function rollWeightedPetScale(rng = Math.random) {
+    const roll = typeof rng === 'function' ? rng() : Math.random();
+    const total = PET_SCALE_WEIGHT_TABLE.reduce((s, e) => s + e.weight, 0);
+    let cursor = Math.max(0, Math.min(1, Number(roll) || 0)) * total;
+    for (const entry of PET_SCALE_WEIGHT_TABLE) {
+        cursor -= entry.weight;
+        if (cursor <= 0) return normalizePetScale(entry.scale, 1);
+    }
+    return normalizePetScale(PET_SCALE_WEIGHT_TABLE[PET_SCALE_WEIGHT_TABLE.length - 1].scale, 1);
+}
+
+/**
+ * 體型戰鬥加成：只乘純 BP 基礎值，被動／精修先算完再加。
+ * scale>=1 → 攻血 + pure*(scale-1)；scale<1 → 敏 + pure*(1/scale-1)
+ */
+export function applySizeStatBonus(pureStats, stats, scale) {
+    const s = normalizePetScale(scale, 1);
+    const pure = pureStats || {};
+    const out = {
+        hp: Number(stats?.hp) || 0,
+        mp: Number(stats?.mp) || 0,
+        atk: Number(stats?.atk) || 0,
+        def: Number(stats?.def) || 0,
+        agi: Number(stats?.agi) || 0,
+    };
+    if (s > 1) {
+        const multExtra = s - 1;
+        out.atk = Math.floor(out.atk + (Number(pure.atk) || 0) * multExtra);
+        out.hp = Math.floor(out.hp + (Number(pure.hp) || 0) * multExtra);
+    } else if (s < 1 && s > 0) {
+        const multExtra = (1 / s) - 1;
+        out.agi = Math.floor(out.agi + (Number(pure.agi) || 0) * multExtra);
+    }
+    return out;
 }
 
 /** 基礎閃避（%）；裝備 evade / 閃避精修另加在 evadeBonus */
@@ -693,6 +895,7 @@ export function isMeleeWalkUpAction(type, skillMeta, attacker = null) {
     if (skillMeta.isMagic || skillMeta.skillKind === 'v2_magic') return false;
     if (skillMeta.skillKind === 'v2_group_magic' || skillMeta.skillKind === 'v2_group_heal') return false;
     return skillMeta.skillKind === 'v2_combo' || skillMeta.skillKind === 'v2_power_slash'
+        || skillMeta.skillKind === 'v2_armor_break'
         || skillMeta.skillKind === 'v2_mercy_strike';
 }
 
@@ -838,7 +1041,8 @@ export function applyMeleePhysicalHit(attacker, defender, rng = Math.random, opt
 }
 
 export function calcMonsterBP(monsterBase, level) {
-    const totalBP = 40 + (level - 1) * 5;
+    const mult = Math.max(1, Number(monsterBase?.bpMultiplier) || 1);
+    const totalBP = (40 + (level - 1) * 5) * mult;
     const bpRatios = monsterBase.bp || { v: 20, s: 20, t: 20, q: 20, m: 20 };
     const sum = Object.values(bpRatios).reduce((a, b) => a + b, 0) || 1;
     const statMap = { v: 'vit', s: 'str', t: 'tgh', q: 'agi', m: 'mag' };
@@ -852,7 +1056,8 @@ export function calcMonsterBP(monsterBase, level) {
 
 export function calcPetBP(pet) {
     const petLevel = pet.level || 1;
-    const totalBP = 40 + (petLevel - 1) * 5;
+    const rebirthBonus = Math.max(0, Number(pet.rebirth_bp) || 0);
+    const totalBP = 40 + (petLevel - 1) * 5 + rebirthBonus;
     const growthRates = pet.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };
     const sumOfRates = Object.values(growthRates).reduce((a, b) => a + b, 0) || 1;
     const absoluteBP = {};
@@ -892,6 +1097,9 @@ export function rollMonsterDrops(monsterKey, monsterDb, rng = Math.random) {
     return out;
 }
 
+/** |fighter−monster| >= 此值 → 擊殺 EXP 為 0；人物−怪物 >= 此值 → 戰鬥技能 EXP 為 0 */
+export const EXP_LEVEL_DIFF_ZERO = 15;
+
 export function calcKillExpForMonsterLevel(monsterLevel) {
     const lv = Math.max(1, Math.floor(monsterLevel) || 1);
     if (lv <= KILL_EXP_ANCHOR_EARLY) {
@@ -909,24 +1117,52 @@ export function calcKillExpForMonsterLevel(monsterLevel) {
     return Math.floor(at29 * Math.pow(KILL_EXP_MULT_LATE, lv - KILL_EXP_ANCHOR_HIGH));
 }
 
-export function sumKillExpForKills(kills, killerId, resolveLevel) {
+/** |等級差| >= EXP_LEVEL_DIFF_ZERO → 不可獲得該擊殺 EXP（人物／寵物共通） */
+export function isKillExpEligible(fighterLevel, monsterLevel) {
+    const f = Math.max(1, Math.floor(Number(fighterLevel) || 1));
+    const m = Math.max(1, Math.floor(Number(monsterLevel) || 1));
+    return Math.abs(f - m) < EXP_LEVEL_DIFF_ZERO;
+}
+
+export function calcKillExpForFighter(fighterLevel, monsterLevel) {
+    if (!isKillExpEligible(fighterLevel, monsterLevel)) return 0;
+    return calcKillExpForMonsterLevel(monsterLevel);
+}
+
+/**
+ * 戰鬥技能 EXP：若已知怪物皆比人物低 >= EXP_LEVEL_DIFF_ZERO 級 → 不可獲得。
+ * 無怪物等級資訊時放行（避免誤擋）。
+ */
+export function canGainBattleSkillExp(charLevel, monsterLevels) {
+    const c = Math.max(1, Math.floor(Number(charLevel) || 1));
+    const levels = (Array.isArray(monsterLevels) ? monsterLevels : [])
+        .map((lv) => Math.floor(Number(lv)))
+        .filter((lv) => Number.isFinite(lv) && lv >= 1);
+    if (!levels.length) return true;
+    return levels.some((m) => (c - m) < EXP_LEVEL_DIFF_ZERO);
+}
+
+export function sumKillExpForKills(kills, killerId, resolveLevel, fighterLevel) {
     if (!kills?.length || !killerId) return 0;
     const getLevel = resolveLevel || ((k) => k.victimLevel ?? 1);
     let total = 0;
     for (const k of kills) {
         const kid = k.killerId ?? k.killerUnitId;
         if (kid !== killerId) continue;
-        total += calcKillExpForMonsterLevel(getLevel(k));
+        const mLv = getLevel(k);
+        total += fighterLevel == null
+            ? calcKillExpForMonsterLevel(mLv)
+            : calcKillExpForFighter(fighterLevel, mLv);
     }
     return total;
 }
 
-export function sumKillExpForSessionKills(session, killerUnitId) {
+export function sumKillExpForSessionKills(session, killerUnitId, fighterLevel) {
     const resolveLevel = (k) => {
         const victim = session.unitState?.find(u => u.unitId === k.victimUnitId);
         return victim?.level ?? victim?.battleData?.level ?? k.victimLevel ?? 1;
     };
-    return sumKillExpForKills(session.kills, killerUnitId, resolveLevel);
+    return sumKillExpForKills(session.kills, killerUnitId, resolveLevel, fighterLevel);
 }
 
 const PARTY_BONUS_RATES = { 1: 0.10, 2: 0.15, 3: 0.20, 4: 0.25, 5: 0.30 };
@@ -941,22 +1177,42 @@ export function calcPartyBonusExp(totalKillExp, partySize) {
     return Math.round(totalKillExp * getPartyBonusRate(partySize));
 }
 
-export function sumTotalKillExpForKills(kills, resolveLevel) {
+export function sumTotalKillExpForKills(kills, resolveLevel, fighterLevel) {
     if (!kills?.length) return 0;
     const getLevel = resolveLevel || ((k) => k.victimLevel ?? 1);
     let total = 0;
     for (const k of kills) {
-        total += calcKillExpForMonsterLevel(getLevel(k));
+        const mLv = getLevel(k);
+        total += fighterLevel == null
+            ? calcKillExpForMonsterLevel(mLv)
+            : calcKillExpForFighter(fighterLevel, mLv);
     }
     return total;
 }
 
-export function sumTotalSessionKillExp(session) {
+export function sumTotalSessionKillExp(session, fighterLevel) {
     const resolveLevel = (k) => {
         const victim = session.unitState?.find(u => u.unitId === k.victimUnitId);
         return victim?.level ?? victim?.battleData?.level ?? k.victimLevel ?? 1;
     };
-    return sumTotalKillExpForKills(session.kills, resolveLevel);
+    return sumTotalKillExpForKills(session.kills, resolveLevel, fighterLevel);
+}
+
+/** 從組隊 session 收集敵方怪物等級（技能 EXP 判定用） */
+export function collectSessionMonsterLevels(session) {
+    const levels = [];
+    for (const u of session?.unitState || []) {
+        if (u.side !== 'red' && u.type !== 'enemy') continue;
+        const lv = Math.floor(Number(u.level ?? u.battleData?.level));
+        if (Number.isFinite(lv) && lv >= 1) levels.push(lv);
+    }
+    if (levels.length) return levels;
+    for (const k of session?.kills || []) {
+        const victim = session.unitState?.find((u) => u.unitId === k.victimUnitId);
+        const lv = Math.floor(Number(victim?.level ?? victim?.battleData?.level ?? k.victimLevel));
+        if (Number.isFinite(lv) && lv >= 1) levels.push(lv);
+    }
+    return levels;
 }
 
 function levelUpBracketMultiplier(level) {
@@ -1039,6 +1295,7 @@ export function parsePetSkillCommand(cmd) {
 export function isPetTechniqueSkillKey(skillKey) {
     return skillKey === 'ml_v2_combo'
         || skillKey === 'ml_v2_power_slash'
+        || skillKey === 'ml_v2_armor_break'
         || skillKey === 'ml_v2_counter_stance'
         || skillKey === 'ml_v2_flash_strike'
         || skillKey === 'ml_v2_position_guard'
@@ -1193,7 +1450,8 @@ export function computeSkillMpCost(baseMp, level, meta = null) {
     if (meta?.skillKind === 'v2_mercy_strike') {
         return computeV2MercyStrikeMpCost(level);
     }
-    if (meta?.skillKind === 'v2_combo' || meta?.skillKind === 'v2_power_slash') {
+    if (meta?.skillKind === 'v2_combo' || meta?.skillKind === 'v2_power_slash'
+        || meta?.skillKind === 'v2_armor_break') {
         return computeV2TechniqueMpCost(level);
     }
     if (meta?.skillKind === 'v2_qi_bullet') {
@@ -1379,7 +1637,7 @@ export function formatPositionGuardDescription(level = 1) {
     const lv = Math.max(1, parseInt(level, 10) || 1);
     const charges = computeV2PositionGuardCharges(lv);
     const mp = computeV2PositionGuardMpCost(lv);
-    return `鬥技。先制。紅儲氣進入保護姿態，保護我方並自身主動承受傷害。可保護 ${charges} 次（Lv1=2，每升 +1）。槍攻擊只保護該列前排；連擊每段可保護他人並各扣 1 次（自身受擊／閃避不觸發）。每次成功保護 +人物 EXP（同回復）。MP ${mp}（每升 Lv +5）。每次施放 +10 技能 EXP。`;
+    return `鬥技。先制。紅儲氣進入保護姿態，保護我方並自身主動承受傷害。可保護 ${charges} 次（Lv1=2，每升 +1）。多個保護時敏捷高者先擋（用盡次數後輪到下一隻）。每次姿態只換位一次，其餘次數只轉傷害不換位。槍攻擊只保護該列前排；連擊攔截後續段鎖打保護者。自身受擊／閃避不觸發。每次成功保護 +人物 EXP（同回復）。MP ${mp}（每升 Lv +5）。每次施放 +10 技能 EXP。`;
 }
 
 export function applyPositionGuardBuff(unit, level) {
@@ -1388,6 +1646,7 @@ export function applyPositionGuardBuff(unit, level) {
     unit.protectStance = {
         chargesRemaining: computeV2PositionGuardCharges(lv),
         level: lv,
+        hasSwappedOnce: false,
     };
 }
 
@@ -1398,13 +1657,18 @@ export function clearPositionGuardIfEmpty(unit) {
 
 /**
  * 找出可保護目標的保護者（同陣營、存活、有次數、非自身、非攻擊者）
+ * 優先：敏捷高者先擋；用盡次數後才輪到下一隻敏低者。
+ * 目標自身仍有保護姿態時不攔截（避免保護者互擋連環換位）。
  */
 export function findPositionGuardProtector(target, units, attacker = null) {
     if (!target || !units) return null;
+    // 目標本身仍有保護姿態：由自己承傷並消耗次數（不再找其他人擋）
+    if ((target.protectStance?.chargesRemaining ?? 0) > 0) return target;
     const targetId = target.id || target.unitId;
     const attackerId = attacker ? (attacker.id || attacker.unitId) : null;
     const targetSide = target.side;
     let best = null;
+    let bestAgi = -Infinity;
     for (const u of units) {
         if (!u?.alive || !u.protectStance) continue;
         if ((u.protectStance.chargesRemaining ?? 0) <= 0) continue;
@@ -1413,8 +1677,11 @@ export function findPositionGuardProtector(target, units, attacker = null) {
         if (uid === targetId) continue; // 自身受擊不计
         if (attackerId && uid === attackerId) continue;
         if (getUnitHp(u) <= 0) continue;
-        if (!best || (u.protectStance.chargesRemaining > best.protectStance.chargesRemaining)) {
+        const agi = Number(u.agi) || 0;
+        if (!best || agi > bestAgi
+            || (agi === bestAgi && String(uid).localeCompare(String(best.id || best.unitId)) < 0)) {
             best = u;
+            bestAgi = agi;
         }
     }
     return best;
@@ -1431,7 +1698,8 @@ export function swapUnitSlots(a, b) {
 }
 
 /**
- * 若目标将被命中，寻找保护者并交换站位、消耗次数。
+ * 若目标将被命中，寻找保护者并承受伤害、消耗次数。
+ * 同一保護姿態只換位一次；之後次數只轉傷害（唔再換位），避免連環換位食技。
  * missed=true 时不触发。返回 { target, intercepted, protector, ward, swapInfo }
  */
 export function tryPositionGuardIntercept(attacker, target, units, { missed = false } = {}) {
@@ -1443,7 +1711,15 @@ export function tryPositionGuardIntercept(attacker, target, units, { missed = fa
         return { target, intercepted: false, protector: null, ward: null, swapInfo: null };
     }
     const ward = target;
-    const swapInfo = swapUnitSlots(protector, ward);
+    const protectorId = protector.id || protector.unitId;
+    const wardId = ward.id || ward.unitId;
+    const isSelfGuard = protectorId === wardId;
+    let swapInfo = null;
+    // 每次姿態只換位一次；剩餘 charges 只轉傷害到保護者
+    if (!isSelfGuard && !protector.protectStance.hasSwappedOnce) {
+        swapInfo = swapUnitSlots(protector, ward);
+        protector.protectStance.hasSwappedOnce = true;
+    }
     protector.protectStance.chargesRemaining = (protector.protectStance.chargesRemaining || 1) - 1;
     clearPositionGuardIfEmpty(protector);
     return {
@@ -1452,16 +1728,19 @@ export function tryPositionGuardIntercept(attacker, target, units, { missed = fa
         protector,
         ward,
         swapInfo,
-        guardedSlot: swapInfo?.slotB, // ward 原本站位（保护后保护者站在这里）
+        guardedSlot: swapInfo?.slotB ?? protector.slotNumber,
     };
 }
 
-/** 同回合后续动作：原本打被保护者 ID 的，改为打保护者（继续打该位置上的人） */
+/** 同回合后续动作：原本打被保护者 ID 的，改为打保护者（继续打该保护者） */
 export function retargetActionsAfterProtect(actions, wardId, protectorId) {
     if (!actions || !wardId || !protectorId) return;
     for (const act of actions) {
         if (!act) continue;
-        if (act.targetId === wardId) act.targetId = protectorId;
+        if (act.targetId === wardId) {
+            act.targetId = protectorId;
+            act.protectLockTarget = true;
+        }
     }
 }
 
@@ -1805,7 +2084,11 @@ export function findUnitAtSlot(units, slotNumber) {
 }
 
 export function computeSkillPowerMult(powerMult, level) {
-    return (powerMult || 1) * (1 + (Math.max(1, level) - 1) * 0.12);
+    // powerMult 可以係 0（固定傷害魔法）；唔可用 || 1，否則 0 會被當成 1
+    const base = powerMult == null || !Number.isFinite(Number(powerMult))
+        ? 1
+        : Number(powerMult);
+    return base * (1 + (Math.max(1, level) - 1) * 0.12);
 }
 
 export function computeSkillHitBonus(level, isMagic) {
@@ -1998,6 +2281,26 @@ export function computeV2PowerSlashDamageWithCrit(attacker, target, level, rng =
     const lv = Math.max(1, level);
     const mult = 1.4 * (1 + (lv - 1) * 0.2);
     return { dmg: Math.max(1, Math.floor(base * mult)), isCrit };
+}
+
+/** 破防擊：僅對 isDefending 目標有效（由 rollV2ArmorBreakHit 判定）；命中時無視防禦減傷 */
+export function computeV2ArmorBreakMult(level) {
+    const lv = Math.max(1, parseInt(level, 10) || 1);
+    return 1.4 + (lv - 1) * 0.2;
+}
+
+export function computeV2ArmorBreakDamage(attacker, target, level, rng = Math.random, dmgOptions = {}) {
+    return computeV2ArmorBreakDamageWithCrit(attacker, target, level, rng, dmgOptions).dmg;
+}
+
+export function computeV2ArmorBreakDamageWithCrit(attacker, target, level, rng = Math.random, dmgOptions = {}) {
+    const { dmg: base, isCrit } = computeDamageWithCrit(attacker, target, false, rng, false, dmgOptions);
+    const mult = computeV2ArmorBreakMult(level);
+    return { dmg: Math.max(1, Math.floor(base * mult)), isCrit };
+}
+
+export function rollV2ArmorBreakHit(defender) {
+    return !!defender?.isDefending;
 }
 
 export function rollV2PowerSlashHit(attacker, defender, level, rng = Math.random) {
@@ -2254,7 +2557,9 @@ export function buildPetCombatFromPet(pet, skillMetaResolver = null) {
     }
     const refinedBP = applyBpRefinementToBP(baseBP, refinementSkills);
     const baseStats = calcStatsFromBP(baseBP);
-    const stats = calcStatsFromBP(refinedBP);
+    const refinedStats = calcStatsFromBP(refinedBP);
+    const scale = pet?.scale ?? pet?.renderScale ?? 1;
+    const stats = applySizeStatBonus(baseStats, refinedStats, scale);
     const pctBonus = {
         hit: sumHitRefinementFromSkills(refinementSkills),
         evade: sumEvadeRefinementFromSkills(refinementSkills),
@@ -2268,7 +2573,7 @@ export function buildPetCombatFromPet(pet, skillMetaResolver = null) {
         hp: stats.hp - baseStats.hp,
         mp: stats.mp - baseStats.mp,
     };
-    return { baseBP, refinedBP, baseStats, stats, bpBonus, pctBonus, statDelta, refinementSkills };
+    return { baseBP, refinedBP, baseStats, stats, bpBonus, pctBonus, statDelta, refinementSkills, scale: normalizePetScale(scale, 1) };
 }
 
 export function buildPetBattleUnitStats(pet, skillMetaResolver = null) {
@@ -2417,6 +2722,10 @@ export function buildSkillComputedStats(meta, level) {
         const hitPenalty = 10 + (lv - 1) * 5;
         return { mpCost, powerPct, hitPenalty, hitBonus: -hitPenalty, mpPerLevel: V2_TECHNIQUE_MP_STEP };
     }
+    if (meta.skillKind === 'v2_armor_break') {
+        const powerPct = Math.round(computeV2ArmorBreakMult(lv) * 100);
+        return { mpCost, powerPct, armorBreakOnly: true, mpPerLevel: V2_TECHNIQUE_MP_STEP };
+    }
     if (meta.skillKind === 'v2_counter_stance') {
         const counterPct = computeV2CounterStanceCounterBonus(lv);
         const counterPowerPct = Math.round(computeV2CounterStanceAtkMult(lv) * 100);
@@ -2502,6 +2811,23 @@ export function buildSkillComputedStats(meta, level) {
 
 export function computeSkillDamage(attacker, target, skillMeta, level, rng = Math.random, dmgOptions = {}) {
     if (!skillMeta || skillMeta.isHeal) return 0;
+    // 固定傷害魔法唔走 ATK 公式（避免 powerMult=0 被誤當 1）
+    if (skillMeta.skillKind === 'v2_magic') {
+        return computeV2MagicDamage(
+            level,
+            skillMeta.element || null,
+            getUnitElementAttributes(target, dmgOptions?.monsterDb || null, dmgOptions?.targetHeroEle),
+            dmgOptions?.karateMult || 1,
+        );
+    }
+    if (skillMeta.skillKind === 'v2_group_magic') {
+        return computeV2GroupMagicDamage(
+            level,
+            skillMeta.element || null,
+            getUnitElementAttributes(target, dmgOptions?.monsterDb || null, dmgOptions?.targetHeroEle),
+            dmgOptions?.karateMult || 1,
+        );
+    }
     const mergedOptions = skillMeta.isMagic ? { ...dmgOptions, skipPhysicalElement: true } : dmgOptions;
     const base = computeDamage(attacker, target, target.isDefending, rng, mergedOptions);
     return Math.max(1, Math.floor(base * computeSkillPowerMult(skillMeta.powerMult, level)));

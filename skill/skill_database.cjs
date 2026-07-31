@@ -197,6 +197,12 @@ const SKILL_CATALOG = {
         skillKind: 'v2_power_slash',
         description: '鬥技。單體高威力斬擊（約 140% 起，隨 Lv 提升），但命中隨等級下降。MP 5 起，每升 Lv +5。',
     },
+    ml_v2_armor_break: {
+        skillKey: 'ml_v2_armor_break', name: '破防擊', category: 'battle', subCategory: 'physical',
+        baseMp: 5, mpPerLevel: 5, powerMult: 1.4, isMagic: false, isHeal: false, effectId: 'ml_v2_armor_break',
+        skillKind: 'v2_armor_break', learnPrice: 200,
+        description: '鬥技。僅對本回合防禦中的敵人有效；非防禦則 MISS。命中時無視防禦減傷，威力 140% 起（每升 Lv +20%）。MP 5 起，每升 Lv +5。',
+    },
     ml_v2_counter_stance: {
         skillKey: 'ml_v2_counter_stance', name: '反擊', category: 'battle', subCategory: 'physical',
         baseMp: 5, mpPerLevel: 5, powerMult: 0, isMagic: false, isHeal: false, effectId: 'ml_v2_counter_stance',
@@ -213,7 +219,7 @@ const SKILL_CATALOG = {
         skillKey: 'ml_v2_position_guard', name: '位置保護', category: 'battle', subCategory: 'physical',
         baseMp: 5, mpPerLevel: 5, powerMult: 0, isMagic: false, isHeal: false, effectId: 'ml_v2_counter_stance',
         skillKind: 'v2_position_guard', targetsSelf: true, learnPrice: 200,
-        description: '鬥技。先制。紅儲氣進入保護姿態，保護我方並自身主動承受傷害。起初可保護 2 次（每升 Lv +1 次）。槍攻擊只保護該列前排；連擊每段可保護他人並各扣 1 次（自身受擊／閃避不觸發）。每次成功保護 +人物 EXP（同回復）。MP 5 起，每升 Lv +5。每次施放 +10 技能 EXP。',
+        description: '鬥技。先制。紅儲氣進入保護姿態，保護我方並自身主動承受傷害。起初可保護 2 次（每升 Lv +1 次）。多個保護時敏捷高者先擋（用盡後輪到下一隻）。每次姿態只換位一次，其餘次數只轉傷害。槍攻擊只保護該列前排；連擊攔截後續段鎖打保護者。自身受擊／閃避不觸發。每次成功保護 +人物 EXP（同回復）。MP 5 起，每升 Lv +5。每次施放 +10 技能 EXP。',
     },
     ml_v2_qi_bullet: {
         skillKey: 'ml_v2_qi_bullet', name: '氣功彈', category: 'battle', subCategory: 'physical',
@@ -391,6 +397,7 @@ const SKILL_CATALOG = {
 const WEAPON_SHOP_SKILL_KEYS = [
     'ml_v2_combo',
     'ml_v2_power_slash',
+    'ml_v2_armor_break',
     'ml_v2_counter_stance',
     'ml_v2_flash_strike',
     'ml_v2_position_guard',
@@ -427,6 +434,7 @@ const MAGIC_SHOP_SKILL_KEYS = [
 const ADVENTURE_SHOP_SKILL_KEYS = [
     'life_karate',
     'ml_v2_qi_bullet',
+    'ml_v2_armor_break',
     'life_hit_refinement',
     'life_evade_refinement',
     'life_crit_refinement',

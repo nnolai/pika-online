@@ -1,137 +1,419 @@
 # Untranslated strings (missing or same in byZh)
 
-Total missing: 127
+Total missing: 406
 
-- [battle/main.js] （${prog.current}/${prog.span} 升 Lv${r.level + 1}）
+- [battle/main.js] ，獲得 ${summary.goldAwarded}G
+- [battle/main.js] ;
+            if (expGain > 0 && !/技能EXP/.test(toast)) {
+                toast +=
+- [NPC.line] （超過 50 的等級差，可累積到 BP。）
 - [rendering.js] ) {
                  // 👑 萬能全方位擴散渲染核心：
                  drawCtx.save();
                  drawCtx.fillStyle =
+- [battle/main.js] )} 次）
 - [battle/main.js] [位置同步] 開戰前同步玩家位置失敗:
 - [battle/main.js] [位置同步] 開戰前位置校準為: ${this.tierInfo.battle_pos}
 - [battle/main.js] [組隊戰鬥結算] ${parts.join(
 - [battle/main.js] [戰鬥] 強制逃跑（斷線／離隊）
+- [battle/main.js] [戰鬥結算] 主寵 HP 歸零，已自動休戰
 - [battle/main.js] [戰鬥結算] 角色 +${heroExp} EXP（${parts.join(
-- [battle/main.js] [戰鬥結算] 寵物 +${petExp} EXP（${petKills} 擊殺）
-- [battle/main.js] [戰鬥結算] 寵物 HP 歸零，已自動休戰
-- [battle/main.js] [戰術轉移] 目標被阻擋，攻擊強行移至前方阻擋者: ${blocker.name}
+- [battle/main.js] [戰鬥結算] 寵物 EXP 寫入失敗:
+- [battle/main.js] [戰鬥結算] 寵物${petId} +${petExp} EXP（${parts.join(
 - [battle/main.js] [endBattle] 無法取得 username，跳過 DB 結算（HP/EXP/掉落）
 - [shop/hospital.js] [hospital] 載入角色數據失敗
 - [shop/hospital.js] [hospital] 載入寵物列表失敗
-- [battle/main.js] >技能 EXP：無</div>
-- [battle/main.js] >角色升級了！</div>
+- [shop/trade_shop_core.js, shop/weapon_shop.js] }  ·  數量 ×${qty}
+- [shop/trade_shop_core.js] }上架）
+- [shop/player_commission.js] 【即將到期 · 剩餘時間少→左】
+- [NPC.line] 【尾刀機制】每隻怪嘅 EXP，
+- [shop/player_commission.js] 【最新發佈 · 新→左】
+- [battle/main.js] >★ 升級了！</div>
+- [battle/main.js] >${summary.heroName} — 本次無 EXP 結算</div>
+- [battle/main.js] >切磋結束（不結算 HP/MP/EXP）</div>
+- [battle/main.js] >技能 EXP</div><div class=
+- [battle/main.js] >技能 EXP</div>${rowHtml}</div>
 - [guard_quest] >取消</button>
         </div>
 - [battle/main.js] >返回</span>
 - [battle/main.js] >逃跑</span>
-- [battle/main.js] >單體治療　+${healCharExp} 人物 EXP（${recoverUses} 次）</div>
+- [battle/main.js] >掉落</div><div class=
+- [battle/main.js] >無</div></div>
 - [guard_quest] >給水</button>
             <button id=
+- [battle/main.js] >裝備武器不能用</span>
 - [battle/main.js] >確定</button>
                 </div>
-- [battle/main.js] >獲得物品：${text}</div>
-- [battle/main.js] >獲得物品：無</div>
-- [battle/main.js] >寵物升級了！</div>
+- [battle/main.js] >寵物 EXP</div>
+            <div class=
 - [battle/main.js] ⚔️ [GameController] 技能選敵分鏡播放完畢，開放點選目標！
 - [battle/main.js] ⚔️ [GameController] 選目標分鏡播放完畢，開放點選目標！
 - [battle/main.js] ⚔️ 🎬 3D 電影級戰鬥開始！正在初始化場景...
+- [shop/trade_shop_core.js, shop/weapon_shop.js] ✅ 已收回 ${data.itemName ||
+- [shop/pet_consign.js] ✅ 已收回 ${data.petName || pa.petName}
 - [shop/adventure_shop.js, shop/magic_shop.js] ✅ 已忘記 ${data.name}
-- [shop/adventure_quest.js] ✅ 提交成功 +${data.reward}G（+${data.reward} 聲望）
+- [shop/bank_shop.js] ✅ 已取出物品
+- [shop/bank_shop.js] ✅ 已取出寵物
+- [shop/player_commission.js] ✅ 已取消委託
+- [shop/bank_shop.js] ✅ 已寄存（-${DEPOSIT_FEE}G）
+- [shop/pet_consign.js] ✅ 已寄賣（手續費 -${data.fee || 0}G）
+- [shop/trade_shop_core.js, shop/weapon_shop.js] ✅ 已寄賣（手續費 ${data.fee}G）
+- [shop/player_commission.js] ✅ 已發佈（-${(data.escrow || 0) + (data.fee || 0)}G）
+- [shop/player_commission.js] ✅ 已領取物品
+- [shop/pet_consign.js] ✅ 已購買 ${data.petName || pb.petName}
+- [shop/trade_shop_core.js] ✅ 兌換 ${info?.name ||
+- [shop/adventure_quest.js] ✅ 提交成功 +${gained}G（+${gained} 聲望）
+- [shop/bank_shop.js] ✅ 銀行已開通（-${fee}G）
+- [shop/pet_consign.js] ✅ 領取 +${data.earned || pa.price}G
+- [shop/trade_shop_core.js, shop/weapon_shop.js] ✅ 領取 +${data.earned}G
 - [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] ✅ 賣出 +${data.earned}G
 - [shop/adventure_shop.js, shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] ✅ 學會 ${data.name}
+- [shop/trade_shop_core.js, shop/weapon_shop.js] ✅ 購入 ${data.itemName ||
 - [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] ✅ 購入 ${info?.name ||
+- [shop/bank_shop.js] ✅ 寵物已寄存（-${DEPOSIT_FEE}G）
+- [shop/player_commission.js] ✅ 繳交成功 +${data.payout}G
 - [shop/adventure_quest.js] ✅ 歡迎，F級冒險家！
 - [shop/hospital.js] ✨ 回復 ${data.mpGain}MP（-${data.cost}G）
+- [shop/hospital.js] ✨ 教學示範：回復 HP
+- [shop/hospital.js] ✨ 教學示範：寵物全恢復
+- [shop/trade_shop_core.js, shop/weapon_shop.js] ❌ 不可購買自己的寄賣
+- [shop/pet_consign.js] ❌ 出戰中不可寄賣
+- [shop/pet_consign.js] ❌ 出戰中寵物不可寄賣
+- [shop/consign_shared.js] ❌ 只可寄賣材料
+- [shop/consign_shared.js] ❌ 只可寄賣防具
+- [shop/consign_shared.js] ❌ 只可寄賣武器
+- [shop/consign_shared.js] ❌ 只可寄賣藥水或封印球
+- [shop/consign_shared.js] ❌ 此物品不可寄賣
 - [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] ❌ 技能格已滿（${skillSlotMax}）
+- [shop/trade_shop_core.js] ❌ 材料不足
+- [shop/pet_consign.js] ❌ 金幣不足 ${c.price}G
 - [shop/adventure_shop.js, shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] ❌ 金幣不足 ${entry.price}G
 - [shop/hospital.js] ❌ 金幣不足 ${preview.cost}G
 - [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] ❌ 金幣不足 ${total}G
+- [shop/bank_shop.js] ❌ 金幣不足，開通需 ${UNLOCK_FEE}G
+- [shop/bank_shop.js] ❌ 金幣不足，需手續費 ${DEPOSIT_FEE}G
+- [shop/pet_consign.js] ❌ 金幣不足，需手續費 ${fee}G
+- [shop/trade_shop_core.js, shop/weapon_shop.js] ❌ 金幣不足，需手續費 ${pendingConsignList.fee}G
+- [shop/player_commission.js] ❌ 金幣不足（需 ${escrow + fee}G）
+- [shop/trade_shop_core.js, shop/weapon_shop.js] ❌ 寄賣欄已滿（最多 ${CONSIGN_MAX_SLOTS} 格）
+- [shop/pet_consign.js] ❌ 最多 ${MAX_SLOTS} 隻寄賣
+- [shop/player_commission.js] ❌ 最多 ${MAX_SLOTS} 項委託
+- [shop/bank_shop.js] ❌ 無法載入銀行
+- [shop/bank_shop.js] ❌ 銀行物品欄已滿（最多 ${ITEM_SLOTS} 格）
+- [shop/bank_shop.js] ❌ 銀行寵物欄已滿（最多 ${PET_SLOTS} 格）
+- [shop/bank_shop.js] ❌ 請先收回出戰寵物再寄存
+- [shop/player_commission.js] ❌ 請先註冊成為冒險者
+- [shop/pet_consign.js] ❌ 請先選擇寵物
 - [battle/main.js] 🎉 升級成功！當前等級: ${resData.newLevel}
-- [shop/adventure_quest.js] 🎉 恭喜晉升 ${data.rankLabel}！+${data.reward}G
+- [shop/adventure_quest.js] 🎉 恭喜晉升 ${data.rankLabel}！+${gained}G
+- [shop/bank_shop.js] 🎒 持有寵物（${petsOwned.length}/5）· 點擊寄存
+- [shop/trade_shop_core.js] 🎒 背包（拖${bagLabels[shopType] ||
+- [shop/weapon_shop.js] 🎒 背包（拖武器上架）
+- [shop/bank_shop.js] 🎒 背包（點擊／拖放入銀行）
 - [battle/main.js] 🎬 [GameController] 鏡頭已重置並回歸開場隨機環繞。
+- [shop/bank_shop.js] 🏦 村落銀行
+- [shop/bank_shop.js] 🐾 銀行寵物（${used}/${PET_SLOTS}）· 存入 ${DEPOSIT_FEE}G
+- [shop/trade_shop_core.js] 💎 精鍊石兌換
+- [battle/main.js] 💚 [GameController] 三連治療：點選我方位置（空位亦可）
 - [battle/main.js] 💚 選擇治療目標：${skill.name}
-- [battle/main.js] 📍 [GameController] 選我方位置分鏡播放完畢，開放點選空位！
+- [shop/player_commission.js] 📋 玩家委託任務
+- [battle/main.js] 📍 [GameController] 選我方位置分鏡播放完畢，開放點選目標位置！
+- [shop/bank_shop.js] 📜 開通銀行服務
+- [shop/pet_shop.js, shop/trade_shop_core.js] 📜 精鍊石兌換升級卷
+- [shop/player_commission.js] 📦 委託管理
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 📦 寄賣管理（${myConsignments.length}/${CONSIGN_MAX_SLOTS}）
+- [shop/bank_shop.js] 📦 銀行物品（${used}/${ITEM_SLOTS}）· 存入 ${DEPOSIT_FEE}G
+- [shop/pet_shop.js, shop/trade_shop_core.js] 📿 印記兌換精鍊石
+- [battle/main.js] 🔮 [GameController] 群體魔法：點選敵方位置（空位亦可）
 - [battle/main.js] 🛡️ 前排保護：[${clickedTarget.name}] 正受到前方隊友掩護！
+- [shop/player_commission.js] ${ADVENTURE_RANK_LABELS[ps.requiredRank - 1]}級以上
+- [shop/player_commission.js] ${d}日${h}時
 - [shop/well_shop.js] ${entry.price}G / 樽  ›
+- [shop/player_commission.js] ${h}時${m}分
 - [shop/adventure_shop.js] ${label}級討伐委託
 - [shop/adventure_quest.js] ${letter}級
+- [shop/player_commission.js] ${m}分
 - [shop/adventure_quest.js] ${match[1]}級討伐委託
 - [shop/shop_ui_shared.js] ${opt.icon} ${opt.label}（未開放）
+- [shop/bank_shop.js] ${pc.name} ×${pc.qty}　手續費 ${DEPOSIT_FEE}G
+- [shop/bank_shop.js] ${pc.name} ×${pc.qty}　免費
+- [shop/bank_shop.js] ${pc.name} Lv${pc.level || 1}　手續費 ${DEPOSIT_FEE}G
+- [shop/bank_shop.js] ${pc.name} Lv${pc.level || 1}　免費
+- [shop/pet_consign.js] ${truncate(pa.petName, 10)}（手續費不退）
+- [NPC.line] 人越多升級越快～
+- [shop/shop_ui_shared.js] 力量精修 Lv1
+- [battle/main.js] 三連 ${groupHealUses}
+- [battle/main.js] 三連 ${mine.groupHealUses}
+- [battle/main.js] 三連${summary.groupHealUses}
 - [battle/main.js] 上傳結算至資料庫時通訊失敗:
+- [shop/windmill_shop.js] 已打
+- [shop/consign_shared.js] 已過期
+- [skill.name] 弓類生產
+- [shop/windmill_shop.js] 不在可挑戰範圍
+- [shop/windmill_shop.js] 今日已挑戰過此對手
+- [shop/windmill_shop.js] 今日挑戰：${challengesLeft}/${challengesMax}　${rankLabel}
 - [battle/main.js] 切磋結束：${resultText}（不結算）
-- [battle/main.js] 切磋結束：逃跑（不結算）
-- [battle/main.js] 切磋結束（不結算 HP/MP/EXP）
 - [shop/shop_ui_shared.js] 反擊 +${range.ctr[0]}–${range.ctr[1]}%
+- [shop/shop_ui_shared.js] 反擊精修 Lv1
+- [battle/main.js] 天梯位置已更新
+- [battle/main.js] 天梯位置已對調
+- [battle/main.js] 天梯勝利！
+- [battle/main.js] 天梯落敗
+- [shop/pet_consign.js] 手續費 ${fee}G（不退）
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 手續費 ${ps.fee}G（持有 ${shopGold}G）
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 手續費不會退還
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 手續費即時扣除且不可退還
+- [shop/trade_shop_core.js] 手續費為總售價的 10%
 - [shop/shop_ui_shared.js] 水螺旋魔法 Lv1
 - [shop/shop_ui_shared.js] 火焰魔法 Lv1
+- [shop/shop_ui_shared.js] 主動反擊 Lv1
+- [shop/shop_ui_shared.js] 主動閃擊 Lv1
+- [shop/bank_shop.js] 以後再說
+- [NPC.line] 只會俾最後一擊嘅角色或寵物，唔係平均分！
+- [shop/player_commission.js] 可見：${ps.requiredRank === 0 ?
 - [shop/shop_ui_shared.js] 可堆疊 · 最多 ${info.maxStack}
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 可領取 ${pa.price}G
+- [shop/windmill_shop.js] 未上榜
+- [shop/windmill_shop.js] 未上榜只可挑戰尾${enterRange}名
+- [shop/pet_consign.js] 生命 ${combat.maxHp}　魔力 ${combat.maxMp}
 - [shop/hospital.js] 用哂 ${p.gold}G 可回 +${p.mpGain}MP
 - [shop/adventure_quest.js] 任務UI v2 · ${questCount}個
 - [shop/hospital.js] 全體${c.count}隻
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 再次確認收回
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 再次確認寄賣
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 再次確認領取
+- [battle/main.js] 合計
 - [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] 合計 ${total}G
+- [shop/player_commission.js] 合計扣除 ${escrow + fee}G（手續費唔退）
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 收回寄賣物品？
+- [shop/pet_consign.js] 收回寵物
+- [shop/player_commission.js] 收集 ${ps.targetQty} × ${ps.unitPrice}G
 - [shop/adventure_quest.js] 收集 ${q.itemName} x${q.qty}
-- [battle/main.js] 技能目標不完整
+- [NPC.line] 有人專尾刀，有人打輔助都得！
+- [shop/trade_shop_core.js] 次數
+- [battle/main.js] 此道具只能對我方使用
+- [battle/main.js] 此魔物暫未能封印
+- [shop/player_commission.js] 自己的委託
+- [NPC.line] 但會留下轉生加點……
+- [shop/shop_ui_shared.js] 位置保護 Lv1
+- [battle/main.js] 位置維持不變
+- [shop/trade_shop_core.js] 兌換
+- [shop/pet_shop.js] 兌換升級卷
+- [shop/trade_shop_core.js] 兌換失敗
+- [battle/main.js] 尾刀 ${summary.heroKills} 隻
+- [battle/main.js] 尾刀 ${summary.petKills} 隻
+- [battle/main.js] 尾刀${p.petKills || 0}
+- [NPC.line] 快啲搵朋友一齊冒險啦！
+- [battle/main.js] 我方
 - [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 技能格已滿 ${skillSlotMax}/${skillSlotMax}
-- [battle/main.js] 攻擊動畫的單位資訊不完整
+- [shop/pet_consign.js] 攻擊 ${combat.atk}　防禦 ${combat.def}　敏捷 ${combat.agi}
+- [shop/trade_shop_core.js] 材料
+- [shop/trade_shop_core.js] 材料不足
+- [shop/bank_shop.js] 每次存入一件物品或一隻寵物，收取手續費 1G；拎返唔另收費。
 - [battle/main.js] 角色 +${mine.heroExp} EXP
-- [battle/main.js] 角色 ${summary.heroName}
-- [battle/main.js] 角色 ${summary.heroName}　+${killExp + healCharExp} EXP
-- [battle/main.js] 角色 ${summary.heroName}　+${killExp} EXP（${summary.heroKills} 擊殺）
-- [battle/main.js] 角色 ${summary.heroName}　+0 EXP
+- [skill.name] 防具制作
+- [shop/bank_shop.js] 取出物品？
+- [shop/bank_shop.js] 取出寵物？
+- [shop/player_commission.js] 取回已收集 ${pa.filledQty} 件（手續費唔退）
+- [shop/player_commission.js] 取消委託？
 - [shop/shop_ui_shared.js] 命中 +${range.hit[0]}–${range.hit[1]}%
-- [shop/adventure_shop.js, shop/magic_shop.js] 尚未學習任何技能
+- [shop/pet_consign.js] 命中率 ${combat.hitVsRef}%
+- [shop/shop_ui_shared.js] 命中精修 Lv1
+- [shop/player_commission.js] 委託
+- [shop/adventure_shop.js] 委託管理
+- [NPC.line] 所以隊友要分工～
+- [shop/bank_shop.js] 拖／點背包存入 · 點銀行格取出 · ↓ 離開
+- [shop/shop_ui_shared.js] 拖武器／防具上架 · 點寄賣格管理
+- [battle/main.js] 拖動手指預覽落點（${targetLabel}）<br><span style=
+- [skill.name] 斧類生產
+- [battle/main.js] 治療
+- [battle/main.js] 治療 · ${healNotes.join(
+- [battle/main.js] 治療魔法 +${healCharExp}${healNotes.length ?
+- [battle/main.js] 治療魔法 +${mine.healCharExp} 人物 EXP${healNotes.length ?
+- [skill.name] 法帽制作
+- [shop/shop_ui_shared.js] 物品${c.itemId}
 - [shop/magic_shop.js, shop/shop_detail_helpers.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] 物品${entry.itemId}
-- [shop/shop_detail_helpers.js] 物品${item.id}
+- [shop/bank_shop.js, shop/shop_detail_helpers.js] 物品${item.id}
+- [shop/bank_shop.js] 物品${item.itemId}
+- [shop/player_commission.js] 物品${itemId}
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 物品${pa.itemId}
 - [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 物品${ps.itemId}
+- [shop/shop_ui_shared.js] 物品${recipe.reward.itemId}
+- [shop/trade_shop_core.js] 物品${rewardId}
+- [shop/player_commission.js] 物品不足
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 物品會回到背包，手續費不退
+- [shop/pet_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 玩家自由買賣
+- [shop/adventure_shop.js] 玩家委託任務
 - [shop/hospital.js] 附贈 +${p.hpGain}HP
+- [NPC.line] 便可回來找我轉生。
+- [NPC.line] 冒險者……當你突破第 50 級，
+- [battle/main.js] 封印球只能對敵方使用
 - [shop/shop_detail_helpers.js] 持有 ×${item.count}
+- [shop/player_commission.js] 持有 ${c.ownedQty ?? 0} · 剩 ${formatRemain(c.remainingMs)}
 - [shop/adventure_quest.js] 持有 ${owned} / 需要 ${q.qty}
-- [guard_quest] 送水失敗
+- [shop/pet_consign.js] 持有 ${shop.shopGold}G
+- [shop/player_commission.js] 持有 ${shop.shopGold}G · 維持 7 日
+- [shop/bank_shop.js] 持有 ${shopGold}G
+- [shop/bank_shop.js] 持有 ${shopGold}G · 開通 ${UNLOCK_FEE}G
+- [shop/player_commission.js] 按金 ${escrow}G + 手續費 ${fee}G = ${escrow + fee}G
+- [shop/windmill_shop.js] 挑戰
+- [shop/windmill_shop.js, battle/main.js] 挑戰失敗
+- [battle/main.js] 挑戰成功！
+- [battle/main.js] 挑戰成功！獲得 ${summary.goldAwarded}G
+- [battle/main.js] 背包中沒有可在戰鬥使用的道具
+- [shop/player_commission.js] 背包沒有可發佈的物品
+- [shop/bank_shop.js] 首次開通帳戶需收費 500G，確認開通嗎？
+- [shop/pet_consign.js] 迴避率 ${combat.dodgeVsRef}%
+- [shop/player_commission.js] 退回剩餘按金 ${pa.escrowRemaining}G
 - [guard_quest] 送水任務完成！獲得 ${reward}G（${npc.id}）
-- [battle/main.js] 逃跑失敗
 - [shop/shop_ui_shared.js] 閃電魔法 Lv1
+- [shop/shop_ui_shared.js] 閃避 +${range.evade[0]}–${range.evade[1]}%
+- [shop/shop_ui_shared.js] 閃避精修 Lv1
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 售價 ${entry.price}G
+- [shop/pet_consign.js] 售價 ${ps.price}G
+- [shop/weapon_shop.js] 售價 ${ps.price}G · 手續費 ${ps.fee}G
 - [battle/main.js] 執行 ${cmd.type} 指令時發生嚴重錯誤:
-- [shop/weapon_shop.js] 寄賣
+- [battle/main.js] 基礎 ${summary.petExpBase}
+- [shop/bank_shop.js] 寄存物品
+- [shop/bank_shop.js] 寄存物品？
+- [shop/bank_shop.js] 寄存寵物
+- [shop/bank_shop.js] 寄存寵物？
+- [shop/pet_consign.js, shop/trade_shop_core.js, shop/weapon_shop.js] 寄賣失敗
+- [shop/pet_consign.js] 寄賣期限 7 日 · 取消不退費
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 寄賣管理
+- [shop/pet_shop.js] 寄賣寵物管理
+- [shop/pet_consign.js] 將扣除手續費 ${fee}G
+- [shop/player_commission.js] 將領取 ${pa.filledQty} 件
 - [shop/shop_ui_shared.js] 強力斬 Lv1
+- [shop/shop_ui_shared.js] 強度精修 Lv1
 - [battle/main.js] 採集成功，得到 ${data.itemName ||
+- [skill.name] 採線
 - [shop/shop_ui_shared.js] 敏捷 +${range.agi[0]}–${range.agi[1]}
-- [guard_quest] 連線失敗，稍後再試
+- [battle/main.js] 教學中,不能點擊
+- [battle/main.js] 淺綠
+- [battle/main.js] 移動滑鼠預覽落點（${targetLabel}）<br><span style=
+- [shop/windmill_shop.js] 第 ${myRank} 層
+- [shop/windmill_shop.js] 第${entry.rank}層
+- [battle/main.js] 組隊加成 (${summary.partySize}人 ${rate}%)
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 設定寄賣售價
+- [shop/shop_ui_shared.js] 速度精修 Lv1
+- [shop/pet_consign.js] 最小傷害 ${combat.minDmg}
+- [shop/consign_shared.js] 剩 ${days}日
+- [shop/consign_shared.js] 剩 ${days}日${hours}時
+- [shop/consign_shared.js] 剩 ${hours}時
+- [shop/consign_shared.js] 剩 ${hours}時${mins}分
+- [shop/consign_shared.js] 剩 ${Math.max(1, mins)}分
+- [NPC.line] 喂！想組隊打怪？
+- [battle/main.js] 單人加成
+- [battle/main.js] 單人加成 (${rate}%)
+- [battle/main.js] 單人加成 +${partyBonusExp}
 - [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] 單價 ${entry.price}G
 - [shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 單價 ${ps.unitPrice}G
-- [battle/main.js] 單體治療 +${healCharExp}（${recoverUses} 次）
-- [battle/main.js] 單體治療 +${mine.healCharExp} 人物 EXP（${mine.recoverUses || 0} 次）
-- [shop/adventure_quest.js] 報酬 ${q.reward}G  ·  +${q.reward} 聲望
-- [shop/hospital.js] 無
-- [shop/adventure_quest.js] 睇你個樣……似乎未係註冊冒險者？
+- [shop/player_commission.js] 單價G
+- [battle/main.js] 單體 ${mine.recoverUses}
+- [battle/main.js] 單體 ${recoverUses}
+- [battle/main.js] 單體${summary.recoverUses}
+- [shop/adventure_quest.js] 報酬 ${reward}G  ·  +${reward} 聲望
+- [shop/player_commission.js] 發佈：${c.publisherCharName}
+- [shop/player_commission.js] 發佈：按金＝數量×單價，另收 10% 手續費（唔退）
+- [shop/player_commission.js] 發佈失敗
+- [shop/player_commission.js] 發佈委託
 - [shop/shop_detail_helpers.js] 等級 ${lvText}
-- [shop/adventure_shop.js, shop/magic_shop.js] 等級與經驗將全部消失
+- [NPC.line] 等級會回到 1，經驗清空，
 - [shop/adventure_shop.js, shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 費用 ${entry.price}G
+- [shop/pet_consign.js] 進行中 ${state.mine.length}/${MAX_SLOTS}（手續費 10% 上架即扣）
+- [shop/player_commission.js] 進行中 ${state.mine.length}/${MAX_SLOTS}（完成後請領取物品）
+- [shop/player_commission.js] 進度 ${c.filledQty}/${c.targetQty} · 剩${formatRemain(c.remainingMs)}
+- [shop/player_commission.js] 進度 ${c.filledQty}/${c.targetQty} · 單價 ${c.unitPrice}G
+- [shop/bank_shop.js] 開通（${UNLOCK_FEE}G）
+- [shop/bank_shop.js] 開通失敗
+- [shop/bank_shop.js] 開通銀行服務後，可以寄存最多 40 格物品，同 10 個寵物位置。
+- [battle/main.js] 黃圈
 - [shop/shop_ui_shared.js] 落石魔法 Lv1
+- [battle/main.js] 裝備武器時不能使用氣功彈
+- [battle/main.js] 裝備武器時不能使用氣功彈，請先卸除武器
+- [battle/main.js] 跳到結果
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 過期
+- [battle/main.js] 道具${item.itemId}
+- [skill.name] 馴獸師之王
+- [battle/main.js] 對手獲得守層獎勵 ${summary.defensePending}G（待領）
+- [skill.name] 槍類生產
+- [shop/windmill_shop.js] 滾輪瀏覽　可挑戰上${upRange}／下${downRange}層
+- [shop/windmill_shop.js] 滾輪瀏覽　未上榜可挑戰尾${enterRange}名
+- [shop/pet_shop.js] 精鍊石兌換
+- [battle/main.js] 綠圈
 - [shop/adventure_quest.js] 需 ${requiredRankLabel(q.requiredRank)}冒險家
 - [shop/adventure_quest.js] 需 ${requiredRankLabel(q.requiredRank)}冒險家（聲望 800+）
+- [shop/player_commission.js] 需${c.requiredRankLabel}
 - [shop/adventure_quest.js] 需${requiredRankLabel(q.requiredRank)}
 - [shop/adventure_quest.js] 需${requiredRankLabel(quest.requiredRank)}
+- [shop/weapon_shop.js] 需先支付手續費（售價 10%）才可寄賣
 - [shop/hospital.js] 需要 ${p.cost}G，現有 ${p.gold}G
-- [shop/magic_shop.js, shop/shop_qty.js, shop/trade_shop_core.js, shop/weapon_shop.js, shop/well_shop.js] 數量
+- [shop/player_commission.js] 領取
+- [shop/windmill_shop.js] 領取失敗
+- [shop/windmill_shop.js] 領取守層獎勵 ${data.claimed}G！
+- [shop/player_commission.js] 領取收集物品？
+- [shop/pet_consign.js] 領取售價
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 領取售價？
+- [shop/windmill_shop.js] 領獎 ${pendingDefenseGold}G
+- [skill.name] 劍類生產
+- [battle/main.js] 敵方
+- [shop/trade_shop_core.js] 數量 ×${ps.qty} · 總價 ${ps.price}G · 手續費 ${ps.fee}G
+- [shop/player_commission.js] 暫時未有委託
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 暫時未有玩家寄賣
+- [shop/trade_shop_core.js] 暫無兌換配方
 - [shop/shop_ui_shared.js] 暴擊 +${range.crit[0]}–${range.crit[1]}%
-- [shop/adventure_shop.js, shop/magic_shop.js] 確定忘記技能？
-- [shop/adventure_shop.js, shop/magic_shop.js] 確定要忘記嗎？
-- [shop/adventure_shop.js, shop/magic_shop.js] 確認忘記
-- [guard_quest] 請先登入角色
+- [shop/shop_ui_shared.js] 暴擊精修 Lv1
+- [shop/trade_shop_core.js] 確定兌換？
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 確定寄賣？
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 確定領取寄賣售價？
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 確定購買玩家寄賣？
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 確認收回
+- [shop/player_commission.js] 確認發佈
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 確認領取
+- [shop/pet_consign.js] 賣家 ${truncate(c.sellerCharName, 8)} · ${formatRemainingTime(c.remainingMs)}
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 賣家：${entry.sellerCharName ||
+- [shop/trade_shop_core.js, shop/weapon_shop.js] 賣家：${truncateShopText(entry.sellerCharName ||
+- [skill.name] 鞋子制作
 - [battle/main.js] 戰鬥結束，結果: ${win ?
+- [shop/bank_shop.js, shop/pet_consign.js, shop/player_commission.js, shop/trade_shop_core.js, shop/weapon_shop.js] 操作失敗
+- [battle/main.js] 橙圈
+- [battle/main.js] 親和 x${affinityMult}
+- [battle/main.js] 親和x${p.affinityMult}
+- [shop/player_commission.js] 選擇樣板物品
+- [skill.name] 頭盔制作
+- [battle/main.js] 擊飛
 - [battle/main.js] 擊殺 +${killExp}
+- [battle/main.js] 擊殺 +${petKillExp}
+- [shop/trade_shop_core.js] 獲得 ×${totalReward}
+- [shop/trade_shop_core.js] 總價
 - [shop/adventure_quest.js] 聲望 ${rep}
+- [shop/bank_shop.js] 點持有寵存入 · 點銀行格取出 · ↓ 離開
+- [skill.name] 獵皮
 - [battle/main.js] 寵物 +${mine.petExp} EXP
-- [battle/main.js] 寵物 ${summary.petName}　+${summary.petExp} EXP（${summary.petKills} 擊殺）
-- [battle/main.js] 寵物 ${summary.petName}　+0 EXP
+- [shop/windmill_shop.js, battle/main.js] 寵物天梯
+- [battle/main.js] 寵物天梯：${resultText}${goldNote}
+- [skill.name] 寵物召喚
 - [battle/main.js] 寵物結算失敗:
+- [skill.name] 寵物親和
+- [battle/main.js] 寵物親和 x${summary.affinityMult}
+- [shop/player_commission.js] 繳交（+${pay}G）
+- [shop/player_commission.js] 繳交失敗
+- [shop/player_commission.js] 繳交數量
+- [shop/trade_shop_core.js] 藥水／封印球
 - [guard_quest] 願意給 ${npc.id} 一樽摩拉村井水嗎？\n（完成可獲 ${REWARD_GOLD}G，每日一次）
 - [shop/adventure_shop.js, shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] 類型：${entry.category ===
-- [guard_quest] 讀取任務資料失敗
-- [shop/adventure_quest.js, shop/adventure_shop.js] F級討伐委託
-- [shop/well_shop.js] G/樽
-- [shop/adventure_quest.js] ℹ️ 今日已完成此任務
-- [shop/adventure_shop.js, shop/magic_shop.js, shop/trade_shop_core.js, shop/weapon_shop.js] ℹ️ 功能未開放
-- [shop/hospital.js] ℹ️ 無需治療
-- [battle/main.js] MP 不足，自動結束採集
+- [shop/shop_ui_shared.js] 類型：寵物技能升級卷
+- [NPC.id] 寶箱幽靈
+- [shop/player_commission.js] 欄位已滿
+- [skill.name] 魔力藥製造
+- [shop/shop_ui_shared.js] 魔法精修 Lv1
+- [shop/bank_shop.js] 歡迎光臨村落銀行。
+- [NPC.line] 聽我講清楚先～
+- [shop/shop_ui_shared.js] 體力精修 Lv1
+- [skill.name] 體力藥製造
+- [shop/pet_consign.js] 體型 ${Number(c.scale || 1).toFixed(2)}
+- [shop/player_commission.js] COMPLETE · 可領取
+- [shop/shop_ui_shared.js] HP上限 +${range.hp[0]}–${range.hp[1]}
 - [battle/main.js] MP 不足（需要 ${mp}）
+- [shop/shop_ui_shared.js] MP上限 +${range.mp[0]}–${range.mp[1]}

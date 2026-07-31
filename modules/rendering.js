@@ -594,6 +594,12 @@ export async function handleNpcClick(npc) {
             return;
         }
 
+        if (npc.action === 'rebirth_sage') {
+            const { handleRebirthSageClick } = await import('./rebirth_sage.js');
+            await handleRebirthSageClick(npc);
+            return;
+        }
+
         const lines = npc.lines || [];
         playNpcLines(npc, lines);
     } catch {
@@ -605,7 +611,7 @@ const petRenderer = new PetRenderer();
 const resolvePetScale = (pet) => {
     const n = Number(pet?.scale);
     const safe = Number.isFinite(n) ? n : 1;
-    return Math.max(0.5, Math.min(2.5, safe));
+    return Math.max(0.3, Math.min(2.5, safe));
 };
 
 // 🌀 map003 傳送陣 (48–49, 25–26) 藍色魔法陣粒子

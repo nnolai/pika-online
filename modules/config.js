@@ -58,7 +58,13 @@ export const skinWebPMap = {
 // --- NPC 資料 ---
 export const npcs = [
     { id: "村長", gx: 27, gy: 23, icon_id: 24, flipX: true, color: "#e91e63", msg: "", msgTime: 0, action: "village_chief_gift", lines: [] },
-    { id: "神秘商人", gx: 23, gy: 24, color: "#9c27b0", msg: "", msgTime: 0, lines: ["想買啲稀有道具嗎？"] },
+    { id: "轉生賢者", gx: 22, gy: 23, icon_id: 5, flipX: false, color: "#6a1b9a", msg: "", msgTime: 0, action: "rebirth_sage", lines: [
+        "冒險者……當你突破第 50 級，",
+        "便可回來找我轉生。",
+        "等級會回到 1，經驗清空，",
+        "但會留下轉生加點……",
+        "（超過 50 的等級差，可累積到 BP。）"
+    ] },
     { id: "教練", gx: 25, gy: 21, color: "#4caf50", msg: "", msgTime: 0, lines: ["你想學習亂射技能嗎？(答 yes)"] },
     { id: "賣井水的丫蒙", gx: 34, gy: 22, icon_id: 55, flipX: true, color: "#0288d1", msg: "", msgTime: 0, action: "well_shop", lines: ["要買啲犘拉村井水嗎？每樽 5G～"] },
     { id: "北門守衛丫義", gx: 26, gy: 2, icon_id: 3, flipX: true, color: "#546e7a", msg: "", msgTime: 0, action: "guard_water", questKey: "guard_north" },

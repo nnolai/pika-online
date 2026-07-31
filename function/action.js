@@ -239,6 +239,8 @@ function initActionSystem() {
                 '<div class="action-menu-item" onclick="ActionSystem.action(\'加入好友\')">➕ 加入好友</div>' +
                 '<div class="action-menu-item" onclick="ActionSystem.action(\'提出交易\')">💱 提出交易</div>' +
                 '<div class="action-menu-item" onclick="ActionSystem.action(\'對戰玩家\')">⚔️ 對戰玩家</div>' +
+                '<div class="action-menu-item" onclick="ActionSystem.action(\'Discord\')">💬 Discord</div>' +
+                '<div class="action-menu-item" onclick="ActionSystem.action(\'Bug回報\')">🐛 Bug回報</div>' +
                 '<div class="action-menu-item" style="text-align:center; margin-top:8px; font-size:11px;" onclick="ActionSystem.close()">[ 關閉 ]</div>';
         },
 
@@ -300,6 +302,12 @@ function initActionSystem() {
                     ? '（你的隊伍將全員參戰）'
                     : '';
                 alert(`【切磋模式】請點擊其他玩家發起切磋${teamHint}。若對方在隊伍中，對方全隊也會參戰（不結算 HP/MP/EXP）`);
+                this.close();
+            } else if (type === 'Discord') {
+                window.open('https://discord.com/channels/1528956831001481440/1528956831823827196', '_blank', 'noopener,noreferrer');
+                this.close();
+            } else if (type === 'Bug回報') {
+                window.open('https://discord.com/channels/1528956831001481440/1529022991097135196', '_blank', 'noopener,noreferrer');
                 this.close();
             } else {
                 this.close();

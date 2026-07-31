@@ -19,7 +19,15 @@ function bustQuestModuleCache(reason) {
 }
 
 const EXPECTED_QUEST_SCHEMA = 2;
-const EXPECTED_QUEST_COUNT = 38;
+const EXPECTED_QUEST_COUNT = 78;
+
+/** 任務定義用 price / npcId；狀態 API 會補 reward / monsterId */
+function questReward(q) {
+    return Number(q?.reward ?? q?.price) || 0;
+}
+function questMonsterId(q) {
+    return q?.monsterId ?? q?.npcId;
+}
 
 const API_BASE = 'https://molai.mycloudnas.com:3001';
 
@@ -239,7 +247,8 @@ function drawZoomInfoBlock(ctx, layout, q, shop, completed, locked) {
 
     ctx.fillStyle = dimmed ? '#70543e' : '#8b4513';
     ctx.font = 'bold 12px Georgia';
-    ctx.fillText(`報酬 ${q.reward}G  ·  +${q.reward} 聲望`, cx, layout.infoY + 48);
+    const reward = questReward(q);
+    ctx.fillText(`報酬 ${reward}G  ·  +${reward} 聲望`, cx, layout.infoY + 48);
     if (q.type === 'regular' && !locked && !completed) {
         ctx.fillStyle = '#5a6a4a';
         ctx.font = '10px "Microsoft JhengHei"';
@@ -277,7 +286,7 @@ function drawZoomQuestCard(ctx, shop, W, q, completed, locked, canSubmit) {
     ctx.save();
     ctx.translate(layout.portraitX + ps / 2, layout.portraitY + ps / 2);
     if (locked) ctx.filter = 'grayscale(85%)';
-    drawPetStaticFrame(ctx, q.monsterId, ps / 96, false);
+    drawPetStaticFrame(ctx, questMonsterId(q), ps / 96, false);
     ctx.restore();
 
     drawZoomInfoBlock(ctx, layout, q, shop, completed, locked);
@@ -389,7 +398,7 @@ function drawWantedPoster(ctx, x, y, w, h, quest, shop, options = {}) {
     ctx.strokeRect(-portraitDraw / 2, portraitY, portraitDraw, portraitDraw);
     ctx.save();
     ctx.translate(0, portraitY + portraitDraw / 2);
-    drawPetStaticFrame(ctx, quest.monsterId, portraitDraw / 96, false);
+    drawPetStaticFrame(ctx, questMonsterId(quest), portraitDraw / 96, false);
     ctx.restore();
 
     const afterPortrait = portraitY + portraitDraw;
@@ -408,7 +417,7 @@ function drawWantedPoster(ctx, x, y, w, h, quest, shop, options = {}) {
 
     ctx.fillStyle = dimmed ? '#70543e' : '#8b4513';
     ctx.font = 'bold 9px Georgia';
-    ctx.fillText(`💰 ${quest.reward}G`, 0, afterPortrait + 28);
+    ctx.fillText(`💰 ${questReward(quest)}G`, 0, afterPortrait + 28);
 
     const badge = quest.type === 'daily' ? '每日' : '日常';
     ctx.fillStyle = quest.type === 'daily' ? 'rgba(139, 69, 19, 0.85)' : 'rgba(60, 90, 60, 0.85)';
@@ -632,10 +641,19 @@ async function executeTurnIn(shop, questKey) {
         }
         shop.playCoinSound();
         shop.shopGold = data.gold;
+        if (window.player) {
+            if (data.gold != null) window.player.gold = data.gold;
+            if (data.reputation != null) window.player.reputation = data.reputation;
+            if (data.advRank != null) window.player.adv_rank = data.advRank;
+            if (data.rankLabel && window.player.show_adv_title) {
+                window.player.adv_title = data.rankLabel;
+            }
+        }
+        const gained = data.reward ?? 0;
         if (data.rankUp) {
-            shop.showToast(`🎉 恭喜晉升 ${data.rankLabel}！+${data.reward}G`);
+            shop.showToast(`🎉 恭喜晉升 ${data.rankLabel}！+${gained}G`);
         } else {
-            shop.showToast(`✅ 提交成功 +${data.reward}G（+${data.reward} 聲望）`);
+            shop.showToast(`✅ 提交成功 +${gained}G（+${gained} 聲望）`);
         }
         closeAdventureQuestZoom();
         await loadAdventureQuestStatus(shop);

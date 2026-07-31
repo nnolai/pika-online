@@ -2380,7 +2380,10 @@ export class SkillParticleEngine {
 
     _tick() {
         const now = performance.now();
-        const dt = Math.min((now - this._lastTime) / 1000, 0.05);
+        const spd = typeof window.getBattlePlaybackSpeed === 'function'
+            ? window.getBattlePlaybackSpeed()
+            : Math.max(1, Math.min(3, Math.floor(Number(window.battlePlaybackSpeed) || 1)));
+        const dt = Math.min((now - this._lastTime) / 1000, 0.05) * spd;
         this._lastTime = now;
         this.elapsed += dt * 1000;
 

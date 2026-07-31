@@ -80,6 +80,14 @@ export const ADVENTURE_C_QUESTS = [
     { questKey: 'adv_c_daily_214', type: 'daily', itemId: 214, qty: 10, reward: 700, monsterId: 14, itemName: '劇毒磨菇印記', requiredRank: 4 },
     { questKey: 'adv_c_daily_230', type: 'daily', itemId: 230, qty: 10, reward: 700, monsterId: 30, itemName: '金屬甲蟲印記', requiredRank: 4 },
     { questKey: 'adv_c_daily_237', type: 'daily', itemId: 237, qty: 10, reward: 700, monsterId: 37, itemName: '熔岩犬印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_215', type: 'daily', itemId: 215, qty: 10, price: 800, npcId: 15, itemName: '翠綠豌豆射手印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_231', type: 'daily', itemId: 231, qty: 10, price: 800, npcId: 31, itemName: '狂暴灰熊印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_238', type: 'daily', itemId: 238, qty: 10, price: 800, npcId: 38, itemName: '潮汐海豹印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_222', type: 'daily', itemId: 222, qty: 10, price: 800, npcId: 22, itemName: '鎧甲獨角仙印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_232', type: 'daily', itemId: 232, qty: 10, price: 900, npcId: 32, itemName: '疾風之狼印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_225', type: 'daily', itemId: 225, qty: 10, price: 900, npcId: 25, itemName: '噴火蟻印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_233', type: 'daily', itemId: 233, qty: 10, price: 900, npcId: 33, itemName: '雪地白狐印記', requiredRank: 4 },
+    { questKey: 'adv_c_daily_253', type: 'daily', itemId: 253, qty: 10, price: 900, npcId: 53, itemName: '潮汐浪狗印記', requiredRank: 4 },
     { questKey: 'adv_c_reg_229', type: 'regular', itemId: 229, qty: 10, reward: 300, monsterId: 29, itemName: '潛水龍蝨印記', requiredRank: 4 },
     { questKey: 'adv_c_reg_223', type: 'regular', itemId: 223, qty: 10, reward: 300, monsterId: 23, itemName: '鐮刀螳螂印記', requiredRank: 4 },
     { questKey: 'adv_c_reg_224', type: 'regular', itemId: 224, qty: 10, reward: 300, monsterId: 24, itemName: '冰晶蟬印記', requiredRank: 4 },
@@ -88,7 +96,46 @@ export const ADVENTURE_C_QUESTS = [
     { questKey: 'adv_c_reg_214', type: 'regular', itemId: 214, qty: 10, reward: 350, monsterId: 14, itemName: '劇毒磨菇印記', requiredRank: 4 },
     { questKey: 'adv_c_reg_230', type: 'regular', itemId: 230, qty: 10, reward: 350, monsterId: 30, itemName: '金屬甲蟲印記', requiredRank: 4 },
     { questKey: 'adv_c_reg_237', type: 'regular', itemId: 237, qty: 10, reward: 350, monsterId: 37, itemName: '熔岩犬印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_215', type: 'regular', itemId: 215, qty: 10, price: 400, npcId: 15, itemName: '翠綠豌豆射手印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_231', type: 'regular', itemId: 231, qty: 10, price: 400, npcId: 31, itemName: '狂暴灰熊印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_238', type: 'regular', itemId: 238, qty: 10, price: 400, npcId: 38, itemName: '潮汐海豹印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_222', type: 'regular', itemId: 222, qty: 10, price: 400, npcId: 22, itemName: '鎧甲獨角仙印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_232', type: 'regular', itemId: 232, qty: 10, price: 450, npcId: 32, itemName: '疾風之狼印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_225', type: 'regular', itemId: 225, qty: 10, price: 450, npcId: 25, itemName: '噴火蟻印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_233', type: 'regular', itemId: 233, qty: 10, price: 450, npcId: 33, itemName: '雪地白狐印記', requiredRank: 4 },
+    { questKey: 'adv_c_reg_253', type: 'regular', itemId: 253, qty: 10, price: 450, npcId: 53, itemName: '潮汐浪狗印記', requiredRank: 4 },
 ];
 
-export const ADVENTURE_QUEST_TIERS = [ADVENTURE_C_QUESTS, ADVENTURE_D_QUESTS, ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
+
+export const ADVENTURE_B_QUESTS = [
+    { questKey: 'adv_b_daily_226', type: 'daily', itemId: 226, qty: 10, price: 1000, npcId: 26, itemName: '幻紫蝴蝶印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_213', type: 'daily', itemId: 213, qty: 10, price: 1000, npcId: 13, itemName: '烈焰食人花印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_236', type: 'daily', itemId: 236, qty: 10, price: 1000, npcId: 36, itemName: '幻影豹印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_246', type: 'daily', itemId: 246, qty: 10, price: 1000, npcId: 46, itemName: '翡翠幼龍印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_248', type: 'daily', itemId: 248, qty: 10, price: 1100, npcId: 48, itemName: '冰霜之翼印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_234', type: 'daily', itemId: 234, qty: 10, price: 1100, npcId: 34, itemName: '劍齒虎印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_247', type: 'daily', itemId: 247, qty: 10, price: 1100, npcId: 47, itemName: '烈陽龍印記', requiredRank: 5 },
+    { questKey: 'adv_b_daily_240', type: 'daily', itemId: 240, qty: 10, price: 1100, npcId: 40, itemName: '智慧之猿印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_226', type: 'regular', itemId: 226, qty: 10, price: 500, npcId: 26, itemName: '幻紫蝴蝶印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_213', type: 'regular', itemId: 213, qty: 10, price: 500, npcId: 13, itemName: '烈焰食人花印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_236', type: 'regular', itemId: 236, qty: 10, price: 500, npcId: 36, itemName: '幻影豹印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_246', type: 'regular', itemId: 246, qty: 10, price: 500, npcId: 46, itemName: '翡翠幼龍印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_248', type: 'regular', itemId: 248, qty: 10, price: 550, npcId: 48, itemName: '冰霜之翼印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_234', type: 'regular', itemId: 234, qty: 10, price: 550, npcId: 34, itemName: '劍齒虎印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_247', type: 'regular', itemId: 247, qty: 10, price: 550, npcId: 47, itemName: '烈陽龍印記', requiredRank: 5 },
+    { questKey: 'adv_b_reg_240', type: 'regular', itemId: 240, qty: 10, price: 550, npcId: 40, itemName: '智慧之猿印記', requiredRank: 5 },
+];
+
+export const ADVENTURE_A_QUESTS = [
+    { questKey: 'adv_a_daily_212', type: 'daily', itemId: 212, qty: 10, price: 1200, npcId: 12, itemName: '枯木衛兵印記', requiredRank: 6 },
+    { questKey: 'adv_a_daily_239', type: 'daily', itemId: 239, qty: 10, price: 1200, npcId: 39, itemName: '雷鳴金剛印記', requiredRank: 6 },
+    { questKey: 'adv_a_daily_208', type: 'daily', itemId: 208, qty: 10, price: 1200, npcId: 8, itemName: '異教徒印記', requiredRank: 6 },
+    { questKey: 'adv_a_daily_252', type: 'daily', itemId: 252, qty: 10, price: 1200, npcId: 52, itemName: '幻影狼印記', requiredRank: 6 },
+    { questKey: 'adv_a_reg_212', type: 'regular', itemId: 212, qty: 10, price: 600, npcId: 12, itemName: '枯木衛兵印記', requiredRank: 6 },
+    { questKey: 'adv_a_reg_239', type: 'regular', itemId: 239, qty: 10, price: 600, npcId: 39, itemName: '雷鳴金剛印記', requiredRank: 6 },
+    { questKey: 'adv_a_reg_208', type: 'regular', itemId: 208, qty: 10, price: 600, npcId: 8, itemName: '異教徒印記', requiredRank: 6 },
+    { questKey: 'adv_a_reg_252', type: 'regular', itemId: 252, qty: 10, price: 600, npcId: 52, itemName: '幻影狼印記', requiredRank: 6 },
+];
+
+export const ADVENTURE_QUEST_TIERS = [ADVENTURE_A_QUESTS, ADVENTURE_B_QUESTS, ADVENTURE_C_QUESTS, ADVENTURE_D_QUESTS, ADVENTURE_E_QUESTS, ADVENTURE_F_QUESTS];
 export const ADVENTURE_ALL_QUESTS = ADVENTURE_QUEST_TIERS.flat();

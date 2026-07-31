@@ -137,6 +137,23 @@ function blueGlow(tx, ty, gy, delay, lv, scale = 1) {
     ];
 }
 
+function greenGlow(tx, ty, gy, delay, lv, scale = 1) {
+    const s = scale;
+    return [
+        luxeNova(tx, ty - 5, gy, '#22cc66', '#88ffaa', (38 + lv * 7) * s, delay, 0.55),
+        ...burst(lvN(12, 2, lv), () => {
+            const a = rand(0, TAU);
+            return makeParticle({
+                type: 'spark', x: tx, y: ty,
+                vx: Math.cos(a) * rand(3, 10) * s, vy: Math.sin(a) * rand(3, 10) * s,
+                life: 0.7, maxLife: 0.7, delay: delay + rand(0, 0.06),
+                color: pick(['#33dd77', '#66ff99', '#aaffcc', '#ffffff', '#00ff88']),
+                glow: 10 + lv, groundY: gy, z: rand(8, 30)
+            });
+        })
+    ];
+}
+
 function powerSlashImpact(tx, ty, gy, angle, delay, lv, scale = 1) {
     const s = scale;
     const len = (110 + lv * 12) * s;
@@ -263,6 +280,26 @@ regV2('ml_v2_power_slash', (cx, cy, ctx) => {
         particles, duration: Math.ceil((techRelease + 0.85) * 1000),
         shake: 16 + m.lv * 1.5,
         flash: 0.22 + m.lv * 0.02
+    };
+});
+
+regV2('ml_v2_armor_break', (cx, cy, ctx) => {
+    const m = mgCtx(cx, cy, ctx);
+    m.scale *= TECH_FX_BOOST;
+    const t = techRelease;
+    const ox = rand(-8, 8);
+    const oy = rand(-6, 8);
+    const particles = [
+        ...normalAttackHit(m.cx + ox, m.groundY + oy, m.groundY, t, m.lv, null, m.scale),
+        ...greenGlow(m.cx + ox, m.groundY + oy, m.groundY, t + 0.04, m.lv, m.scale),
+        ...greenGlow(m.cx, m.groundY, m.groundY, t + 0.1, m.lv, m.scale * 0.85),
+    ];
+    if (m.advantage) particles.push(...elementGlow(m.cx, m.groundY, m.groundY, t + 0.15, m.lv, '#ffcc00', '#ffffaa'));
+    return {
+        particles,
+        duration: Math.ceil((techRelease + 0.85) * 1000),
+        shake: 8 + Math.min(m.lv, 5),
+        flash: 0.1 + m.lv * 0.008,
     };
 });
 
@@ -591,6 +628,7 @@ export function getV2MagicStrikeMs(effectId) {
 export const V2_NAMES = {
     ml_v2_combo: '連擊',
     ml_v2_power_slash: '強力斬',
+    ml_v2_armor_break: '破防擊',
     ml_v2_qi_bullet: '氣功彈',
     ml_v2_counter_stance: '反擊',
     ml_v2_flash_strike: '閃擊',
@@ -605,6 +643,7 @@ export const V2_NAMES = {
 export const V2_EFFECT_LIST = [
     { id: 'ml_v2_combo', name: '連擊', category: '⚔ 鬥技', element: null, usesLevel: true },
     { id: 'ml_v2_power_slash', name: '強力斬', category: '⚔ 鬥技', element: null, usesLevel: true },
+    { id: 'ml_v2_armor_break', name: '破防擊', category: '⚔ 鬥技', element: null, usesLevel: true },
     { id: 'ml_v2_qi_bullet', name: '氣功彈', category: '⚔ 鬥技', element: null, usesLevel: true },
     { id: 'ml_v2_counter_stance', name: '反擊', category: '⚔ 鬥技', element: null, usesLevel: true },
     { id: 'ml_v2_flash_strike', name: '閃擊', category: '⚔ 鬥技', element: null, usesLevel: true },
@@ -824,7 +863,11 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
         if (!this.active) return;
         this._refreshBattleAnchors();
         this._syncExtraMagicTargets();
-        const step = Math.min(Math.max(dt > 0 ? dt : (1 / 60), 0), 0.05);
+        const spd = typeof window.getBattlePlaybackSpeed === 'function'
+            ? window.getBattlePlaybackSpeed()
+            : Math.max(1, Math.min(3, Math.floor(Number(window.battlePlaybackSpeed) || 1)));
+        // Cap raw frame dt first, then apply 1x/2x/3x so low FPS still reaches full speedup.
+        const step = Math.min(Math.max(dt > 0 ? dt : (1 / 60), 0), 0.05) * spd;
         this.elapsed += step * 1000;
         this._update(step);
         this._maybeFireStrike();
@@ -1027,7 +1070,10 @@ export class V2SkillParticleEngine extends LuxeParticleEngine {
 
     _tick() {
         const now = performance.now();
-        const dt = Math.min((now - this._lastTime) / 1000, 0.05);
+        const spd = typeof window.getBattlePlaybackSpeed === 'function'
+            ? window.getBattlePlaybackSpeed()
+            : Math.max(1, Math.min(3, Math.floor(Number(window.battlePlaybackSpeed) || 1)));
+        const dt = Math.min((now - this._lastTime) / 1000, 0.05) * spd;
         this._lastTime = now;
         this.elapsed += dt * 1000;
         this._update(dt);

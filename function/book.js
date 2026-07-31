@@ -291,15 +291,26 @@ function initBookSystem() {
 
         .mora-shop-grid {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 6px;
             background: linear-gradient(to bottom, #d2c1a7, #c4b195);
             padding: 8px;
             border: 2px solid #8a6f48;
             border-radius: 8px;
             box-shadow: inset 0 3px 6px rgba(0,0,0,0.15);
-            max-height: 340px;
+            width: 100%;
+            max-width: 100%;
+            max-height: min(360px, 55vh);
+            overflow-x: hidden;
             overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            box-sizing: border-box;
+        }
+        .mora-shop-grid::-webkit-scrollbar { width: 7px; }
+        .mora-shop-grid::-webkit-scrollbar-thumb {
+            background: rgba(92, 58, 33, 0.45);
+            border-radius: 4px;
         }
         .mora-shop-cell {
             background: linear-gradient(to bottom, rgba(210,195,165,0.7), rgba(230,215,190,0.85));
@@ -309,16 +320,21 @@ function initBookSystem() {
             cursor: pointer;
             text-align: center;
             min-height: 96px;
+            min-width: 0;
+            max-width: 100%;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: flex-start;
             gap: 3px;
+            box-sizing: border-box;
+            overflow: hidden;
         }
         .mora-shop-cell:hover { border-color: #e67e22; box-shadow: 0 0 5px rgba(230,126,34,0.4); }
         .mora-shop-icon {
             width: 44px;
             height: 44px;
+            flex-shrink: 0;
             background: linear-gradient(to bottom, rgba(195,180,150,0.55), rgba(220,205,180,0.65));
             border-radius: 6px;
             display: flex;
@@ -334,17 +350,24 @@ function initBookSystem() {
             font-weight: bold;
             color: #2b1a0a;
             line-height: 1.2;
+            width: 100%;
             max-width: 100%;
             overflow: hidden;
             display: -webkit-box;
             -webkit-line-clamp: 2;
             -webkit-box-orient: vertical;
+            word-break: break-word;
         }
         .mora-shop-price {
-            font-size: 11px;
+            font-size: 10px;
             font-weight: bold;
             color: #b15b00;
             font-family: Georgia, serif;
+            line-height: 1.35;
+            width: 100%;
+            max-width: 100%;
+            word-break: break-word;
+            overflow-wrap: anywhere;
         }
         
         /* 📜 典藏古典功能鈕 */
@@ -752,7 +775,9 @@ function initBookSystem() {
             slotElem: null
         },
         _activeChatFriendId: null,
+        _friendsView: null, // 'list' | 'chat' | null
         _friendsList: [],
+        _friendUnreadTotal: 0,
         FRIEND_MAX: 30,
 
         _getSkinId: function(skinId) {
@@ -1175,7 +1200,8 @@ function initBookSystem() {
         calcPetAbsoluteBP: function(pet) {
             const pack = this.getPetRefinementPack(pet);
             if (pack) return pack.refinedBP;
-            const totalBP = 40 + ((pet.level || 1) - 1) * 5;
+            const rebirthBonus = Math.max(0, Number(pet.rebirth_bp) || 0);
+            const totalBP = 40 + ((pet.level || 1) - 1) * 5 + rebirthBonus;
             const growth = pet.bp || { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 };
             const sum = Object.values(growth).reduce((a, b) => a + b, 0) || 1;
             const abs = {};
@@ -1200,12 +1226,45 @@ function initBookSystem() {
 
         calculatePetCombatStats: function(pet) {
             const pack = this.getPetRefinementPack(pet);
-            const bp = pack ? pack.refinedBP : this.calcPetAbsoluteBP(pet);
-            const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
             const f = Math.floor;
-            const atk = f(20 + v + s * 3 + t * 0.5 + a * 0.5 + m * 1.5);
-            const def = f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75);
-            const agi = f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75);
+            let maxHp, maxMp, atk, def, agi;
+            // pack.stats 已含體型倍率（只乘純 BP，精修之後再加）
+            if (pack?.stats) {
+                maxHp = Number(pack.stats.hp) || 0;
+                maxMp = Number(pack.stats.mp) || 0;
+                atk = Number(pack.stats.atk) || 0;
+                def = Number(pack.stats.def) || 0;
+                agi = Number(pack.stats.agi) || 0;
+            } else {
+                const bp = this.calcPetAbsoluteBP(pet);
+                const v = bp.vit || 0, s = bp.str || 0, t = bp.tgh || 0, a = bp.agi || 0, m = bp.mag || 0;
+                const pure = {
+                    hp: f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m),
+                    mp: f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20),
+                    atk: f(20 + v + s * 3 + t * 0.5 + a * 0.5 + m * 1.5),
+                    def: f(v + s * 0.5 + t * 3 + a * 0.5 + m * 0.75),
+                    agi: f(v + s * 0.5 + t * 0.5 + a * 3 + m * 0.75),
+                };
+                const scale = this.normalizePetScale(pet?.scale);
+                let sized = pure;
+                if (scale > 1) {
+                    sized = {
+                        ...pure,
+                        atk: f(pure.atk + pure.atk * (scale - 1)),
+                        hp: f(pure.hp + pure.hp * (scale - 1)),
+                    };
+                } else if (scale < 1 && scale > 0) {
+                    sized = {
+                        ...pure,
+                        agi: f(pure.agi + pure.agi * ((1 / scale) - 1)),
+                    };
+                }
+                maxHp = sized.hp;
+                maxMp = sized.mp;
+                atk = sized.atk;
+                def = sized.def;
+                agi = sized.agi;
+            }
             const minDmg = Math.max(1, f(atk * 0.1));
             const refAgi = 40;
             const hitBonus = pack?.pctBonus?.hit || 0;
@@ -1213,8 +1272,8 @@ function initBookSystem() {
             const hitVsRef = this.calcPhysicalHitRate(agi, refAgi, 0, hitBonus);
             const beHitVsRef = this.calcPhysicalHitRate(refAgi, agi, evadeBonus, 0);
             return {
-                maxHp: f(50 + v * 10 + s * 2 + t * 2 + a * 2 + m),
-                maxMp: f(20 + v * 2 + s * 2 + t * 2 + a * 2 + m * 20),
+                maxHp,
+                maxMp,
                 atk,
                 def,
                 agi,
@@ -1266,13 +1325,13 @@ function initBookSystem() {
         normalizePetScale: function(rawScale) {
             const n = Number(rawScale);
             const safe = Number.isFinite(n) ? n : 1;
-            return Math.max(0.5, Math.min(2.5, Number(safe.toFixed(2))));
+            return Math.max(0.3, Math.min(2.5, Number(safe.toFixed(2))));
         },
 
         getPetSizeLabel: function(pet) {
             const scale = this.normalizePetScale(pet?.scale);
             const labels = ['超細粒', '極細', '好細', '偏細', '中細', '中等', '中大', '偏大', '巨大', '超巨'];
-            const ratio = (scale - 0.5) / 2.0;
+            const ratio = (scale - 0.3) / 2.2;
             const idx = Math.max(0, Math.min(9, Math.floor(ratio * 10)));
             return { label: labels[idx], level: idx + 1, scale };
         },
@@ -1297,6 +1356,7 @@ function initBookSystem() {
                 const fallbackNames = {
                     ml_v2_combo: '連擊',
                     ml_v2_power_slash: '強力斬',
+                    ml_v2_armor_break: '破防擊',
                     ml_v2_counter_stance: '主動反擊',
                     ml_v2_flash_strike: '閃擊',
                     ml_v2_position_guard: '位置保護',
@@ -1323,6 +1383,7 @@ function initBookSystem() {
                 const label = dbName ? `${dbName} Lv${lv}` : `${skillKey} Lv${lv}`;
                 const isMagic = skillKey.startsWith('ml_v2_magic_') || skillKey.startsWith('ml_v2_group_magic_');
                 const isTechnique = skillKey === 'ml_v2_combo' || skillKey === 'ml_v2_power_slash'
+                    || skillKey === 'ml_v2_armor_break'
                     || skillKey === 'ml_v2_counter_stance'
                     || skillKey === 'ml_v2_flash_strike'
                     || skillKey === 'ml_v2_position_guard'
@@ -1408,6 +1469,8 @@ function initBookSystem() {
 
         renderMainMenu: function() {
             this.petAnimationManager.stop();
+            this._friendsView = null;
+            this._activeChatFriendId = null;
             document.getElementById('parchment-menu').innerHTML = 
                 '<div class="menu-title">📜 ' + _tx('冒險手冊') + '</div>' +
                 '<div class="menu-item" id="book-menu-status" onclick="BookSystem.action(\'人物狀態\')">👤 ' + _tx('人物狀態') + '</div>' +
@@ -2236,6 +2299,11 @@ function initBookSystem() {
                 return;
             }
 
+            if (Number.isFinite(Number(ctx.dbData?.petScaleDelta)) && Number(ctx.dbData.petScaleDelta) !== 0) {
+                await this.usePetScaleItemFromDetail();
+                return;
+            }
+
             if (window.isBattling || window.isInTrade) return alert('目前無法使用');
 
             const username = this.getUsername();
@@ -2325,16 +2393,30 @@ function initBookSystem() {
         },
 
         MORA_SHOP_CATALOG: [
-            { itemId: 800, price: 5000 },
+            { itemId: 800, price: 5000, listPrice: 10000 },
             { itemId: 801, price: 3000 },
             { itemId: 802, price: 3000 },
             { itemId: 803, price: 3000 },
             { itemId: 804, price: 3000 },
-            { itemId: 741, price: 10000 },
-            { itemId: 742, price: 10000 },
-            { itemId: 743, price: 10000 },
-            { itemId: 744, price: 10000 },
+            { itemId: 805, price: 10000 },
+            { itemId: 806, price: 10000 },
+            { itemId: 741, price: 10000, listPrice: 20000 },
+            { itemId: 742, price: 10000, listPrice: 20000 },
+            { itemId: 743, price: 10000, listPrice: 20000 },
+            { itemId: 744, price: 10000, listPrice: 20000 },
         ],
+
+        formatMoraShopPriceHtml: function(entry) {
+            const price = Number(entry?.price) || 0;
+            const listPrice = Number(entry?.listPrice) || 0;
+            if (listPrice > price && price > 0) {
+                return '<span style="text-decoration:line-through;color:#8d6e63;margin-right:4px;">'
+                    + listPrice.toLocaleString() + 'G</span>'
+                    + '<span style="color:#c0392b;font-weight:bold;">' + price.toLocaleString() + 'G</span>'
+                    + '<span style="margin-left:4px;color:#c0392b;font-size:10px;font-weight:bold;">50% OFF</span>';
+            }
+            return price.toLocaleString() + 'G';
+        },
 
         renderMoraShopPage: async function() {
             this.petAnimationManager.stop();
@@ -2353,6 +2435,7 @@ function initBookSystem() {
             this.moraShopGold = gold;
 
             let cells = '';
+            const self = this;
             this.MORA_SHOP_CATALOG.forEach(function(entry, idx) {
                 const info = typeof window.getItemInfo === 'function'
                     ? window.getItemInfo(String(entry.itemId))
@@ -2362,7 +2445,7 @@ function initBookSystem() {
                     '<div class="mora-shop-cell" data-mora-idx="' + idx + '" onclick="BookSystem.showMoraShopItemDetail(' + idx + ')">' +
                         '<div class="mora-shop-icon" id="mora-shop-icon-' + idx + '"></div>' +
                         '<div class="mora-shop-name">' + name + '</div>' +
-                        '<div class="mora-shop-price">' + entry.price.toLocaleString() + 'G</div>' +
+                        '<div class="mora-shop-price">' + self.formatMoraShopPriceHtml(entry) + '</div>' +
                     '</div>';
             });
 
@@ -2421,13 +2504,14 @@ function initBookSystem() {
             this.moraShopBuyIndex = catalogIndex;
             const panel = document.getElementById('mora-shop-detail');
             if (!panel) return;
+            const priceHtml = this.formatMoraShopPriceHtml(data.entry);
             panel.style.display = 'block';
             panel.innerHTML =
                 '<div class="item-detail-header">' +
                     '<div class="item-detail-icon" id="mora-detail-icon"></div>' +
                     '<div>' +
                         '<div class="item-detail-name">' + data.name + '</div>' +
-                        '<div style="font-size:11px;color:#b15b00;font-weight:bold;">售價 ' + data.entry.price.toLocaleString() + 'G</div>' +
+                        '<div style="font-size:11px;color:#b15b00;font-weight:bold;">售價 ' + priceHtml + '</div>' +
                     '</div>' +
                 '</div>' +
                 '<div class="item-detail-desc">' + data.description + '</div>' +
@@ -2447,13 +2531,14 @@ function initBookSystem() {
             if (!data) return;
             const panel = document.getElementById('mora-shop-detail');
             if (!panel) return;
+            const priceHtml = this.formatMoraShopPriceHtml(data.entry);
             panel.style.display = 'block';
             panel.innerHTML =
                 '<div class="item-detail-header">' +
                     '<div class="item-detail-icon" id="mora-detail-icon"></div>' +
                     '<div>' +
                         '<div class="item-detail-name">' + data.name + '</div>' +
-                        '<div style="font-size:11px;color:#b15b00;font-weight:bold;">售價 ' + data.entry.price.toLocaleString() + 'G</div>' +
+                        '<div style="font-size:11px;color:#b15b00;font-weight:bold;">售價 ' + priceHtml + '</div>' +
                     '</div>' +
                 '</div>' +
                 '<div class="item-detail-desc">請再次確認：將花費 <b style="color:#b15b00;">' + data.entry.price.toLocaleString() + 'G</b> 購買「' + data.name + '」。</div>' +
@@ -2519,6 +2604,90 @@ function initBookSystem() {
             } catch (e) {
                 console.error('摩拉商城購買失敗', e);
                 this.showMoraShopMessage('連線失敗，無法購買', true);
+            }
+        },
+
+        usePetScaleItemFromDetail: async function() {
+            const ctx = this.detailContext;
+            const delta = Number(ctx?.dbData?.petScaleDelta);
+            if (!ctx || ctx.source !== 'inv' || !Number.isFinite(delta) || delta === 0) return;
+            if (window.isBattling || window.isInTrade) return alert('目前無法使用');
+            const charId = this.getCharId();
+            if (!charId) return;
+            this.closeItemDetail();
+            const pets = await this.fetchPets(charId);
+            if (!pets.length) {
+                alert('你還沒有寵物');
+                return;
+            }
+            this._petScaleItemCtx = {
+                delta,
+                itemName: ctx.dbData.name,
+                instanceId: ctx.item.instanceId,
+            };
+            this.renderPetScaleItemPickPet(pets);
+        },
+
+        renderPetScaleItemPickPet: function(pets) {
+            this.petAnimationManager.stop();
+            const menu = document.getElementById('parchment-menu');
+            const ctx = this._petScaleItemCtx;
+            if (!ctx) return this.renderInventoryPage();
+            const self = this;
+            const rows = pets.map(p => {
+                const size = self.getPetSizeLabel(p);
+                const sign = ctx.delta > 0 ? '+' : '';
+                return `<div class="pet-card" onclick="BookSystem.confirmPetScaleItemUse(${p.pet_id})">
+                    <div class="pet-image"><canvas class="pet-canvas" data-monster-id="${p.monster_id}" width="40" height="40"></canvas></div>
+                    <div>
+                        <div style="font-weight:bold;">${p.pet_name || p.name || '寵物'}</div>
+                        <div style="font-size:10px;">Lv.${p.level || 1} · ${size.label} x${size.scale.toFixed(2)}</div>
+                        <div style="font-size:10px;color:#6b5344;">使用後 ${sign}${ctx.delta}</div>
+                    </div>
+                </div>`;
+            }).join('');
+            menu.innerHTML =
+                '<div class="menu-title">🐾 選擇寵物</div>' +
+                `<div style="font-size:11px;text-align:center;margin-bottom:8px;color:#4a3728;">使用「${ctx.itemName}」</div>` +
+                rows +
+                '<div class="menu-item" style="margin-top:10px;" onclick="BookSystem.renderInventoryPage()">⬅️ 取消</div>';
+            document.querySelectorAll('.pet-canvas').forEach(canvas => {
+                this.petAnimationManager.add(canvas, canvas.dataset.monsterId, 0.55, 'run');
+            });
+            this.petAnimationManager.start();
+        },
+
+        confirmPetScaleItemUse: async function(petId) {
+            const ctx = this._petScaleItemCtx;
+            const username = this.getUsername();
+            const charId = this.getCharId();
+            if (!ctx || !username || !charId) return;
+            if (window.isBattling || window.isInTrade) return alert('目前無法使用');
+            try {
+                const res = await fetch(this.API_BASE + '/use-pet-scale-item', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username,
+                        charId,
+                        instanceId: ctx.instanceId,
+                        petId,
+                    }),
+                });
+                const data = await res.json();
+                if (!data.success) {
+                    alert(data.message || '使用失敗');
+                    return;
+                }
+                this._petScaleItemCtx = null;
+                alert(
+                    '使用成功！「' + (data.petName || '寵物') + '」體型 '
+                    + Number(data.oldScale).toFixed(2) + ' → ' + Number(data.scale).toFixed(2)
+                );
+                await this.renderInventoryPage();
+            } catch (e) {
+                console.error('use-pet-scale-item failed', e);
+                alert('連線失敗，無法使用物品');
             }
         },
 
@@ -3107,6 +3276,9 @@ function initBookSystem() {
                 '</div>' +
                 '<div class="exp-bar"><div class="exp-fill" style="width:' + expPer + '%"></div></div>' +
                 '<div class="stat-section">' + (tab === 'basic' ? '屬性配點 (可配BP: ' + p.bp_points + ')' : '詳細戰鬥數據') + '</div>' +
+                (tab === 'basic' && Number(p.rebirth_bp) > 0
+                    ? '<div style="font-size:10px;color:#6a1b9a;margin:-2px 0 6px;">轉生BP累計: ' + Number(p.rebirth_bp) + '（基礎可配 40+' + Number(p.rebirth_bp) + '）</div>'
+                    : '') +
                 contentHTML +
                 advTitleHTML +
                 this.buildElementGridHTML(ele) +
@@ -3408,6 +3580,7 @@ function initBookSystem() {
                 <div class="stat-row"><span>敏捷 AGI</span><span class="stat-val">${combat.agi}${agiHint}</span></div>
                 <div class="stat-row"><span style="font-size:9px;color:#6b5344">其餘命中/閃避/暴擊/反擊請看詳細頁</span><span></span></div>
                 <div class="stat-section">基礎配點比例 (BP)</div>
+                ${Number(pet.rebirth_bp) > 0 ? `<div style="font-size:10px;color:#6a1b9a;margin:-2px 0 6px;">轉生BP累計: ${Number(pet.rebirth_bp)}（已計入總 BP 池）</div>` : ''}
                 ${bpContentHTML}
                 ${petEleHTML}
                 ${actionButtonsHTML}
@@ -4003,6 +4176,65 @@ function initBookSystem() {
             document.addEventListener('touchend', () => { onPointerEnd(); }, { signal: sig });
         },
 
+        // 採集技能 LV → 可採樓層（與 maps/map004.js 節點一致）
+        GATHER_FLOOR_BY_TIER: {
+            life_logging: { 1: 1, 2: 11, 3: 21, 4: 31, 5: 41, 6: 51 },
+            life_threading: { 1: 2, 2: 12, 3: 22, 4: 32, 5: 42, 6: 52 },
+            life_mining: { 1: 3, 2: 13, 3: 23, 4: 33, 5: 43, 6: 53 },
+            life_fur_hunting: { 1: 4, 2: 14, 3: 24, 4: 34, 5: 44, 6: 54 },
+        },
+
+        GATHER_MODE_LABEL: {
+            life_logging: { emoji: '🪓', name: '伐木' },
+            life_mining: { emoji: '⛏️', name: '挖礦' },
+            life_threading: { emoji: '🧵', name: '採線' },
+            life_fur_hunting: { emoji: '🦌', name: '獵皮' },
+        },
+
+        getGatherSkillLevel: function(skillKey) {
+            const list = Array.isArray(window.playerSkills) ? window.playerSkills : [];
+            const fromSkills = list.find((s) => s?.skillKey === skillKey);
+            if (fromSkills) return Math.max(0, Number(fromSkills.level || 0));
+            const page = Array.isArray(this._skillsPageData) ? this._skillsPageData : [];
+            const fromPage = page.find((s) => s?.skillKey === skillKey);
+            return Math.max(0, Number(fromPage?.level || 0));
+        },
+
+        getAllowedGatherFloors: function(skillKey, skillLv) {
+            const tierMap = this.GATHER_FLOOR_BY_TIER[skillKey];
+            if (!tierMap) return [];
+            const maxTier = Math.min(6, Math.max(0, Number(skillLv) || 0));
+            const floors = [];
+            for (let t = 1; t <= maxTier; t++) {
+                if (tierMap[t] != null) floors.push(tierMap[t]);
+            }
+            return floors;
+        },
+
+        beginGatherTargetMode: function(skillKey) {
+            if (window.isBattling || window.isInTrade) return alert('目前無法使用');
+            if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
+            if (window.myCurrentParty) return alert('採集只能單人進行');
+            if ((window.player?.mp ?? 0) < 5) return alert('MP 不足，需要 5');
+
+            const skillLv = this.getGatherSkillLevel(skillKey);
+            if (skillLv < 1) return alert('尚未學習此技能');
+
+            const currentLevel = window.currentMapConfig?.currentLevel ?? 1;
+            const allowed = this.getAllowedGatherFloors(skillKey, skillLv);
+            if (!allowed.includes(currentLevel)) {
+                const floorList = allowed.map((f) => f + '層').join('、');
+                return alert('請前往地下城第' + floorList + '（依技能 LV' + skillLv + '）');
+            }
+
+            const meta = this.GATHER_MODE_LABEL[skillKey] || { emoji: '⛏️', name: '採集' };
+            if (typeof window.setGatherTargetMode !== 'function') return alert('連線未就緒');
+            window.setGatherTargetMode(true, skillKey);
+            alert(meta.emoji + '【' + meta.name + '模式】請點擊附近的採集目標');
+            const overlay = document.getElementById('book-overlay');
+            if (overlay) overlay.style.display = 'none';
+        },
+
         useLifeSkill: async function(skillKey, ev) {
             if (ev && ev.stopPropagation) ev.stopPropagation();
             const localData = JSON.parse(localStorage.getItem('game_user_data'));
@@ -4020,68 +4252,9 @@ function initBookSystem() {
                 return;
             }
 
-            if (skillKey === 'life_logging') {
-                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
-                if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
-                if ((window.currentMapConfig?.currentLevel ?? 1) !== 1) return alert('請前往地下城第1層');
-                if (window.myCurrentParty) return alert('採集只能單人進行');
-                if ((window.player?.mp ?? 0) < 5) return alert('MP 不足，需要 5');
-                if (typeof window.setGatherTargetMode === 'function') {
-                    window.setGatherTargetMode(true, 'life_logging');
-                    alert('🪓【伐木模式】請點擊枯枝原木樹妖');
-                    const overlay = document.getElementById('book-overlay');
-                    if (overlay) overlay.style.display = 'none';
-                } else {
-                    alert('連線未就緒');
-                }
-                return;
-            }
-            if (skillKey === 'life_mining') {
-                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
-                if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
-                if ((window.currentMapConfig?.currentLevel ?? 1) !== 3) return alert('請前往地下城第3層');
-                if (window.myCurrentParty) return alert('採集只能單人進行');
-                if ((window.player?.mp ?? 0) < 5) return alert('MP 不足，需要 5');
-                if (typeof window.setGatherTargetMode === 'function') {
-                    window.setGatherTargetMode(true, 'life_mining');
-                    alert('⛏️【挖礦模式】請點擊銅礦石食人花');
-                    const overlay = document.getElementById('book-overlay');
-                    if (overlay) overlay.style.display = 'none';
-                } else {
-                    alert('連線未就緒');
-                }
-                return;
-            }
-            if (skillKey === 'life_threading') {
-                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
-                if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
-                if ((window.currentMapConfig?.currentLevel ?? 1) !== 2) return alert('請前往地下城第2層');
-                if (window.myCurrentParty) return alert('採集只能單人進行');
-                if ((window.player?.mp ?? 0) < 5) return alert('MP 不足，需要 5');
-                if (typeof window.setGatherTargetMode === 'function') {
-                    window.setGatherTargetMode(true, 'life_threading');
-                    alert('🧵【採線模式】請點擊粗麻線天風織者');
-                    const overlay = document.getElementById('book-overlay');
-                    if (overlay) overlay.style.display = 'none';
-                } else {
-                    alert('連線未就緒');
-                }
-                return;
-            }
-            if (skillKey === 'life_fur_hunting') {
-                if (window.isBattling || window.isInTrade) return alert('目前無法使用');
-                if (window.currentMapConfig?.mapId !== 'map004') return alert('僅能在隱藏迷宮使用');
-                if ((window.currentMapConfig?.currentLevel ?? 1) !== 4) return alert('請前往地下城第4層');
-                if (window.myCurrentParty) return alert('採集只能單人進行');
-                if ((window.player?.mp ?? 0) < 5) return alert('MP 不足，需要 5');
-                if (typeof window.setGatherTargetMode === 'function') {
-                    window.setGatherTargetMode(true, 'life_fur_hunting');
-                    alert('🦌【獵皮模式】請點擊雜色獸皮掌熊');
-                    const overlay = document.getElementById('book-overlay');
-                    if (overlay) overlay.style.display = 'none';
-                } else {
-                    alert('連線未就緒');
-                }
+            if (skillKey === 'life_logging' || skillKey === 'life_mining' ||
+                skillKey === 'life_threading' || skillKey === 'life_fur_hunting') {
+                this.beginGatherTargetMode(skillKey);
                 return;
             }
 
@@ -4596,9 +4769,56 @@ function initBookSystem() {
             return res.json();
         },
 
+        updateFriendUnreadBadge: function(total) {
+            const n = Math.max(0, Number(total) || 0);
+            this._friendUnreadTotal = n;
+            const btn = document.getElementById('shortcut-book-btn');
+            if (!btn) return;
+            let badge = btn.querySelector('.friend-mail-badge');
+            if (n <= 0) {
+                if (badge) badge.remove();
+                return;
+            }
+            if (!badge) {
+                badge = document.createElement('span');
+                badge.className = 'friend-mail-badge';
+                btn.appendChild(badge);
+            }
+            badge.textContent = n > 99 ? '99+' : String(n);
+        },
+
+        refreshFriendUnreadTotal: async function(opts) {
+            const notifyIfAny = !!(opts && opts.notifyIfAny);
+            const charId = this._getCharId();
+            if (!charId) {
+                this.updateFriendUnreadBadge(0);
+                return 0;
+            }
+            try {
+                const data = await this.fetchFriends();
+                if (!data.success) return this._friendUnreadTotal;
+                const friends = data.friends || [];
+                const total = friends.reduce((sum, f) => sum + (Number(f.unreadCount) || 0), 0);
+                this.updateFriendUnreadBadge(total);
+                if (notifyIfAny && total > 0) {
+                    try {
+                        const { addSystemChatMessage } = await import('./modules/chat.js');
+                        addSystemChatMessage('你有 ' + total + ' 封未讀信件');
+                    } catch (e) {
+                        console.warn('[BookSystem] unread notify failed', e);
+                    }
+                }
+                return total;
+            } catch (err) {
+                console.warn('[BookSystem] refreshFriendUnreadTotal failed', err);
+                return this._friendUnreadTotal;
+            }
+        },
+
         renderFriendsPage: async function() {
             this.petAnimationManager.stop();
             this._activeChatFriendId = null;
+            this._friendsView = 'list';
             const menu = document.getElementById('parchment-menu');
             menu.innerHTML = '<div class="menu-title">👥 我的好友</div><div style="text-align:center;padding:20px;">載入中...</div>';
             try {
@@ -4607,6 +4827,8 @@ function initBookSystem() {
                 this._friendsList = data.friends || [];
                 const count = data.count ?? this._friendsList.length;
                 const max = data.max ?? this.FRIEND_MAX;
+                const unreadTotal = this._friendsList.reduce((sum, f) => sum + (Number(f.unreadCount) || 0), 0);
+                this.updateFriendUnreadBadge(unreadTotal);
                 let html = '<div class="menu-title">👥 我的好友 (' + count + '/' + max + ')</div>';
                 if (this._friendsList.length === 0) {
                     html += '<div style="text-align:center;padding:16px;font-size:12px;color:#6b5344;">尚無好友<br>請在聊天室打 <b>action</b> 開啟指令功能加好友</div>';
@@ -4640,6 +4862,7 @@ function initBookSystem() {
         renderFriendChatPage: async function(friendCharId) {
             this.petAnimationManager.stop();
             this._activeChatFriendId = friendCharId;
+            this._friendsView = 'chat';
             const charId = this._getCharId();
             const menu = document.getElementById('parchment-menu');
             const friend = (this._friendsList || []).find(f => f.char_id === friendCharId);
@@ -4679,6 +4902,7 @@ function initBookSystem() {
                 menu.innerHTML = html;
                 const area = document.getElementById('friend-chat-area');
                 if (area) area.scrollTop = area.scrollHeight;
+                await this.refreshFriendUnreadTotal({ notifyIfAny: false });
             } catch (err) {
                 menu.innerHTML = '<div class="menu-title">💌 ' + friendName + '</div><div style="padding:16px;color:#a00;">' + err.message + '</div><div class="menu-item" onclick="BookSystem.renderFriendsPage()">⬅️ 返回</div>';
             }
@@ -4727,15 +4951,20 @@ function initBookSystem() {
         },
 
         onFriendMessageReceived: async function(data) {
-            if (this._activeChatFriendId === data.fromCharId) {
-                const overlay = document.getElementById('book-overlay');
-                if (overlay && overlay.classList.contains('active')) {
-                    await this.renderFriendChatPage(data.fromCharId);
-                }
+            const overlay = document.getElementById('book-overlay');
+            const bookOpen = !!(overlay && overlay.classList.contains('active'));
+            if (bookOpen && this._friendsView === 'chat' && this._activeChatFriendId === data.fromCharId) {
+                await this.renderFriendChatPage(data.fromCharId);
+            } else if (bookOpen && this._friendsView === 'list') {
+                await this.renderFriendsPage();
+            } else {
+                await this.refreshFriendUnreadTotal({ notifyIfAny: false });
             }
         },
 
         close: function() {
+            this._friendsView = null;
+            this._activeChatFriendId = null;
             const el = document.getElementById('book-overlay');
             if (el) { el.classList.remove('active'); setTimeout(function() { if(!el.classList.contains('active')) el.style.display = 'none'; }, 500); }
             

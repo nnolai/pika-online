@@ -17,7 +17,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="pika-client-build" content="ver_23_7_2026_1">
+    <meta name="pika-client-build" content="ver_31_7_2026_1">
     <meta name="pika-api-base" content="https://molai.mycloudnas.com:3001">
     <title>Pika Online - English Edition</title>
     <script src="English/content.js"></script>
@@ -374,9 +374,9 @@
             var moduleScope = scopeWithVersion(moduleDir, moduleFiles);
             var shopFiles = [
                 'weapon_shop.js', 'magic_shop.js', 'trade_shop_core.js', 'shop_ui_shared.js',
-                'shop_detail_helpers.js', 'shop_bg.js', 'shop_qty.js', 'trade_shop_mutex.js',
+                'shop_detail_helpers.js', 'shop_bg.js', 'shop_qty.js', 'trade_shop_mutex.js', 'consign_shared.js',
                 'hospital.js', 'adventure_shop.js', 'adventure_quest.js', 'player_commission.js',
-                'item_shop.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js', 'well_shop.js', 'bank_shop.js',
+                'item_shop.js', 'pet_consign.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js', 'well_shop.js', 'bank_shop.js',
                 'windmill_shop.js'
             ];
             var shopScope = scopeWithVersion(shopDir, shopFiles);
@@ -458,6 +458,7 @@
                 ['script', root + '/function/book.js'],
                 ['script', 'English/book_skill_patch.js'],
                 ['script', 'English/book_patch.js'],
+                ['script', root + '/function/craft_ui.js'],
                 ['script', root + '/function/action.js'],
                 ['script', 'English/action_patch.js'],
                 ['module', root + '/modules/tutorial/tutorial_system.js'],

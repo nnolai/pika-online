@@ -20,6 +20,8 @@ import {
     getUnitHp,
     computeV2ComboHitDamageWithCrit,
     computeV2PowerSlashDamageWithCrit,
+    computeV2ArmorBreakDamageWithCrit,
+    rollV2ArmorBreakHit,
     computeSkillDamage,
     computeRecoverHeal,
     computeRecoverCharExp,
@@ -50,6 +52,7 @@ import {
     rollPhysicalHit,
     rollSkillHit,
     rollV2PowerSlashHit,
+    // rollV2ArmorBreakHit imported above with damage helpers
     rollMonsterDrops,
     pickEncounterMonsterWithVariant,
     resolveEncounterMonsterKey,
@@ -66,6 +69,9 @@ import {
     parsePetRefinementSkillsFromCommands,
     buildPetBattleUnitStats,
     isPetRefinementSkillMeta,
+    rollWeightedPetScale,
+    applySizeStatBonus,
+    normalizePetScale,
     BEAST_KING_SLOT_TO_BATTLE_SLOT,
     calcPetBP,
     calcMonsterBP,
@@ -106,7 +112,7 @@ const FLOOR_REFINEMENT_POOL = [
     'life_vit_refinement', 'life_str_refinement', 'life_tgh_refinement', 'life_agi_refinement', 'life_mag_refinement',
 ];
 const FLOOR_TECH_POOL = [
-    'ml_v2_combo', 'ml_v2_power_slash', 'ml_v2_counter_stance', 'ml_v2_flash_strike', 'ml_v2_mercy_strike',
+    'ml_v2_combo', 'ml_v2_power_slash', 'ml_v2_armor_break', 'ml_v2_counter_stance', 'ml_v2_flash_strike', 'ml_v2_position_guard', 'ml_v2_mercy_strike',
 ];
 const FLOOR_MAGIC_POOL = [
     'ml_v2_magic_earth', 'ml_v2_magic_fire', 'ml_v2_magic_water', 'ml_v2_magic_wind',
@@ -115,6 +121,17 @@ const FLOOR_BOSS_BOOST = {
     boss_004: { comboLevel: 2, refinementCount: 4, refinementLevel: 2 },
     boss_005: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
     boss_006: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
+    boss_007: { mode: 'split50', skillLevel: 4, refinementLevel: 4 },
+    boss_008: { mode: 'split50', skillLevel: 4, refinementLevel: 4 },
+    boss_009: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
+    boss_010: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
+    boss_011: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
+};
+const SPECIAL_GROUP_MAGIC_OVERRIDES = {
+    monster_015: { skillKey: 'ml_v2_group_magic_earth', groupLevel: 3 },
+    monster_026: { skillKey: 'ml_v2_group_magic_wind', groupLevel: 4 },
+    monster_048: { skillKey: 'ml_v2_group_magic_water', groupLevel: 5 },
+    monster_012: { skillKey: 'ml_v2_group_magic_earth', groupLevel: 6 },
 };
 
 function shuffleWithRng(arr, rng) {
@@ -130,6 +147,31 @@ function shuffleWithRng(arr, rng) {
 
 function pickPoolItem(pool, rng) {
     return pool[Math.floor(rng() * pool.length)];
+}
+
+function buildBoostCombatTraitFromSkillSlots(skillSlots, extras = null) {
+    const actionWeights = [];
+    if (Array.isArray(skillSlots) && skillSlots.length > 0) {
+        const counts = new Map();
+        for (const slot of skillSlots) {
+            const key = `${slot.skillKey}::${slot.level}`;
+            const prev = counts.get(key) || { skillKey: slot.skillKey, level: slot.level, n: 0 };
+            prev.n += 1;
+            counts.set(key, prev);
+        }
+        for (const entry of counts.values()) {
+            actionWeights.push({
+                type: 'skill',
+                skillKey: entry.skillKey,
+                level: entry.level,
+                weight: entry.n / 20,
+            });
+        }
+    }
+    if (extras?.attackWeight) actionWeights.push({ type: 'attack', weight: extras.attackWeight });
+    if (extras?.defenseWeight) actionWeights.push({ type: 'defense', weight: extras.defenseWeight });
+    if (extras?.skipWeight) actionWeights.push({ type: 'skip', weight: extras.skipWeight });
+    return actionWeights.length ? { actionWeights } : null;
 }
 
 function assembleFloorBoost(refinementCount, refinementLevel, activeSkillKey, activeSkillLevel, rng) {
@@ -174,13 +216,82 @@ function assembleFloorBoost(refinementCount, refinementLevel, activeSkillKey, ac
     };
 }
 
+/** 21–55F：預設 7 精修 + 5 鬥技 + 5 攻 + 3 待機；特殊四隻僅 31F+（跟 BattleEngine 同步） */
+function assembleSplit50FloorBoost(skillLevel, refinementLevel, monsterKey, rng, floor = 0) {
+    const baseKey = resolveBaseMonsterKey(monsterKey);
+    const special = (Number(floor) || 0) >= 31
+        ? (SPECIAL_GROUP_MAGIC_OVERRIDES[baseKey] || null)
+        : null;
+
+    if (special) {
+        const refinementKeys = [];
+        for (let i = 0; i < 7; i++) refinementKeys.push(pickPoolItem(FLOOR_REFINEMENT_POOL, rng));
+        const skillSlots = [];
+        for (let i = 0; i < 6; i++) {
+            skillSlots.push({ skillKey: special.skillKey, level: special.groupLevel });
+        }
+        const cmds = [];
+        for (const key of refinementKeys) cmds.push(`skill_${key}_lv${refinementLevel}`);
+        for (const slot of skillSlots) cmds.push(`skill_${slot.skillKey}_lv${slot.level}`);
+        for (let i = 0; i < 4; i++) cmds.push('attack');
+        for (let i = 0; i < 3; i++) cmds.push('standby');
+        const primary = skillSlots[0] || null;
+        return {
+            refinementKeys,
+            refinementLevel,
+            activeSkillKey: primary?.skillKey || null,
+            activeSkillLevel: primary?.level ?? null,
+            combatTrait: {
+                actionWeights: [
+                    { type: 'skill', skillKey: special.skillKey, level: special.groupLevel, weight: 0.30 },
+                    { type: 'attack', weight: 0.20 },
+                    { type: 'defense', weight: 0.35 },
+                    { type: 'skip', weight: 0.15 },
+                ],
+            },
+            aiCommands: shuffleWithRng(cmds, rng),
+        };
+    }
+
+    const refinementKeys = [];
+    for (let i = 0; i < 7; i++) refinementKeys.push(pickPoolItem(FLOOR_REFINEMENT_POOL, rng));
+    const skillSlots = [];
+    for (let i = 0; i < 5; i++) {
+        skillSlots.push({ skillKey: pickPoolItem(FLOOR_TECH_POOL, rng), level: skillLevel });
+    }
+    const cmds = [];
+    for (const key of refinementKeys) cmds.push(`skill_${key}_lv${refinementLevel}`);
+    for (const slot of skillSlots) cmds.push(`skill_${slot.skillKey}_lv${slot.level}`);
+    for (let i = 0; i < 5; i++) cmds.push('attack');
+    for (let i = 0; i < 3; i++) cmds.push('standby');
+    const primary = skillSlots[0] || null;
+    return {
+        refinementKeys,
+        refinementLevel,
+        activeSkillKey: primary?.skillKey || null,
+        activeSkillLevel: primary?.level ?? null,
+        combatTrait: buildBoostCombatTraitFromSkillSlots(skillSlots, {
+            attackWeight: 0.25,
+            defenseWeight: 0.35,
+            skipWeight: 0.15,
+        }),
+        aiCommands: shuffleWithRng(cmds, rng),
+    };
+}
+
 /** 客戶端內建 floor boost（NAS 舊 BattleEngine 可能缺 export） */
 function buildFloorEnemyBoost(floor, monsterKey, rng = Math.random) {
     const f = Number(floor) || 0;
     let cfg = null;
     if (f >= 16 && f <= 20) cfg = { refinementCount: 3, refinementLevel: 1, skillChance: 0.5, skillLevel: 1 };
-    else if (f >= 21 && f <= 30) cfg = { refinementCount: 4, refinementLevel: 2, skillChance: 0.5, skillLevel: 2 };
+    else if (f >= 21 && f <= 30) cfg = { mode: 'split50', skillLevel: 2, refinementLevel: 2 };
+    else if (f >= 31 && f <= 40) cfg = { mode: 'split50', skillLevel: 3, refinementLevel: 3 };
+    else if (f >= 41 && f <= 50) cfg = { mode: 'split50', skillLevel: 4, refinementLevel: 4 };
+    else if (f >= 51 && f <= 55) cfg = { mode: 'split50', skillLevel: 5, refinementLevel: 5 };
     if (!cfg) return null;
+    if (cfg.mode === 'split50') {
+        return assembleSplit50FloorBoost(cfg.skillLevel, cfg.refinementLevel, monsterKey, rng, floor);
+    }
     let activeSkillKey = null;
     let activeSkillLevel = cfg.skillLevel;
     if (rng() < cfg.skillChance) {
@@ -198,6 +309,9 @@ function buildFloorEnemyBoost(floor, monsterKey, rng = Math.random) {
 function buildFloorBossBoost(bossKey, rng = Math.random) {
     const cfg = FLOOR_BOSS_BOOST[resolveBaseMonsterKey(bossKey)];
     if (!cfg) return null;
+    if (cfg.mode === 'split50') {
+        return assembleSplit50FloorBoost(cfg.skillLevel, cfg.refinementLevel, resolveBaseMonsterKey(bossKey), rng, 55);
+    }
     return assembleFloorBoost(cfg.refinementCount, cfg.refinementLevel, 'ml_v2_combo', cfg.comboLevel, rng);
 }
 
@@ -211,7 +325,10 @@ function applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, skillMetaResolver, 
     const refinedBP = typeof applyBpRefinementToBP === 'function'
         ? applyBpRefinementToBP(absoluteBP, refinementSkills)
         : absoluteBP;
-    const stats = typeof calcStatsFn === 'function' ? calcStatsFn(refinedBP) : refinedBP;
+    const pureStats = typeof calcStatsFn === 'function' ? calcStatsFn(absoluteBP) : absoluteBP;
+    const refinedStats = typeof calcStatsFn === 'function' ? calcStatsFn(refinedBP) : refinedBP;
+    const scale = unit.renderScale ?? unit.scale ?? 1;
+    const stats = applySizeStatBonus(pureStats, refinedStats, scale);
     if (stats?.atk != null) {
         unit.atk = stats.atk;
         unit.def = stats.def;
@@ -228,6 +345,29 @@ function applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, skillMetaResolver, 
     unit.critBonus = 0;
     unit.ctrBonus = 0;
     applyRefinementBonusesToUnit(unit, refinementSkills);
+    return unit;
+}
+
+function applyEnemySizeStats(unit, absoluteBP, calcStatsFn) {
+    if (!unit || !absoluteBP) return unit;
+    const pureStats = typeof calcStatsFn === 'function' ? calcStatsFn(absoluteBP) : absoluteBP;
+    const scale = unit.renderScale ?? unit.scale ?? 1;
+    const sized = applySizeStatBonus(pureStats, {
+        hp: unit.hp ?? unit.maxHp,
+        mp: unit.mp ?? unit.maxMp ?? 0,
+        atk: unit.atk,
+        def: unit.def,
+        agi: unit.agi,
+    }, scale);
+    unit.atk = sized.atk;
+    unit.def = sized.def;
+    unit.agi = sized.agi;
+    unit.maxHp = sized.hp;
+    unit.curHp = sized.hp;
+    unit.hp = sized.hp;
+    unit.maxMp = sized.mp ?? unit.maxMp ?? 0;
+    unit.curMp = sized.mp ?? unit.curMp ?? 0;
+    unit.mp = sized.mp ?? unit.mp ?? 0;
     return unit;
 }
 
@@ -343,15 +483,12 @@ const GROUP_MAGIC_SPLASH_DELAY_MS = 350;
 function getBattlePlaybackSpeed() {
     const n = Number(window.battlePlaybackSpeed);
     if (!Number.isFinite(n)) return 1;
-    return Math.max(1, Math.min(3, Math.floor(n)));
+    return Math.max(1, Math.min(2, Math.floor(n)));
 }
+window.getBattlePlaybackSpeed = getBattlePlaybackSpeed;
 const delay = ms => new Promise(r => setTimeout(r, Math.max(1, ms / getBattlePlaybackSpeed())));
-const clampPetScale = (v, fallback = 1) => {
-    const n = Number(v);
-    const base = Number.isFinite(n) ? n : Number(fallback);
-    return Math.max(0.5, Math.min(2.5, Number(base.toFixed(2))));
-};
-const randomEnemyScale = () => clampPetScale(0.8 + Math.random() * 1.4, 1);
+const clampPetScale = (v, fallback = 1) => normalizePetScale(v, fallback);
+const randomEnemyScale = () => rollWeightedPetScale();
 
 /** 封印對象等級（與 server SEAL_TARGET_TIER 同步；未列入則不能封印） */
 const SEAL_TARGET_TIER = {
@@ -648,6 +785,7 @@ export class GameController {
         this.partyMembers = [];
         this.waitingForTimeline = false;
         this.remoteTimeline = [];
+        this._skipPetLadderPlayback = false;
         this.executionAttackCameraPlayed = false;
         this.killLog = [];
         this.battleLoot = {};
@@ -1134,6 +1272,35 @@ export class GameController {
         attacker._axeComboLastId = null;
     }
 
+    /** 打完／連擊中斷／保護換位後：若仍離站位，送返原位（已在位則即時對齊，避免雙重走路） */
+    async ensureAttackerHome(attacker) {
+        if (!attacker?.alive) return;
+        const wc = getUnitWeaponClass(attacker);
+        if (wc === 'bow') {
+            attacker.isAttacking = false;
+            attacker.combatSlowMove = false;
+            return;
+        }
+        const home = this.getUnitHome3D(attacker);
+        if (!attacker.pos3D) {
+            this.initUnitPos3D(attacker, false);
+        }
+        const dist = Math.hypot(
+            (attacker.pos3D?.x ?? home.x) - home.x,
+            (attacker.pos3D?.z ?? home.z) - home.z,
+        );
+        if (dist < 0.2) {
+            attacker.pos3D.x = home.x;
+            attacker.pos3D.y = 0;
+            attacker.pos3D.z = home.z;
+            attacker._axeComboLastId = null;
+        } else {
+            await this.returnAttackerHome(attacker);
+        }
+        attacker.isAttacking = false;
+        attacker.combatSlowMove = false;
+    }
+
     /** 閃擊姿態成功閃避：後撤 + 灰色殘影，再回位 */
     async playDodgeStanceEvadeFx(defender, attacker) {
         if (!defender) return;
@@ -1400,6 +1567,11 @@ export class GameController {
         if (!deadlineMs || this._exitedBattle) return;
         this.pendingDecisionDeadlineMs = null;
         if (this.petLadder) {
+            if (this._skipPetLadderPlayback) {
+                this.waitingForTimeline = false;
+                if (this.endPayload) this.tryFinalizeBattle();
+                return;
+            }
             // 伺服器會自動推進回合；客戶端只隱藏選單並等待 timeline
             this.gameState.phase = 'decision';
             if (this.menuZone) this.menuZone.style.display = 'none';
@@ -1439,7 +1611,9 @@ export class GameController {
         this.petLadder = !!(this.tierInfo?.petLadder);
         this.partyLeaderId = this.tierInfo?.partyLeaderId || null;
         if (this.petLadder) {
-            window.battlePlaybackSpeed = window.battlePlaybackSpeed || 1;
+            const spd = Number(window.battlePlaybackSpeed);
+            window.battlePlaybackSpeed = (spd === 2) ? 2 : 1;
+            this._skipPetLadderPlayback = false;
             this.ensurePetLadderSpeedButtons();
         }
         this.battleId = this.tierInfo?.battleId || null;
@@ -1630,6 +1804,10 @@ export class GameController {
                     ? resolveEncounterMonsterKey(explicitKey)
                     : pickEncounterMonsterWithVariant(this.tierInfo, MonsterDB);
                 const eData = MonsterDB[mIdString] || MonsterDB["monster_001"];
+                const spriteKey = ed.battleData?.spriteMonsterKey
+                    ? resolveEncounterMonsterKey(ed.battleData.spriteMonsterKey)
+                    : null;
+                const spriteData = spriteKey ? (MonsterDB[spriteKey] || null) : null;
                 const rawSlot = ed.slotNumber ?? ed.slotIndex ?? i;
                 const slotNumber = this.normalizeRedSlotNumber(rawSlot);
                 if (slotNumber < SLOT_RED_START || slotNumber > 40) continue;
@@ -1637,13 +1815,14 @@ export class GameController {
                 const monsterLevel = this.tierInfo?.level || 1;
                 const absoluteBP = calcMonsterBP(eData, monsterLevel);
                 const enemyStats = this.engine.calcStats(absoluteBP);
+                const renderScale = randomEnemyScale();
                 const unit = {
                     id: ed.unitId || `enemy-${i}`, side: 'red', isHero: false, slotNumber,
                     name: ed.name || eData.name, level: monsterLevel, ...enemyStats,
                     curHp: enemyStats.hp, maxHp: enemyStats.hp,
                     alive: true, isDefending: false, isFleeing: false,
-                    pet_id: parseInt(eData.id), monsterKey: mIdString,
-                    renderScale: randomEnemyScale(),
+                    pet_id: parseInt((spriteData || eData).id), monsterKey: mIdString,
+                    renderScale,
                     attributes: eData.attributes || null,
                     bp: absoluteBP,
                 };
@@ -1651,6 +1830,8 @@ export class GameController {
                     const boost = resolveSpawnEnemyBoost(mIdString, monsterLevel);
                     if (boost) {
                         applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, getSkillMeta, (bp) => this.engine.calcStats(bp));
+                    } else {
+                        applyEnemySizeStats(unit, absoluteBP, (bp) => this.engine.calcStats(bp));
                     }
                 }
                 if (this.tierInfo?.gatherBattle) {
@@ -1674,13 +1855,14 @@ export class GameController {
                 const monsterLevel = this.tierInfo?.level || 1;
                 const absoluteBP = calcMonsterBP(eData, monsterLevel);
                 const enemyStats = this.engine.calcStats(absoluteBP);
+                const renderScale = randomEnemyScale();
                 const unit = {
                     id: `enemy-${i}`, side: 'red', isHero: false, slotNumber,
                     name: eData.name, level: monsterLevel, ...enemyStats,
                     curHp: enemyStats.hp, maxHp: enemyStats.hp,
                     alive: true, isDefending: false, isFleeing: false,
                     pet_id: parseInt(eData.id), monsterKey: mIdString,
-                    renderScale: randomEnemyScale(),
+                    renderScale,
                     attributes: eData.attributes || null,
                     bp: absoluteBP,
                 };
@@ -1688,6 +1870,8 @@ export class GameController {
                     const boost = resolveSpawnEnemyBoost(mIdString, monsterLevel);
                     if (boost) {
                         applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, getSkillMeta, (bp) => this.engine.calcStats(bp));
+                    } else {
+                        applyEnemySizeStats(unit, absoluteBP, (bp) => this.engine.calcStats(bp));
                     }
                 }
                 this.initUnitPos3D(unit, true);
@@ -1886,23 +2070,25 @@ export class GameController {
             'position:absolute', 'top:6px', 'right:6px', 'z-index:10050',
             'display:flex', 'gap:4px', 'pointer-events:auto',
         ].join(';');
+        const btnCss = (active) => [
+            'min-width:36px', 'height:26px', 'padding:0 6px',
+            'border:1px solid #5c3a21', 'border-radius:4px',
+            'font:bold 12px "Microsoft JhengHei", monospace',
+            'cursor:pointer',
+            active ? 'background:#b15b00;color:#fff' : 'background:rgba(245,230,196,0.92);color:#2b1a0a',
+        ].join(';');
         const cur = getBattlePlaybackSpeed();
-        [1, 2, 3].forEach((spd) => {
+        [1, 2].forEach((spd) => {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.textContent = `${spd}X`;
             btn.dataset.speed = String(spd);
-            btn.style.cssText = [
-                'min-width:36px', 'height:26px', 'padding:0 6px',
-                'border:1px solid #5c3a21', 'border-radius:4px',
-                'font:bold 12px "Microsoft JhengHei"',
-                'cursor:pointer',
-                spd === cur ? 'background:#b15b00;color:#fff' : 'background:rgba(245,230,196,0.92);color:#2b1a0a',
-            ].join(';');
+            btn.style.cssText = btnCss(spd === cur);
             btn.onclick = (e) => {
                 e.stopPropagation();
+                if (this._skipPetLadderPlayback) return;
                 window.battlePlaybackSpeed = spd;
-                bar.querySelectorAll('button').forEach((b) => {
+                bar.querySelectorAll('button[data-speed]').forEach((b) => {
                     const s = Number(b.dataset.speed);
                     b.style.background = s === spd ? '#b15b00' : 'rgba(245,230,196,0.92)';
                     b.style.color = s === spd ? '#fff' : '#2b1a0a';
@@ -1911,8 +2097,55 @@ export class GameController {
             };
             bar.appendChild(btn);
         });
+        const skipBtn = document.createElement('button');
+        skipBtn.type = 'button';
+        skipBtn.textContent = '>|';
+        skipBtn.title = '跳到結果';
+        skipBtn.dataset.skip = '1';
+        skipBtn.style.cssText = btnCss(false);
+        skipBtn.onclick = (e) => {
+            e.stopPropagation();
+            this.requestPetLadderSkipToEnd(skipBtn);
+        };
+        bar.appendChild(skipBtn);
         container.appendChild(bar);
         this.petLadderSpeedBar = bar;
+    }
+
+    requestPetLadderSkipToEnd(skipBtn) {
+        if (!this.petLadder || this._skipPetLadderPlayback || this.isFinalizingBattle || this._exitedBattle) return;
+        this._skipPetLadderPlayback = true;
+        if (skipBtn) {
+            skipBtn.disabled = true;
+            skipBtn.style.opacity = '0.55';
+            skipBtn.style.cursor = 'default';
+            skipBtn.style.background = '#b15b00';
+            skipBtn.style.color = '#fff';
+        }
+        try { playBattleSfx('ui_click'); } catch (_) {}
+        this.abortPetLadderPlayback();
+        if (this.endPayload) {
+            this.tryFinalizeBattle();
+            return;
+        }
+        if (typeof window.sendPetLadderSkipToEnd === 'function' && this.battleId) {
+            window.sendPetLadderSkipToEnd(this.battleId);
+        }
+    }
+
+    abortPetLadderPlayback() {
+        this.remoteTimeline = [];
+        this.waitingForTimeline = false;
+        this.pendingDecisionDeadlineMs = null;
+        if (typeof this.renderer?.stopSkillEffect === 'function') {
+            try { this.renderer.stopSkillEffect(); } catch (_) {}
+        }
+        if (this.renderer?.cameraTimeline?.isPlaying) {
+            this.renderer.cameraTimeline.isPlaying = false;
+        }
+        if (this.gameState?.phase === 'execution' || this.gameState?.phase === 'intro') {
+            this.gameState.phase = 'post_execution';
+        }
     }
 
     removePetLadderSpeedButtons() {
@@ -2186,9 +2419,12 @@ export class GameController {
             pet = {
                 charId: window.player.char_id,
                 petId: activePet.pet_id,
-                expGained: 0,
                 currentHp: Math.max(0, petUnit.curHp),
                 currentMp: Math.max(0, petUnit.curMp ?? petUnit.mp ?? 0),
+                fled: true,
+                win: false,
+                kills: [],
+                battleKills: [],
             };
         }
         return { hero, pet };
@@ -3229,16 +3465,28 @@ export class GameController {
         const timeline = data?.timeline;
         if (!Array.isArray(timeline)) return;
 
-        this.pendingUnitState = Array.isArray(data.unitState) ? data.unitState : null;
-        this.remoteTimeline = [...timeline];
         if (data.round != null) {
             // Timeline carries executed round; server already advanced to next round for animation ack.
             this.serverRound = data.battleEnded ? data.round : data.round + 1;
         }
-        this.waitingForTimeline = false;
+        this.pendingUnitState = Array.isArray(data.unitState) ? data.unitState : null;
         this.pendingBattleEnd = !!data.battleEnded;
         this.pendingFled = !!data.fled;
         this.stopTurnCountdown();
+
+        if (this._skipPetLadderPlayback) {
+            this.waitingForTimeline = false;
+            this.remoteTimeline = [];
+            if (this.pendingUnitState) {
+                this.applyServerUnitState(this.pendingUnitState);
+                this.pendingUnitState = null;
+            }
+            if (this.endPayload) this.tryFinalizeBattle();
+            return;
+        }
+
+        this.remoteTimeline = [...timeline];
+        this.waitingForTimeline = false;
         this.startRemoteExecutionPhase();
     }
 
@@ -3252,6 +3500,9 @@ export class GameController {
         }
         if (typeof this.renderer?.resetCameraManipulationFlag === 'function') {
             this.renderer.resetCameraManipulationFlag();
+        }
+        if (this._skipPetLadderPlayback) {
+            this.abortPetLadderPlayback();
         }
         const mine = Array.isArray(payload.settlements)
             ? payload.settlements.find(s => s.socketId === window.myId)
@@ -3273,8 +3524,15 @@ export class GameController {
 
     tryFinalizeBattle() {
         if (this.isFinalizingBattle) return;
-        if (this.waitingForTimeline) return;
-        if (this.gameState.phase === 'execution') return;
+        if (this._skipPetLadderPlayback && this.endPayload) {
+            this.waitingForTimeline = false;
+            if (this.gameState.phase === 'execution' || this.gameState.phase === 'intro') {
+                this.gameState.phase = 'post_execution';
+            }
+        } else {
+            if (this.waitingForTimeline) return;
+            if (this.gameState.phase === 'execution') return;
+        }
         if (!this.partyBattle || !this.endPayload) return;
 
         this.isFinalizingBattle = true;
@@ -3356,6 +3614,7 @@ export class GameController {
                 petKills: mine?.petKills || 0,
                 heroLeveledUp: !!mine?.leveledUp,
                 petLeveledUp: !!mine?.petLeveledUp,
+                petSettlements: Array.isArray(mine?.petSettlements) ? mine.petSettlements : undefined,
                 lootItems: this.formatBattleLootItems(mine?.lootItems || []),
                 skillExpReport: mine?.skillExpReport || [],
                 hasPet: !!(activePet?.pet_id || mine?.petId),
@@ -3374,20 +3633,23 @@ export class GameController {
             const victim = this.units.find(u => u.id === k.victimId);
             return victim?.level ?? 1;
         };
-        const killExp = win ? sumKillExpForKills(this.killLog, playerUnit?.id, resolveVictimLevel) : 0;
         const charLevel = window.player?.level ?? playerUnit?.level ?? 1;
+        const petLevel = myPetUnit?.level ?? window.player?.active_pet?.level ?? charLevel;
+        const killExp = win ? sumKillExpForKills(this.killLog, playerUnit?.id, resolveVictimLevel, charLevel) : 0;
         const healCharExp = computeHealCharExpFromUses(charLevel, this.skillUseCounts);
         const recoverUses = this.skillUseCounts?.ml_recover || 0;
         const groupHealUses = this.skillUseCounts?.ml_v2_group_heal || 0;
-        const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
+        const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel, charLevel) : 0;
         const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
-        const petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit?.id, resolveVictimLevel) : 0;
+        const petKillExp = win ? sumKillExpForKills(this.killLog, myPetUnit?.id, resolveVictimLevel, petLevel) : 0;
+        const petTotalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel, petLevel) : 0;
+        const petPartyBonusExp = win ? calcPartyBonusExp(petTotalBattleKillExp, 1) : 0;
         const petSettlements = Array.isArray(this._petSettlementResults) ? this._petSettlementResults.filter(Boolean) : [];
         const multiPet = petSettlements.length > 1;
         const singleSettled = !multiPet && petSettlements.length === 1 ? petSettlements[0] : null;
         const totalPetExp = multiPet
             ? petSettlements.reduce((sum, p) => sum + (p.petExp || 0), 0)
-            : (singleSettled?.petExp ?? (petKillExp + partyBonusExp));
+            : (singleSettled?.petExp ?? (petKillExp + petPartyBonusExp));
         const totalPetKills = multiPet
             ? petSettlements.reduce((sum, p) => sum + (p.petKills || 0), 0)
             : (singleSettled?.petKills ?? (win ? this.killLog.filter(k => k.killerId === myPetUnit?.id).length : 0));
@@ -3643,6 +3905,17 @@ export class GameController {
 
     async startRemoteExecutionPhase() {
         if (!this.partyBattle || !Array.isArray(this.remoteTimeline) || this._exitedBattle) return;
+        if (this._skipPetLadderPlayback) {
+            this.remoteTimeline = [];
+            if (this.pendingUnitState) {
+                this.applyServerUnitState(this.pendingUnitState);
+                this.pendingUnitState = null;
+            }
+            this.waitingForTimeline = false;
+            this.gameState.phase = 'post_execution';
+            if (this.endPayload) this.tryFinalizeBattle();
+            return;
+        }
         if (this.remoteTimeline.length === 0) {
             this.pendingBattleEnd = false;
             if (this.pendingUnitState) {
@@ -3668,21 +3941,17 @@ export class GameController {
         this.preapplyDefenseFlags(this.remoteTimeline);
 
         for (let cmdIndex = 0; cmdIndex < this.remoteTimeline.length; cmdIndex++) {
+            if (this._skipPetLadderPlayback || this._exitedBattle) break;
             const cmd = this.remoteTimeline[cmdIndex];
             const attacker = this.findUnit(cmd.attackerId);
             if (!attacker) continue;
             if (cmd.type === 'attack') {
-                const target = this.findUnit(cmd.targetId);
+                let target = this.findUnit(cmd.targetId);
                 if (!target) continue;
                 if (cmd.weaponClass) attacker.weaponClass = cmd.weaponClass;
                 if (cmd.protectSwap) {
-                    const protector = this.findUnit(cmd.protectorId) || target;
-                    const ward = this.findUnit(cmd.wardId);
-                    if (protector && ward && cmd.protectorSlot != null && cmd.wardSlot != null) {
-                        protector.slotNumber = cmd.protectorSlot;
-                        ward.slotNumber = cmd.wardSlot;
-                    }
-                    if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
+                    await this.applyTimelineProtectSwap(cmd);
+                    target = this.findUnit(cmd.targetId) || target;
                 }
                 await this.performAttackSmooth(attacker, target, {
                     damage: cmd.damage,
@@ -3768,66 +4037,75 @@ export class GameController {
                 }
                 let target = this.findUnit(cmd.targetId);
                 if (cmd.comboHit) {
-                    const comboMeta = getSkillMeta(cmd.skillKey);
-                    if (target?.alive) {
-                        target = this.resolveSkillTarget(attacker, target, comboMeta);
-                    } else {
-                        target = this.resolveV2ComboHitTarget(
-                            attacker,
-                            cmd.hitIndex ?? 0,
-                            cmd.hitIndex === 0 ? cmd.targetId : null,
-                            comboMeta,
-                        );
+                    try {
+                        // 組隊 timeline：完全信任 server targetId（已含保護結算），唔好再跑前排擋位
+                        if (cmd.protectSwap) {
+                            await this.applyTimelineProtectSwap(cmd);
+                            target = this.findUnit(cmd.targetId) || this.findUnit(cmd.protectorId) || target;
+                        }
+                        if (!target) {
+                            target = this.resolveV2ComboHitTarget(
+                                attacker,
+                                cmd.hitIndex ?? 0,
+                                cmd.hitIndex === 0 ? cmd.targetId : null,
+                                getSkillMeta(cmd.skillKey),
+                            );
+                        }
+                        if (target) {
+                            if (cmd.hitIndex === 0 && cmd.comboTotal > 0) {
+                                this.playExecutionCameraIfNeeded(attacker, target, 0);
+                                await this.playTechChargeAtHome(
+                                    attacker,
+                                    target,
+                                    cmd.effectId || cmd.skillKey,
+                                    cmd.level ?? 1
+                                );
+                            }
+                            const nextCmd = this.remoteTimeline[cmdIndex + 1];
+                            const hasMoreComboHits = nextCmd?.comboHit
+                                && nextCmd.attackerId === cmd.attackerId
+                                && nextCmd.skillKey === cmd.skillKey;
+                            const isKillingBlow = cmd.targetAlive === false
+                                || (cmd.targetHpAfter != null && cmd.targetHpAfter <= 0);
+                            const deferFinalize = hasMoreComboHits && !isKillingBlow;
+                            const noReturnHome = hasMoreComboHits;
+                            await this.performSkillMoveHit(attacker, target, {
+                                effectId: cmd.effectId || cmd.skillKey,
+                                skillKey: cmd.skillKey,
+                                skillKind: 'v2_combo',
+                                comboHit: true,
+                                level: cmd.level ?? 1,
+                                hitCount: 1,
+                                skipCamera: cmd.hitIndex > 0,
+                                fastMove: cmd.hitIndex > 0,
+                                noReturnHome,
+                                deferFinalize,
+                                damage: cmd.damage,
+                                missed: cmd.missed,
+                                isCrit: cmd.isCrit,
+                                counterChain: cmd.counterChain || [],
+                                targetHpAfter: cmd.targetHpAfter,
+                                targetAlive: cmd.targetAlive,
+                                allowDeadTarget: true,
+                            });
+                        }
+                    } catch (err) {
+                        console.error('[comboHit]', err);
                     }
+                    // 連擊序列結束：確保返家＋清攻擊旗標（保護跳段／throw 都唔好企定定）
+                    {
+                        const nextCmd = this.remoteTimeline[cmdIndex + 1];
+                        const hasMoreComboHits = nextCmd?.comboHit
+                            && nextCmd.attackerId === cmd.attackerId
+                            && nextCmd.skillKey === cmd.skillKey;
+                        if (!hasMoreComboHits && attacker) {
+                            await this.ensureAttackerHome(attacker);
+                        }
+                    }
+                    continue;
                 }
                 if (!target) continue;
-                if (cmd.comboHit) {
-                    if (cmd.hitIndex === 0 && cmd.comboTotal > 0) {
-                        this.playExecutionCameraIfNeeded(attacker, target, 0);
-                        await this.playTechChargeAtHome(
-                            attacker,
-                            target,
-                            cmd.effectId || cmd.skillKey,
-                            cmd.level ?? 1
-                        );
-                    }
-                    if (cmd.protectSwap) {
-                        const protector = this.findUnit(cmd.protectorId) || target;
-                        const ward = this.findUnit(cmd.wardId);
-                        if (protector && ward && cmd.protectorSlot != null && cmd.wardSlot != null) {
-                            protector.slotNumber = cmd.protectorSlot;
-                            ward.slotNumber = cmd.wardSlot;
-                        }
-                        if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
-                    }
-                    const nextCmd = this.remoteTimeline[cmdIndex + 1];
-                    const hasMoreComboHits = nextCmd?.comboHit
-                        && nextCmd.attackerId === cmd.attackerId
-                        && nextCmd.skillKey === cmd.skillKey;
-                    const isKillingBlow = cmd.targetAlive === false
-                        || (cmd.targetHpAfter != null && cmd.targetHpAfter <= 0);
-                    // 仍有下一段连击时：击杀也要立刻结算掉落，但不返回原位
-                    const deferFinalize = hasMoreComboHits && !isKillingBlow;
-                    const noReturnHome = hasMoreComboHits;
-                    await this.performSkillMoveHit(attacker, target, {
-                        effectId: cmd.effectId || cmd.skillKey,
-                        skillKey: cmd.skillKey,
-                        skillKind: 'v2_combo',
-                        comboHit: true,
-                        level: cmd.level ?? 1,
-                        hitCount: 1,
-                        skipCamera: cmd.hitIndex > 0,
-                        fastMove: cmd.hitIndex > 0,
-                        noReturnHome,
-                        deferFinalize,
-                        damage: cmd.damage,
-                        missed: cmd.missed,
-                        isCrit: cmd.isCrit,
-                        counterChain: cmd.counterChain || [],
-                        targetHpAfter: cmd.targetHpAfter,
-                        targetAlive: cmd.targetAlive,
-                    });
-                } else if (cmd.skillKey === 'ml_v2_power_slash') {
+                if (cmd.skillKey === 'ml_v2_power_slash') {
                     this.playExecutionCameraIfNeeded(attacker, target, 0);
                     await this.playTechChargeAtHome(
                         attacker,
@@ -3836,13 +4114,8 @@ export class GameController {
                         cmd.level ?? 1
                     );
                     if (cmd.protectSwap) {
-                        const protector = this.findUnit(cmd.protectorId) || target;
-                        const ward = this.findUnit(cmd.wardId);
-                        if (protector && ward && cmd.protectorSlot != null && cmd.wardSlot != null) {
-                            protector.slotNumber = cmd.protectorSlot;
-                            ward.slotNumber = cmd.wardSlot;
-                        }
-                        if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
+                        await this.applyTimelineProtectSwap(cmd);
+                        target = this.findUnit(cmd.targetId) || target;
                     }
                     if (this.renderer?.playSkillEffect) {
                         const tPos = target.pos3D || this.renderer.getSlot3D(target.slotNumber);
@@ -3870,6 +4143,20 @@ export class GameController {
                         targetHpAfter: cmd.targetHpAfter,
                         targetAlive: cmd.targetAlive,
                         pierceHits: cmd.pierceHits || null,
+                    });
+                } else if (cmd.skillKey === 'ml_v2_armor_break' || cmd.armorBreak) {
+                    if (cmd.protectSwap) {
+                        await this.applyTimelineProtectSwap(cmd);
+                        target = this.findUnit(cmd.targetId) || target;
+                    }
+                    await this.performV2ArmorBreakSmooth(attacker, target, cmd.level ?? 1, {
+                        effectId: cmd.effectId || 'ml_v2_armor_break',
+                        damage: cmd.damage,
+                        missed: cmd.missed,
+                        isCrit: cmd.isCrit,
+                        counterChain: cmd.counterChain || [],
+                        targetHpAfter: cmd.targetHpAfter,
+                        targetAlive: cmd.targetAlive,
                     });
                 } else if (cmd.skillKey === 'ml_v2_mercy_strike' || cmd.mercyStrike) {
                     await this.performV2MercyStrikeSmooth(attacker, target, cmd.level ?? 1, {
@@ -3910,13 +4197,8 @@ export class GameController {
                     );
                 } else {
                     if (cmd.protectSwap) {
-                        const protector = this.findUnit(cmd.protectorId) || target;
-                        const ward = this.findUnit(cmd.wardId);
-                        if (protector && ward && cmd.protectorSlot != null && cmd.wardSlot != null) {
-                            protector.slotNumber = cmd.protectorSlot;
-                            ward.slotNumber = cmd.wardSlot;
-                        }
-                        if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
+                        await this.applyTimelineProtectSwap(cmd);
+                        target = this.findUnit(cmd.targetId) || target;
                     }
                     await this.performSkillSmooth(attacker, target, {
                         skillKey: cmd.skillKey,
@@ -3965,6 +4247,18 @@ export class GameController {
         }
 
         this.gameState.phase = 'post_execution';
+
+        if (this._skipPetLadderPlayback) {
+            this.waitingForTimeline = false;
+            if (typeof this.renderer?.stopSkillEffect === 'function') {
+                try { this.renderer.stopSkillEffect(); } catch (_) {}
+            }
+            if (this.endPayload) {
+                this.tryFinalizeBattle();
+                return;
+            }
+            return;
+        }
 
         if (this.pendingBattleEnd && this.pendingFled) {
             this.isFinalizingBattle = true;
@@ -4255,6 +4549,10 @@ export class GameController {
                         } else {
                             await this.performAttackSmooth(attacker, target, cmd);
                         }
+                    } else if (catalogMeta.skillKind === 'v2_armor_break') {
+                        target = this.retargetOffensiveIfDead(attacker, target, catalogMeta);
+                        if (!target || !target.alive) continue;
+                        await this.performV2ArmorBreakSmooth(attacker, target, level, catalogMeta);
                     } else if (catalogMeta.skillKind === 'v2_mercy_strike') {
                         target = this.retargetOffensiveIfDead(attacker, target, catalogMeta);
                         if (!target || !target.alive) continue;
@@ -4302,7 +4600,9 @@ export class GameController {
                             let guardTarget = target;
                             const intercept = tryPositionGuardIntercept(attacker, target, this.units, { missed: false });
                             if (intercept.intercepted) {
-                                await this.playPositionGuardInterceptFx(intercept.protector, intercept.ward);
+                                if (intercept.swapInfo) {
+                                    await this.playPositionGuardInterceptFx(intercept.protector, intercept.ward);
+                                }
                                 retargetActionsAfterProtect(
                                     this._timelineRemainingActions,
                                     target.id || target.unitId,
@@ -4340,7 +4640,9 @@ export class GameController {
                             if (!missed) {
                                 const intercept = tryPositionGuardIntercept(attacker, target, this.units, { missed: false });
                                 if (intercept.intercepted) {
-                                    await this.playPositionGuardInterceptFx(intercept.protector, intercept.ward);
+                                    if (intercept.swapInfo) {
+                                        await this.playPositionGuardInterceptFx(intercept.protector, intercept.ward);
+                                    }
                                     retargetActionsAfterProtect(
                                         this._timelineRemainingActions,
                                         target.id || target.unitId,
@@ -4389,6 +4691,10 @@ export class GameController {
                 }
             } catch (e) {
                 console.error(`執行 ${cmd.type} 指令時發生嚴重錯誤:`, e);
+                // 位置保護換位／動畫中斷時，攻擊者可能停喺敵陣前
+                if (attacker?.alive) {
+                    try { await this.ensureAttackerHome(attacker); } catch (_) { /* ignore */ }
+                }
             }
             if (this.checkBattleEnd()) return;
         }
@@ -4859,10 +5165,11 @@ export class GameController {
             target.displayHp = endHp;
             return;
         }
+        const animMs = Math.max(1, durationMs / getBattlePlaybackSpeed());
         const start = performance.now();
         await new Promise(resolve => {
             const step = (now) => {
-                const t = Math.min(1, (now - start) / durationMs);
+                const t = Math.min(1, (now - start) / animMs);
                 const eased = t * (2 - t);
                 target.displayHp = Math.max(0, Math.round(fromHp + (endHp - fromHp) * eased));
                 if (t < 1) requestAnimationFrame(step);
@@ -4897,8 +5204,9 @@ export class GameController {
             const backX = home.x + dx * knockDist;
             const backZ = home.z + dz * knockDist;
 
-            const phase1 = 550;
-            const phase2 = 350;
+            const spd = getBattlePlaybackSpeed();
+            const phase1 = 550 / spd;
+            const phase2 = 350 / spd;
             let startTs = null;
 
             const anim = (ts) => {
@@ -5044,7 +5352,7 @@ export class GameController {
         const endY = target3D.y ?? 0;
         const dx = target3D.x - startPos.x;
         const dz = target3D.z - startPos.z;
-        const durationMs = Math.max(16, (Number(frameCount) || 24) * (1000 / 60));
+        const durationMs = Math.max(16, (Number(frameCount) || 24) * (1000 / 60) / getBattlePlaybackSpeed());
         if (isNaN(dx) || isNaN(dz)) { if (cb) cb(); return; }
 
         const faceLen = Math.hypot(dx, dz) || 1;
@@ -5055,7 +5363,20 @@ export class GameController {
 
         u.moving = true;
         let startTs = null;
+        const finish = () => {
+            u.pos3D = { x: target3D.x, y: endY, z: target3D.z };
+            u.moving = false;
+            if (cb) cb();
+        };
+        if (this._skipPetLadderPlayback) {
+            finish();
+            return;
+        }
         const anim = (ts) => {
+            if (this._skipPetLadderPlayback) {
+                finish();
+                return;
+            }
             if (startTs == null) startTs = ts;
             const t = Math.min(1, (ts - startTs) / durationMs);
             // sin 拋物線：中段最高點最明顯
@@ -5065,11 +5386,7 @@ export class GameController {
             u.pos3D.y = startPos.y + (endY - startPos.y) * t + peak * arc;
 
             if (t < 1) requestAnimationFrame(anim);
-            else {
-                u.pos3D = { x: target3D.x, y: endY, z: target3D.z };
-                u.moving = false;
-                if (cb) cb();
-            }
+            else finish();
         };
         requestAnimationFrame(anim);
     }
@@ -5276,8 +5593,13 @@ export class GameController {
     }
 
     async performSkillMoveHit(attacker, target, opts = {}) {
-        if (!attacker || !target) return;
-        if (!target.alive || getUnitHp(target) <= 0) return;
+        if (!attacker || !target) return null;
+        // 組隊 timeline 預設傷害：即使本地已標死都要播完段數，唔好吞掉連擊
+        // 單人連擊：以 HP 為準（位置保護／deferDeath 可能暫標 !alive）
+        const hasPresetHit = opts.damage != null || opts.targetHpAfter != null || opts.allowDeadTarget;
+        const hpOk = getUnitHp(target) > 0;
+        if (!hasPresetHit && !hpOk) return null;
+        if (!hasPresetHit && !opts.comboHit && !target.alive) return null;
 
         if (opts.weaponClass) attacker.weaponClass = opts.weaponClass;
         const weaponClass = opts.weaponClass || getUnitWeaponClass(attacker);
@@ -5306,13 +5628,21 @@ export class GameController {
                 await new Promise(resolve => this.moveSmooth3D(attacker, attackPos, resolve, moveFrames));
             }
         }
-        if (!target.alive || getUnitHp(target) <= 0) {
+        if (!hasPresetHit && getUnitHp(target) <= 0) {
             attacker.isAttacking = false;
             attacker.combatSlowMove = false;
             if (!opts.noReturnHome && !isBow) {
                 await this.returnAttackerHome(attacker);
             }
-            return;
+            return null;
+        }
+        if (!hasPresetHit && !opts.comboHit && !target.alive) {
+            attacker.isAttacking = false;
+            attacker.combatSlowMove = false;
+            if (!opts.noReturnHome && !isBow) {
+                await this.returnAttackerHome(attacker);
+            }
+            return null;
         }
 
         attacker.isAttacking = true;
@@ -5486,10 +5816,11 @@ export class GameController {
             const killed = this._isLethalHitOpts(target, opts);
             await delay(killed ? COMBAT_KILL_RECOVERY_MS : COMBAT_HIT_PAUSE_MS);
             await this.returnAttackerHome(attacker);
-        } else {
-            attacker.isAttacking = false;
         }
+        // 連擊最後一擊返家後必須清旗標，否則會卡喺攻擊姿勢（企定定）
+        attacker.isAttacking = false;
         attacker.combatSlowMove = false;
+        return { target };
     }
 
     performAttackSmooth(attacker, target, opts = {}) {
@@ -5704,6 +6035,7 @@ export class GameController {
             } catch (err) {
                 attacker.isAttacking = false;
                 attacker.combatSlowMove = false;
+                try { await this.ensureAttackerHome(attacker); } catch (_) { /* ignore */ }
                 reject(err);
             }
         });
@@ -6059,30 +6391,30 @@ export class GameController {
     }
 
     resolveV2ComboHitTarget(attacker, hitIndex, initialTargetId, meta, lockedTarget = null) {
+        // 後續段：鎖住上一刀實際目標（保護後即保護者）；以 HP 為準（deferDeath 可能暫標 !alive）
+        if (hitIndex > 0 && lockedTarget && getUnitHp(lockedTarget) > 0) {
+            return lockedTarget;
+        }
         if (hitIndex > 0) {
             const alt = this.pickRandomEnemy(attacker);
-            if (alt) {
+            if (alt && getUnitHp(alt) > 0) {
                 const resolvedAlt = this.resolveSkillTarget(attacker, alt, meta);
-                if (resolvedAlt?.alive && getUnitHp(resolvedAlt) > 0) return resolvedAlt;
-            }
-            if (lockedTarget?.alive && getUnitHp(lockedTarget) > 0) {
-                const resolvedLocked = this.resolveSkillTarget(attacker, lockedTarget, meta);
-                if (resolvedLocked?.alive && getUnitHp(resolvedLocked) > 0) return resolvedLocked;
+                if (resolvedAlt && getUnitHp(resolvedAlt) > 0) return resolvedAlt;
             }
             return null;
         }
         let target = null;
         if (initialTargetId) {
             const specified = this.findUnit(initialTargetId);
-            if (specified?.alive && getUnitHp(specified) > 0) {
+            if (specified && getUnitHp(specified) > 0) {
                 target = this.resolveSkillTarget(attacker, specified, meta);
             }
         }
-        if (!target?.alive || getUnitHp(target) <= 0) {
+        if (!target || getUnitHp(target) <= 0) {
             target = this.pickRandomEnemy(attacker);
             if (target) target = this.resolveSkillTarget(attacker, target, meta);
         }
-        return target?.alive && getUnitHp(target) > 0 ? target : null;
+        return target && getUnitHp(target) > 0 ? target : null;
     }
 
     async performV2ComboSmooth(attacker, level, meta, initialTargetId = null) {
@@ -6093,6 +6425,7 @@ export class GameController {
         const firstTarget = this.resolveV2ComboHitTarget(attacker, 0, initialTargetId, meta);
         if (!firstTarget) {
             attacker.isAttacking = false;
+            await this.ensureAttackerHome(attacker);
             return;
         }
 
@@ -6102,41 +6435,62 @@ export class GameController {
         this.playExecutionCameraIfNeeded(attacker, firstTarget, 0);
         await this.playTechChargeAtHome(attacker, firstTarget, effectId, level);
 
-        for (let i = 0; i < hits; i++) {
-            if (!attacker.alive) break;
-            const target = this.resolveV2ComboHitTarget(attacker, i, initialTargetId, meta, lockedTarget);
-            if (!target?.alive || getUnitHp(target) <= 0) break;
-            const axeSameTarget = i > 0 && lockedTarget && lockedTarget.id === target.id;
-            lockedTarget = target;
-            const isLastHit = i >= hits - 1;
-            await this.performSkillMoveHit(attacker, target, {
-                effectId,
-                skillKey: meta.skillKey || 'ml_v2_combo',
-                skillKind: 'v2_combo',
-                comboHit: true,
-                level,
-                hitCount: 1,
-                skipCamera: i > 0,
-                fastMove: i > 0,
-                axeSameTarget,
-                noReturnHome: !isLastHit,
-                deferFinalize: false,
-                meleeResolve: {
-                    rollHit: () => rollPhysicalHit(attacker, target, Math.random),
-                    computeHitDamage: () => computeV2ComboHitDamageWithCrit(
-                        attacker, target, level, Math.random, getPhysicalElementOptions(attacker, target)
-                    ),
-                    computeHitDamageFor: (prot) => computeV2ComboHitDamageWithCrit(
-                        attacker, prot, level, Math.random, getPhysicalElementOptions(attacker, prot)
-                    ),
-                    physicalElementOptions: getPhysicalElementOptions(attacker, target),
-                },
-                advantage: hasPhysicalAdvantage(attacker, target),
-            });
+        try {
+            for (let i = 0; i < hits; i++) {
+                if (!attacker.alive || getUnitHp(attacker) <= 0) break;
+                const target = this.resolveV2ComboHitTarget(attacker, i, initialTargetId, meta, lockedTarget);
+                // 冇任何可打目標先斷；唔因 !alive 暫標／換位 cut 連擊
+                if (!target || getUnitHp(target) <= 0) break;
+                const axeSameTarget = i > 0 && lockedTarget && lockedTarget.id === target.id;
+                const isLastHit = i >= hits - 1;
+                let hitResult = null;
+                try {
+                    hitResult = await this.performSkillMoveHit(attacker, target, {
+                        effectId,
+                        skillKey: meta.skillKey || 'ml_v2_combo',
+                        skillKind: 'v2_combo',
+                        comboHit: true,
+                        level,
+                        hitCount: 1,
+                        skipCamera: i > 0,
+                        fastMove: i > 0,
+                        axeSameTarget,
+                        noReturnHome: !isLastHit,
+                        deferFinalize: false,
+                        allowDeadTarget: true,
+                        meleeResolve: {
+                            rollHit: () => rollPhysicalHit(attacker, target, Math.random),
+                            computeHitDamage: () => computeV2ComboHitDamageWithCrit(
+                                attacker, target, level, Math.random, getPhysicalElementOptions(attacker, target)
+                            ),
+                            computeHitDamageFor: (prot) => computeV2ComboHitDamageWithCrit(
+                                attacker, prot, level, Math.random, getPhysicalElementOptions(attacker, prot)
+                            ),
+                            physicalElementOptions: getPhysicalElementOptions(attacker, target),
+                        },
+                        advantage: hasPhysicalAdvantage(attacker, target),
+                    });
+                } catch (err) {
+                    console.error('[performV2ComboSmooth hit]', err);
+                    // 單段失敗唔吞剩低段數；清鎖若目標已死再試下一段
+                    if (lockedTarget && getUnitHp(lockedTarget) <= 0) lockedTarget = null;
+                    continue;
+                }
+                // 鎖住實際食刀者（含位置保護後嘅保護者）；保護後即使暫標死都保留鎖（HP>0）
+                if (hitResult?.target && getUnitHp(hitResult.target) > 0) {
+                    lockedTarget = hitResult.target;
+                } else if (target && getUnitHp(target) > 0) {
+                    lockedTarget = target;
+                } else if (lockedTarget && getUnitHp(lockedTarget) <= 0) {
+                    lockedTarget = null;
+                }
+            }
+        } finally {
+            this.units.forEach(u => syncUnitAliveFromHp(u));
+            // 連擊提早中斷（保護後目標死／無目標／throw）時中間段可能 noReturnHome，必須補返家
+            await this.ensureAttackerHome(attacker);
+            attacker.isAttacking = false;
         }
-
-        this.units.forEach(u => syncUnitAliveFromHp(u));
-        attacker.isAttacking = false;
         if (this.checkBattleEnd()) return;
     }
 
@@ -6309,13 +6663,7 @@ export class GameController {
         const primaryTarget = targets[0].unit;
         this.playExecutionCameraIfNeeded(attacker, primaryTarget, 0);
         if (partyOpts?.protectSwap) {
-            const protector = this.findUnit(partyOpts.protectorId) || primaryTarget;
-            const ward = this.findUnit(partyOpts.wardId);
-            if (protector && ward && partyOpts.protectorSlot != null && partyOpts.wardSlot != null) {
-                protector.slotNumber = partyOpts.protectorSlot;
-                ward.slotNumber = partyOpts.wardSlot;
-            }
-            if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
+            await this.applyTimelineProtectSwap(partyOpts);
         }
         await this.playTechChargeAtHome(attacker, primaryTarget, effectId, level);
 
@@ -6737,6 +7085,69 @@ export class GameController {
         attacker.isAttacking = false;
     }
 
+    async performV2ArmorBreakSmooth(attacker, target, level, meta = {}) {
+        target = this.resolveSkillTarget(attacker, target);
+        if (!target) return;
+
+        const effectId = meta.effectId || 'ml_v2_armor_break';
+        const hasPresetHit = meta.damage != null;
+
+        attacker.isAttacking = true;
+        this.playExecutionCameraIfNeeded(attacker, target, 0);
+        await this.playTechChargeAtHome(attacker, target, effectId, level);
+
+        const tPos = target.pos3D || this.renderer?.getSlot3D?.(target.slotNumber);
+        const cPos = attacker.pos3D || this.getUnitHome3D(attacker);
+        if (this.renderer?.playSkillEffect && tPos) {
+            this.renderer.playSkillEffect(effectId, tPos, cPos, {
+                level,
+                skipTechCharge: true,
+                strikeOnly: true,
+                fxScale: (this.renderer.getBattleFxScale?.() ?? 0.56) * 1.32,
+                fireAndForget: true,
+                ...this.skillFxAnchors(attacker, target),
+            });
+        }
+
+        if (hasPresetHit) {
+            await this.performAttackSmooth(attacker, target, {
+                skipCamera: true,
+                skillKey: meta.skillKey || 'ml_v2_armor_break',
+                skillKind: 'v2_armor_break',
+                armorBreak: true,
+                effectId,
+                damage: meta.damage,
+                missed: meta.missed,
+                isCrit: meta.isCrit,
+                counterChain: meta.counterChain || [],
+                targetHpAfter: meta.targetHpAfter,
+                targetAlive: meta.targetAlive,
+            });
+        } else {
+            const guardMissed = !rollV2ArmorBreakHit(target);
+            await this.performAttackSmooth(attacker, target, {
+                skipCamera: true,
+                skillKey: meta.skillKey || 'ml_v2_armor_break',
+                skillKind: 'v2_armor_break',
+                armorBreak: true,
+                effectId,
+                meleeResolve: {
+                    rollHit: () => !guardMissed,
+                    computeHitDamage: () => computeV2ArmorBreakDamageWithCrit(
+                        attacker, target, level, Math.random, getPhysicalElementOptions(attacker, target)
+                    ),
+                    computeHitDamageFor: (prot) => computeV2ArmorBreakDamageWithCrit(
+                        attacker, prot, level, Math.random, getPhysicalElementOptions(attacker, prot)
+                    ),
+                    physicalElementOptions: getPhysicalElementOptions(attacker, target),
+                },
+                advantage: hasPhysicalAdvantage(attacker, target),
+            });
+        }
+
+        attacker.isAttacking = false;
+    }
+
     async performV2CounterStanceSmooth(attacker, level, meta = {}) {
         if (!attacker) return;
         const effectId = meta.effectId || 'ml_v2_counter_stance';
@@ -6807,6 +7218,19 @@ export class GameController {
         ]);
     }
 
+    /** Timeline／組隊：套用 server 已結算嘅保護換位（先換位再打 targetId） */
+    async applyTimelineProtectSwap(cmd) {
+        if (!cmd?.protectSwap) return null;
+        const protector = this.findUnit(cmd.protectorId);
+        const ward = this.findUnit(cmd.wardId);
+        if (protector && ward && cmd.protectorSlot != null && cmd.wardSlot != null) {
+            protector.slotNumber = cmd.protectorSlot;
+            ward.slotNumber = cmd.wardSlot;
+        }
+        if (protector) await this.playPositionGuardInterceptFx(protector, ward || protector);
+        return protector;
+    }
+
     /**
      * 命中確定後嘗試位置保護；成功則換位並把傷害轉到保護者。
      * remainingActions：同回合後續指令，改打保護者（繼續攻擊該位置）。
@@ -6821,7 +7245,9 @@ export class GameController {
 
         const wardId = ward.id || ward.unitId;
         const protectorId = result.protector.id || result.protector.unitId;
-        await this.playPositionGuardInterceptFx(result.protector, result.ward);
+        if (result.swapInfo) {
+            await this.playPositionGuardInterceptFx(result.protector, result.ward);
+        }
         retargetActionsAfterProtect(remainingActions, wardId, protectorId);
         this.recordSkillUse('ml_v2_position_guard');
 
@@ -6979,7 +7405,8 @@ export class GameController {
         const dz = target3D.z - startPos.z;
 
         // Convert legacy "frameCount @ 60fps" into duration so speed is device-FPS independent.
-        const durationMs = Math.max(16, (Number(frameCount) || 24) * (1000 / 60));
+        // Pet-ladder 1x/2x/3x must scale movement, not only delay() pauses.
+        const durationMs = Math.max(16, (Number(frameCount) || 24) * (1000 / 60) / getBattlePlaybackSpeed());
         if (isNaN(dx) || isNaN(dy) || isNaN(dz)) { if (cb) cb(); return; }
 
         const faceLen = Math.hypot(dx, dz) || 1;
@@ -6988,7 +7415,20 @@ export class GameController {
 
         u.moving = true;
         let startTs = null;
+        const finish = () => {
+            u.pos3D = { x: target3D.x, y: target3D.y, z: target3D.z };
+            u.moving = false;
+            if (cb) cb();
+        };
+        if (this._skipPetLadderPlayback) {
+            finish();
+            return;
+        }
         const anim = (ts) => {
+            if (this._skipPetLadderPlayback) {
+                finish();
+                return;
+            }
             if (startTs == null) startTs = ts;
             const t = Math.min(1, (ts - startTs) / durationMs);
 
@@ -6997,11 +7437,7 @@ export class GameController {
             u.pos3D.z = startPos.z + dz * t;
 
             if (t < 1) requestAnimationFrame(anim);
-            else {
-                u.pos3D = { x: target3D.x, y: target3D.y, z: target3D.z };
-                u.moving = false;
-                if (cb) cb();
-            }
+            else finish();
         };
         requestAnimationFrame(anim);
     }
@@ -7076,40 +7512,48 @@ export class GameController {
             if (!username) {
                 console.warn('[endBattle] 無法取得 username，跳過 DB 結算（HP/EXP/掉落）');
             } else if (playerUnit) {
-                const heroKills = win ? this.killLog.filter(k => k.killerId === playerUnit.id).length : 0;
                 const resolveVictimLevel = (k) => {
                     if (k.victimLevel != null) return k.victimLevel;
                     const victim = this.units.find(u => u.id === k.victimId);
                     return victim?.level ?? 1;
                 };
-                const killExp = win ? sumKillExpForKills(this.killLog, playerUnit.id, resolveVictimLevel) : 0;
                 const charLevel = window.player?.level ?? playerUnit.level ?? 1;
+                const killExp = win ? sumKillExpForKills(this.killLog, playerUnit.id, resolveVictimLevel, charLevel) : 0;
                 const healCharExp = computeHealCharExpFromUses(charLevel, this.skillUseCounts);
                 const recoverUses = this.skillUseCounts?.ml_recover || 0;
                 const groupHealUses = this.skillUseCounts?.ml_v2_group_heal || 0;
-                const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
+                const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel, charLevel) : 0;
                 const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
                 let heroExp = killExp + healCharExp + partyBonusExp;
                 if (this.tierInfo?.minHeroExpGain) {
                     heroExp = Math.max(heroExp, this.tierInfo.minHeroExpGain);
                 }
-                const kills = win
-                    ? this.killLog.filter(k => k.monsterKey).map(k => ({ monsterKey: k.monsterKey }))
-                    : [];
-                try {
-                    const hadPetDeployed = this.units.some((u) =>
-                        !u.isHero && (
+                const petUnitIds = new Set(
+                    this.units
+                        .filter((u) => !u.isHero && (
                             u.id === 'pet-main'
                             || u.id.startsWith('player-pet')
                             || (window.myId && u.id === `pet-${window.myId}`)
-                        )
+                        ))
+                        .map((u) => u.id)
+                );
+                // Server 重算 EXP：帶 victimLevel + killer，唔再信任客戶端 expGained
+                const kills = win
+                    ? this.killLog.filter((k) => k.monsterKey).map((k) => ({
+                        monsterKey: k.monsterKey,
+                        victimLevel: resolveVictimLevel(k),
+                        killer: petUnitIds.has(k.killerId) ? 'pet' : 'hero',
+                    }))
+                    : [];
+                try {
+                    const hadPetDeployed = petUnitIds.size > 0 && this.units.some((u) =>
+                        petUnitIds.has(u.id)
                     );
                     const response = await fetch('https://molai.mycloudnas.com:3001/update-battle-result', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             username,
-                            expGained: heroExp,
                             currentHp: Math.max(0, playerUnit.curHp),
                             currentMp: playerUnit.curMp ?? playerUnit.mp ?? playerUnit.maxMp ?? 0,
                             fled: false,
@@ -7196,19 +7640,41 @@ export class GameController {
                     const victim = this.units.find(u => u.id === k.victimId);
                     return victim?.level ?? 1;
                 };
+                const petLevel = myPetUnit?.level
+                    ?? meta.petLevel
+                    ?? window.player?.active_pet?.level
+                    ?? 1;
                 const petKills = (win && myPetUnit)
                     ? this.killLog.filter(k => k.killerId === myPetUnit.id).length
                     : 0;
                 const petKillExp = (win && myPetUnit)
-                    ? sumKillExpForKills(this.killLog, myPetUnit.id, resolveVictimLevel)
+                    ? sumKillExpForKills(this.killLog, myPetUnit.id, resolveVictimLevel, petLevel)
                     : 0;
-                const totalBattleKillExp = win ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel) : 0;
+                const totalBattleKillExp = win
+                    ? sumTotalKillExpForKills(this.killLog, resolveVictimLevel, petLevel)
+                    : 0;
                 const partyBonusExp = win ? calcPartyBonusExp(totalBattleKillExp, 1) : 0;
                 const petExpBase = petKillExp + partyBonusExp;
-                // Server applies affinity; send base EXP only (avoid double-multiply).
+                // Server applies affinity; server also recomputes EXP from kills.
                 const previewAffinity = applyPetAffinityMult(petExpBase, affinityLv);
                 const finalHp = Math.max(0, Number(myPetUnit?.curHp ?? meta.fallbackHp) || 0);
                 const finalMp = Math.max(0, Number(myPetUnit?.curMp ?? myPetUnit?.mp ?? meta.fallbackMp) || 0);
+                const petKillPayload = (win && myPetUnit)
+                    ? this.killLog
+                        .filter((k) => k.monsterKey && k.killerId === myPetUnit.id)
+                        .map((k) => ({
+                            monsterKey: k.monsterKey,
+                            victimLevel: resolveVictimLevel(k),
+                            killer: 'pet',
+                        }))
+                    : [];
+                const battleKillPayload = win
+                    ? this.killLog.filter((k) => k.monsterKey).map((k) => ({
+                        monsterKey: k.monsterKey,
+                        victimLevel: resolveVictimLevel(k),
+                        killer: (myPetUnit && k.killerId === myPetUnit.id) ? 'pet' : 'hero',
+                    }))
+                    : [];
 
                 let leveledUp = false;
                 let applied = false;
@@ -7221,9 +7687,12 @@ export class GameController {
                         body: JSON.stringify({
                             charId,
                             petId,
-                            expGained: petExpBase,
                             currentHp: finalHp,
                             currentMp: finalMp,
+                            win: !!win,
+                            fled: false,
+                            kills: petKillPayload,
+                            battleKills: battleKillPayload,
                         }),
                     });
                     const data = await resp.json();
@@ -7282,6 +7751,7 @@ export class GameController {
                         Number(pet.pet_id) === activePetId,
                         {
                             petName: pet.pet_name || pet.name || '寵物',
+                            petLevel: pet.level,
                             formationSlot,
                             battleSlot,
                             fallbackHp: pet.hp,
@@ -7302,6 +7772,7 @@ export class GameController {
                     true,
                     {
                         petName: activePet.pet_name || activePet.name || '寵物',
+                        petLevel: activePet.level,
                         formationSlot: 3,
                         battleSlot: myPetUnit?.slotNumber ?? 8,
                         fallbackHp: activePet.hp,
@@ -7383,6 +7854,31 @@ export class GameController {
             && typeof window.currentMapConfig.onFloor30GuardVictory === 'function') {
             window.currentMapConfig.onFloor30GuardVictory();
         }
+        if (win && this.tierInfo?.floor35GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && typeof window.currentMapConfig.onFloor35GuardVictory === 'function') {
+            window.currentMapConfig.onFloor35GuardVictory();
+        }
+        if (win && this.tierInfo?.floor40GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && typeof window.currentMapConfig.onFloor40GuardVictory === 'function') {
+            window.currentMapConfig.onFloor40GuardVictory();
+        }
+        if (win && this.tierInfo?.floor45GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && typeof window.currentMapConfig.onFloor45GuardVictory === 'function') {
+            window.currentMapConfig.onFloor45GuardVictory();
+        }
+        if (win && this.tierInfo?.floor50GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && typeof window.currentMapConfig.onFloor50GuardVictory === 'function') {
+            window.currentMapConfig.onFloor50GuardVictory();
+        }
+        if (win && this.tierInfo?.floor55GuardBattle
+            && window.currentMapConfig?.mapId === 'map004'
+            && typeof window.currentMapConfig.onFloor55GuardVictory === 'function') {
+            window.currentMapConfig.onFloor55GuardVictory();
+        }
         if (win && this.tierInfo?.tutorialBattle && window.TutorialSystem?.onEvent) {
             window.TutorialSystem.onEvent('battle_won', {
                 newLevel: window.player?.level,
@@ -7446,6 +7942,10 @@ export class GameController {
         await this.runIntroEntrance();
 
         if (!window.isBattling || this._exitedBattle) return;
+        if (this._skipPetLadderPlayback) {
+            if (this.endPayload) this.tryFinalizeBattle();
+            return;
+        }
 
         if (this.partyBattle) {
             this.serverRound = 1;

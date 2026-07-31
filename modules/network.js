@@ -308,6 +308,10 @@ function attachSocketHandlers(sock) {
         console.log("[Socket.io] Current online players:", allPlayers);
         
         if (onPlayerUpdate) onPlayerUpdate();
+        // Pull offline friend mail unread from SQL after login / reconnect
+        if (window.BookSystem && typeof window.BookSystem.refreshFriendUnreadTotal === 'function') {
+            window.BookSystem.refreshFriendUnreadTotal({ notifyIfAny: true }).catch(() => {});
+        }
     });
 
     sock.on('player_update', (data) => {
@@ -1068,6 +1072,12 @@ export function sendBattleAnimationDone(battleId, round) {
     }
 }
 
+export function sendPetLadderSkipToEnd(battleId) {
+    if (socket && socket.connected && battleId) {
+        socket.emit('pet_ladder_skip_to_end', { battleId });
+    }
+}
+
 export function sendPvpStart(targetId, opts = {}) {
     if (socket && socket.connected && targetId) {
         socket.emit('pvp_start', { targetId, skipInvite: !!opts.skipInvite });
@@ -1147,6 +1157,7 @@ if (typeof window !== 'undefined') {
     window.sendLifeDarkRitual = sendLifeDarkRitual;
     window.sendBattleCommand = sendBattleCommand;
     window.sendBattleAnimationDone = sendBattleAnimationDone;
+    window.sendPetLadderSkipToEnd = sendPetLadderSkipToEnd;
     window.sendPvpStart = sendPvpStart;
     window.sendTradeStart = sendTradeStart;
     window.sendSocialInviteResponse = sendSocialInviteResponse;

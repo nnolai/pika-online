@@ -58,6 +58,8 @@
         out = out.replace(/ · 冷卻5分/g, ' · 5 min CD');
         out = out.replace(/ · map004 伐木採集/g, ' · Gather wood on map004');
         out = out.replace(/ · map004 挖礦採集/g, ' · Gather ore on map004');
+        out = out.replace(/ · map004 採線採集/g, ' · Gather thread on map004');
+        out = out.replace(/ · map004 獵皮採集/g, ' · Hunt fur on map004');
         out = out.replace(/ · 原地遇敵（map004）/g, ' · Trigger encounter (map004)');
         out = out.replace(/ · MP\+(\d+)\/Lv/g, ' · MP+$1/Lv');
         if (/[\u4e00-\u9fff]/.test(out)) {

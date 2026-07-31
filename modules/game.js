@@ -217,6 +217,11 @@ export async function startBattle(tierInfo) {
         floor20GuardBattle: !!(tierInfo.floor20GuardBattle || encounter.floor20GuardBattle),
         floor25GuardBattle: !!(tierInfo.floor25GuardBattle || encounter.floor25GuardBattle),
         floor30GuardBattle: !!(tierInfo.floor30GuardBattle || encounter.floor30GuardBattle),
+        floor35GuardBattle: !!(tierInfo.floor35GuardBattle || encounter.floor35GuardBattle),
+        floor40GuardBattle: !!(tierInfo.floor40GuardBattle || encounter.floor40GuardBattle),
+        floor45GuardBattle: !!(tierInfo.floor45GuardBattle || encounter.floor45GuardBattle),
+        floor50GuardBattle: !!(tierInfo.floor50GuardBattle || encounter.floor50GuardBattle),
+        floor55GuardBattle: !!(tierInfo.floor55GuardBattle || encounter.floor55GuardBattle),
         guaranteedPassItemId: tierInfo.guaranteedPassItemId || encounter.guaranteedPassItemId || null,
     };
     
@@ -565,6 +570,10 @@ async function initGame() {
                     player.bp = a.bp;
                     player.ele = a.ele || {};
                     player.battle_pos = a.battle_pos;
+                    if (a.level != null) player.level = Number(a.level) || 1;
+                    if (a.exp != null) player.exp = Number(a.exp) || 0;
+                    if (a.bp_points != null) player.bp_points = Number(a.bp_points) || 0;
+                    if (a.rebirth_bp != null) player.rebirth_bp = Math.max(0, Number(a.rebirth_bp) || 0);
                     player.is_adventurer = a.is_adventurer;
                     player.reputation = a.reputation ?? 0;
                     player.show_adv_title = a.show_adv_title;

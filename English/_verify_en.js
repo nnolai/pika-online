@@ -17,7 +17,7 @@ files.forEach(f => ok('exists ' + f, fs.existsSync(f)));
 
 const content = fs.readFileSync('English/content.js', 'utf8');
 const data = eval('(' + content.replace(/^window\.PIKA_EN\s*=\s*/, '').replace(/;\s*$/, '') + ')');
-ok('60 monsters', Object.keys(data.monsters).length >= 60);
+ok('1099 monsters', Object.keys(data.monsters).length >= 1099);
 ok('monster_012 english', data.monsters.monster_012.name === 'Deadwood Guard');
 ok('guard dialogue', data.byZh['北門風大又曬，今日真係好熱……']);
 ok('639+ byZh', Object.keys(data.byZh).length >= 600);

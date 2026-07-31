@@ -43,7 +43,32 @@ export const DEEP_ELEMENT_THEMES = {
     28: { name: '鐵棘', wall: '#a8b4c8', wallDark: '#141820', floor: '#0c1016' },
     29: { name: '暗潮', wall: '#5a7dff', wallDark: '#0a1024', floor: '#060a16' },
     30: { name: '灼巢', wall: '#ff4433', wallDark: '#2a0808', floor: '#160606' },
-    31: { name: '餘燼深域', wall: '#ff9a4a', wallDark: '#2a140a', floor: '#180c08' },
+    31: { name: '豆蔓深域', wall: '#4ade80', wallDark: '#0c2114', floor: '#08160c' },
+    32: { name: '灰熊窟', wall: '#c8a06a', wallDark: '#24180c', floor: '#161008' },
+    33: { name: '潮汐灣', wall: '#38bdf8', wallDark: '#0a1c28', floor: '#07141c' },
+    34: { name: '甲蟲廊', wall: '#a8b4c8', wallDark: '#141820', floor: '#0c1016' },
+    35: { name: '異教殿', wall: '#c084fc', wallDark: '#1b0c2c', floor: '#12081f' },
+    36: { name: '疾風谷', wall: '#7dd3fc', wallDark: '#0a1630', floor: '#081122' },
+    37: { name: '炎蟻巢', wall: '#ff5a3c', wallDark: '#2a0c08', floor: '#180806' },
+    38: { name: '雪狐徑', wall: '#e2e8f0', wallDark: '#0a1a22', floor: '#061018' },
+    39: { name: '浪狗灘', wall: '#5ba0ff', wallDark: '#0a1024', floor: '#060a16' },
+    40: { name: '蠻族營', wall: '#f97316', wallDark: '#2a1406', floor: '#190d04' },
+    41: { name: '幻蝶林', wall: '#c26bff', wallDark: '#1b0c2c', floor: '#12081f' },
+    42: { name: '焰花谷', wall: '#ff7043', wallDark: '#2a1008', floor: '#180a06' },
+    43: { name: '豹影廊', wall: '#64748b', wallDark: '#0c1428', floor: '#080e1a' },
+    44: { name: '幼龍巢', wall: '#4fd67a', wallDark: '#0c2114', floor: '#08160c' },
+    45: { name: '影武殿', wall: '#475569', wallDark: '#0c1428', floor: '#080e1a' },
+    46: { name: '霜翼崖', wall: '#87d8ff', wallDark: '#071926', floor: '#08121a' },
+    47: { name: '劍齒谷', wall: '#ff8a3b', wallDark: '#2a1208', floor: '#170c08' },
+    48: { name: '烈陽龍域', wall: '#ff5566', wallDark: '#2b090f', floor: '#17070a' },
+    49: { name: '智猿林', wall: '#ffd24a', wallDark: '#2b2108', floor: '#1b1507' },
+    50: { name: '騎士城', wall: '#94a3b8', wallDark: '#141820', floor: '#0c1016' },
+    51: { name: '枯木衛區', wall: '#78716c', wallDark: '#1c1917', floor: '#0c0a09' },
+    52: { name: '雷鳴峽', wall: '#facc15', wallDark: '#2b2108', floor: '#1b1507' },
+    53: { name: '異教深殿', wall: '#a855f7', wallDark: '#1b0c2c', floor: '#12081f' },
+    54: { name: '幻影狼徑', wall: '#818cf8', wallDark: '#0c1428', floor: '#080e1a' },
+    55: { name: '詩人之庭', wall: '#38bdf8', wallDark: '#0a1c28', floor: '#07141c' },
+    56: { name: '終章餘韻', wall: '#ff9a4a', wallDark: '#2a140a', floor: '#180c08' },
 };
 
 export const DEEP_FLOOR_PORTAL_CANDIDATES = {
@@ -73,6 +98,31 @@ export const DEEP_FLOOR_PORTAL_CANDIDATES = {
     29: [[14, 50], [86, 50], [88, 12]],
     30: [[12, 90], [90, 12], [50, 88]],
     31: [[90, 14], [14, 90], [86, 86]],
+    32: [[12, 88], [88, 12], [90, 90]],
+    33: [[14, 14], [86, 86], [50, 90]],
+    34: [[90, 50], [50, 12], [12, 50]],
+    35: [[86, 14], [14, 86], [88, 88]],
+    36: [[12, 12], [90, 90], [50, 86]],
+    37: [[88, 14], [14, 88], [90, 50]],
+    38: [[90, 86], [12, 14], [50, 12]],
+    39: [[14, 50], [86, 50], [88, 12]],
+    40: [[12, 90], [90, 12], [50, 88]],
+    41: [[90, 88], [12, 14], [50, 90]],
+    42: [[12, 88], [88, 12], [90, 90]],
+    43: [[14, 14], [86, 86], [50, 90]],
+    44: [[90, 50], [50, 12], [12, 50]],
+    45: [[86, 14], [14, 86], [88, 88]],
+    46: [[12, 12], [90, 90], [50, 86]],
+    47: [[88, 14], [14, 88], [90, 50]],
+    48: [[90, 86], [12, 14], [50, 12]],
+    49: [[14, 50], [86, 50], [88, 12]],
+    50: [[12, 90], [90, 12], [50, 88]],
+    51: [[90, 14], [14, 90], [86, 86]],
+    52: [[12, 88], [88, 12], [90, 90]],
+    53: [[14, 14], [86, 86], [50, 90]],
+    54: [[90, 50], [50, 12], [12, 50]],
+    55: [[86, 14], [14, 86], [88, 88]],
+    56: [[12, 12], [90, 90], [50, 86]],
 };
 
 export function generateAuthoritativeLayer6() {
@@ -350,6 +400,31 @@ export function generateAuthoritativeLayer28() { return generateDeepLayerVariant
 export function generateAuthoritativeLayer29() { return generateDeepLayerVariant(4, 10, 11); }
 export function generateAuthoritativeLayer30() { return generateDeepLayerVariant(7, 7, 13); }
 export function generateAuthoritativeLayer31() { return generateDeepLayerVariant(5, 9, 10); }
+export function generateAuthoritativeLayer32() { return generateDeepLayerVariant(6, 4, 12); }
+export function generateAuthoritativeLayer33() { return generateDeepLayerVariant(8, 7, 11); }
+export function generateAuthoritativeLayer34() { return generateDeepLayerVariant(3, 10, 14); }
+export function generateAuthoritativeLayer35() { return generateDeepLayerVariant(9, 5, 13); }
+export function generateAuthoritativeLayer36() { return generateDeepLayerVariant(4, 8, 10); }
+export function generateAuthoritativeLayer37() { return generateDeepLayerVariant(7, 3, 15); }
+export function generateAuthoritativeLayer38() { return generateDeepLayerVariant(5, 11, 9); }
+export function generateAuthoritativeLayer39() { return generateDeepLayerVariant(8, 6, 12); }
+export function generateAuthoritativeLayer40() { return generateDeepLayerVariant(6, 9, 11); }
+export function generateAuthoritativeLayer41() { return generateDeepLayerVariant(4, 7, 13); }
+export function generateAuthoritativeLayer42() { return generateDeepLayerVariant(9, 4, 10); }
+export function generateAuthoritativeLayer43() { return generateDeepLayerVariant(3, 12, 14); }
+export function generateAuthoritativeLayer44() { return generateDeepLayerVariant(7, 8, 11); }
+export function generateAuthoritativeLayer45() { return generateDeepLayerVariant(5, 6, 15); }
+export function generateAuthoritativeLayer46() { return generateDeepLayerVariant(8, 10, 9); }
+export function generateAuthoritativeLayer47() { return generateDeepLayerVariant(6, 5, 12); }
+export function generateAuthoritativeLayer48() { return generateDeepLayerVariant(4, 11, 13); }
+export function generateAuthoritativeLayer49() { return generateDeepLayerVariant(9, 7, 10); }
+export function generateAuthoritativeLayer50() { return generateDeepLayerVariant(3, 9, 14); }
+export function generateAuthoritativeLayer51() { return generateDeepLayerVariant(7, 4, 11); }
+export function generateAuthoritativeLayer52() { return generateDeepLayerVariant(5, 8, 12); }
+export function generateAuthoritativeLayer53() { return generateDeepLayerVariant(8, 3, 15); }
+export function generateAuthoritativeLayer54() { return generateDeepLayerVariant(6, 10, 9); }
+export function generateAuthoritativeLayer55() { return generateDeepLayerVariant(4, 6, 13); }
+export function generateAuthoritativeLayer56() { return generateDeepLayerVariant(9, 8, 11); }
 
 const DEEP_GENERATORS = {
     6: generateAuthoritativeLayer6,
@@ -378,6 +453,31 @@ const DEEP_GENERATORS = {
     29: generateAuthoritativeLayer29,
     30: generateAuthoritativeLayer30,
     31: generateAuthoritativeLayer31,
+    32: generateAuthoritativeLayer32,
+    33: generateAuthoritativeLayer33,
+    34: generateAuthoritativeLayer34,
+    35: generateAuthoritativeLayer35,
+    36: generateAuthoritativeLayer36,
+    37: generateAuthoritativeLayer37,
+    38: generateAuthoritativeLayer38,
+    39: generateAuthoritativeLayer39,
+    40: generateAuthoritativeLayer40,
+    41: generateAuthoritativeLayer41,
+    42: generateAuthoritativeLayer42,
+    43: generateAuthoritativeLayer43,
+    44: generateAuthoritativeLayer44,
+    45: generateAuthoritativeLayer45,
+    46: generateAuthoritativeLayer46,
+    47: generateAuthoritativeLayer47,
+    48: generateAuthoritativeLayer48,
+    49: generateAuthoritativeLayer49,
+    50: generateAuthoritativeLayer50,
+    51: generateAuthoritativeLayer51,
+    52: generateAuthoritativeLayer52,
+    53: generateAuthoritativeLayer53,
+    54: generateAuthoritativeLayer54,
+    55: generateAuthoritativeLayer55,
+    56: generateAuthoritativeLayer56,
 };
 
 export function resolveDeepLayerGenerator(level) {
@@ -385,6 +485,6 @@ export function resolveDeepLayerGenerator(level) {
 }
 
 export function resolveDeepThemeIndex(level) {
-    if (level >= 6 && level <= 31) return level;
+    if (level >= 6 && level <= 56) return level;
     return null;
 }

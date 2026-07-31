@@ -188,7 +188,7 @@
         return true;
     }
 
-    // —— 摩拉商城 2401 卷軸 / 2402–2405 藥劑 ——
+    // —— 摩拉商城 2401 卷軸 / 2402–2405 藥劑 / 2406–2407 體型劑 ——
     function drawSkillScroll(ctx, size) {
         paintDarkGrayBg(ctx, size);
         const s = size / 48;
@@ -283,6 +283,85 @@
         ctx.beginPath();
         ctx.moveTo(18, 18);
         ctx.lineTo(18, 34);
+        ctx.stroke();
+        ctx.restore();
+        return true;
+    }
+
+    function drawPetScalePotion(ctx, size, grow) {
+        paintDarkGrayBg(ctx, size);
+        const s = size / 48;
+        const col = grow
+            ? { fill: '#e67e22', deep: '#a04000', glow: 'rgba(230,126,34,0.45)' }
+            : { fill: '#5dade2', deep: '#1a5276', glow: 'rgba(93,173,226,0.45)' };
+        ctx.save();
+        ctx.scale(s, s);
+        // neck + cork
+        ctx.fillStyle = '#d5d8dc';
+        ctx.fillRect(20, grow ? 6 : 10, 8, 8);
+        ctx.fillStyle = '#a67c52';
+        ctx.fillRect(21, grow ? 4 : 8, 6, 3);
+        // bottle body (grow = taller, shrink = stubby)
+        ctx.beginPath();
+        if (grow) {
+            ctx.moveTo(15, 14);
+            ctx.lineTo(33, 14);
+            ctx.quadraticCurveTo(37, 20, 36, 30);
+            ctx.lineTo(34, 42);
+            ctx.quadraticCurveTo(24, 46, 14, 42);
+            ctx.lineTo(12, 30);
+            ctx.quadraticCurveTo(11, 20, 15, 14);
+        } else {
+            ctx.moveTo(14, 18);
+            ctx.lineTo(34, 18);
+            ctx.quadraticCurveTo(38, 22, 36, 30);
+            ctx.lineTo(33, 40);
+            ctx.quadraticCurveTo(24, 44, 15, 40);
+            ctx.lineTo(12, 30);
+            ctx.quadraticCurveTo(10, 22, 14, 18);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(230,240,255,0.35)';
+        ctx.fill();
+        ctx.strokeStyle = '#aab7b8';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        // liquid
+        ctx.beginPath();
+        ctx.moveTo(15, grow ? 22 : 24);
+        ctx.lineTo(33, grow ? 22 : 24);
+        ctx.lineTo(32.5, 38);
+        ctx.quadraticCurveTo(24, 42, 15.5, 38);
+        ctx.closePath();
+        const lg = ctx.createLinearGradient(16, 24, 32, 40);
+        lg.addColorStop(0, col.fill);
+        lg.addColorStop(1, col.deep);
+        ctx.fillStyle = lg;
+        ctx.fill();
+        // arrow mark
+        ctx.fillStyle = grow ? '#fff3e0' : '#eaf2f8';
+        ctx.strokeStyle = grow ? '#922b21' : '#1a5276';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (grow) {
+            ctx.moveTo(24, 18);
+            ctx.lineTo(18, 26);
+            ctx.lineTo(22, 26);
+            ctx.lineTo(22, 34);
+            ctx.lineTo(26, 34);
+            ctx.lineTo(26, 26);
+            ctx.lineTo(30, 26);
+        } else {
+            ctx.moveTo(24, 36);
+            ctx.lineTo(18, 28);
+            ctx.lineTo(22, 28);
+            ctx.lineTo(22, 20);
+            ctx.lineTo(26, 20);
+            ctx.lineTo(26, 28);
+            ctx.lineTo(30, 28);
+        }
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
         ctx.restore();
         return true;
@@ -664,6 +743,10 @@
             ok = drawSkillScroll(ctx, size);
         } else if (sid >= 2402 && sid <= 2405) {
             ok = drawElementPotion(ctx, size, sid);
+        } else if (sid === 2406) {
+            ok = drawPetScalePotion(ctx, size, true);
+        } else if (sid === 2407) {
+            ok = drawPetScalePotion(ctx, size, false);
         } else if (sid >= 2501 && sid <= 2556) {
             ok = drawPetBall(ctx, itemId, info, size);
             if (!ok) return null;

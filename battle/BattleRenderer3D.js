@@ -23,6 +23,15 @@ import {
 
 const COUNTER_STRIKE_TAU = Math.PI * 2;
 
+function getBattlePlaybackSpeed() {
+    if (typeof window.getBattlePlaybackSpeed === 'function') {
+        return window.getBattlePlaybackSpeed();
+    }
+    const n = Number(window.battlePlaybackSpeed);
+    if (!Number.isFinite(n)) return 1;
+    return Math.max(1, Math.min(3, Math.floor(n)));
+}
+
 /** 反擊命中 — 紅色斬擊 + 衝擊閃光（打中敵人後才扣血） */
 class CounterStrikeHitFX {
     constructor(screenX, screenY, fxScale = 1, options = {}) {
@@ -160,7 +169,7 @@ const BATTLE_SPRITE_HOVER = 3.1 * BATTLE_VISUAL_SCALE;
 const PET_DRAW_SCALE = 0.5 * BATTLE_VISUAL_SCALE;
 
 function resolveUnitRenderScale(u) {
-    const base = Math.max(0.5, Math.min(2.5, Number(u?.renderScale) || 1));
+    const base = Math.max(0.3, Math.min(2.5, Number(u?.renderScale) || 1));
     if (u?._captureVisualScale != null) {
         return Math.max(0, base * Number(u._captureVisualScale));
     }
@@ -1211,8 +1220,8 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         const fx = this.getBattleFxScale();
         const gather = new CounterGatherFX(ground.x, ground.y, fx, options);
         this.counterGathers.push(gather);
-        const waitMs = Math.ceil(gather.duration * (options.durationMult ?? 1));
-        return new Promise(resolve => setTimeout(resolve, waitMs));
+        const waitMs = Math.ceil(gather.duration * (options.durationMult ?? 1) / getBattlePlaybackSpeed());
+        return new Promise(resolve => setTimeout(resolve, Math.max(1, waitMs)));
     }
 
     playCounterStrikeHit(position3D, options = {}) {
@@ -1220,7 +1229,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         const fx = this.getBattleFxScale();
         const hit = new CounterStrikeHitFX(center.x, center.y, fx, options);
         this.counterStrikeHits.push(hit);
-        return new Promise(resolve => setTimeout(resolve, hit.duration));
+        return new Promise(resolve => setTimeout(resolve, Math.max(1, hit.duration / getBattlePlaybackSpeed())));
     }
 
     trigger3DCounterTint() {
@@ -2345,17 +2354,18 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
         if (this.attackEffects && this.overlayCtx) {
             this.syncOverlayLayout();
             const fxDt = (delta > 0 && delta <= 0.1) ? delta : (1 / 60);
+            const combatFxDt = fxDt * getBattlePlaybackSpeed();
             this.effectCtx.clearRect(0, 0, this.effectCanvas.width, this.effectCanvas.height);
             this.attackEffects.update();
             this.attackEffects.draw();
             if (this.weaponHitFx) {
                 this.weaponHitFx.ctx = this.effectCtx;
                 this.weaponHitFx.canvas = this.effectCanvas;
-                this.weaponHitFx.update(fxDt);
+                this.weaponHitFx.update(combatFxDt);
                 this.weaponHitFx.draw();
             }
             if (this.counterGathers.length) {
-                const dtMs = fxDt * 1000;
+                const dtMs = combatFxDt * 1000;
                 this.counterGathers.forEach(g => {
                     g.tick(dtMs);
                     g.draw(this.effectCtx);
@@ -2363,7 +2373,7 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
                 this.counterGathers = this.counterGathers.filter(g => !g.done);
             }
             if (this.counterStrikeHits.length) {
-                const dtMs = fxDt * 1000;
+                const dtMs = combatFxDt * 1000;
                 this.counterStrikeHits.forEach(h => {
                     h.tick(dtMs);
                     h.draw(this.effectCtx);

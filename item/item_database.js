@@ -210,6 +210,7 @@ window.ITEM_DATABASE = {
     "120": { name: "魔法精修指令書（防禦）", description: "將寵物一格「防禦」指令改為「魔法精修 Lv1」（被動 +5 魔法；抽中時防禦）。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 711, petCommandPatch: { from: "defense", to: "skill", skillKey: "life_mag_refinement", level: 1 } },
     "121": { name: "主動閃擊指令書（攻擊）", description: "將寵物一格「攻擊」指令改為「主動閃擊 Lv1」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 709, petCommandPatch: { from: "attack", to: "skill", skillKey: "ml_v2_flash_strike", level: 1 } },
     "122": { name: "位置保護指令書（攻擊）", description: "將寵物一格「攻擊」指令改為「位置保護 Lv1」。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 709, petCommandPatch: { from: "attack", to: "skill", skillKey: "ml_v2_position_guard", level: 1 } },
+    "123": { name: "破防擊指令書（攻擊）", description: "將寵物一格「攻擊」指令改為「破防擊 Lv1」（MP 5，每升 Lv +5）。", type: "pet_command", stackable: true, maxStack: 20, price: 100, iconID: 709, petCommandPatch: { from: "attack", to: "skill", skillKey: "ml_v2_armor_break", level: 1 } },
     "181": { name: "寵物精鍊石 Lv1", description: "儲夠 10 個可兌換同級「寵物技能升級卷 Lv1」。", type: "material", subType: "pet_refine_stone", refineTier: 1, stackable: true, maxStack: 999, price: 0, iconID: 49 },
     "182": { name: "寵物精鍊石 Lv2", description: "儲夠 10 個可兌換同級「寵物技能升級卷 Lv2」。", type: "material", subType: "pet_refine_stone", refineTier: 2, stackable: true, maxStack: 999, price: 0, iconID: 77 },
     "183": { name: "寵物精鍊石 Lv3", description: "儲夠 10 個可兌換同級「寵物技能升級卷 Lv3」。", type: "material", subType: "pet_refine_stone", refineTier: 3, stackable: true, maxStack: 999, price: 0, iconID: 50 },
@@ -432,7 +433,7 @@ window.ITEM_DATABASE = {
     "339": { name: "天際雲絲 LV9", description: "9級線材。天際流雲凝成的神絲，細若蛛網卻堅不可摧，僅供大師級工匠使用。", type: "material", subType: "thread", materialTier: 9, stackable: true, maxStack: 20, price: 90, iconID: 400, scriptIconId: 2109 },
     "340": { name: "混沌源絲 LV10", description: "10級線材。混沌能量凝結的究極絲線，僅能縫製最頂級布製防具。", type: "material", subType: "thread", materialTier: 10, stackable: true, maxStack: 20, price: 100, iconID: 250, scriptIconId: 2110 },
 
-    // 摩拉商城專用 800–804
+    // 摩拉商城專用 800–806
     "800": {
         name: "技能增加卷軸",
         description: "非常珍貴。使用後可以增加 1 個技能位。",
@@ -492,6 +493,30 @@ window.ITEM_DATABASE = {
         scriptIconId: 2405,
         tradable: false,
         setElement: "wind"
+    },
+    "805": {
+        name: "寵物增大劑",
+        description: "使用後選擇一隻寵物，體型倍率 +0.1（最高 2.50）。大隻寵攻血更強。體型範圍 0.30–2.50。",
+        type: "consumable",
+        stackable: true,
+        maxStack: 20,
+        price: 10000,
+        iconID: 0,
+        scriptIconId: 2406,
+        tradable: false,
+        petScaleDelta: 0.1
+    },
+    "806": {
+        name: "寵物縮細劑",
+        description: "使用後選擇一隻寵物，體型倍率 -0.5（最低 0.30）。細隻寵敏捷更高。體型範圍 0.30–2.50。",
+        type: "consumable",
+        stackable: true,
+        maxStack: 20,
+        price: 10000,
+        iconID: 0,
+        scriptIconId: 2407,
+        tradable: false,
+        petScaleDelta: -0.5
     },
 };
 
