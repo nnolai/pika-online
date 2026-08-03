@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_31_7_2026_1';
+const CLIENT_BUILD = 'ver_4_8_2026_3';
 
 const express = require('express');
 const https = require('https'); 
@@ -645,6 +645,51 @@ async function ensureFormationSlot3(charId, formation, { persist = false, txDb, 
         await run('UPDATE users SET pet_formation_json = ? WHERE id = ?', [JSON.stringify(next), charId]);
     }
     return next;
+}
+
+/** 從陣型清走指定 pet_id（放生／寄售／刪寵後用） */
+function removePetIdFromFormation(formation, petId) {
+    const next = parsePetFormation(formation);
+    const id = Number(petId);
+    if (!Number.isFinite(id) || id <= 0) return { formation: next, changed: false };
+    let changed = false;
+    Object.keys(next).forEach((slot) => {
+        if (Number(next[slot]) === id) {
+            next[slot] = null;
+            changed = true;
+        }
+    });
+    return { formation: next, changed };
+}
+
+async function clearPetIdFromUserFormation(charId, petId, { txDb } = {}) {
+    const all = txDb?.all || dbAll;
+    const run = txDb?.run || dbRun;
+    const cid = Number(charId);
+    if (!cid || !petId) return false;
+    const rows = await all('SELECT pet_formation_json FROM users WHERE id = ?', [cid]);
+    if (!rows.length) return false;
+    const { formation, changed } = removePetIdFromFormation(rows[0].pet_formation_json, petId);
+    if (!changed) return false;
+    await run('UPDATE users SET pet_formation_json = ? WHERE id = ?', [JSON.stringify(formation), cid]);
+    return true;
+}
+
+/** 清走唔屬於主人／HP=0 嘅槽位；回傳清理後陣型 */
+function pruneInvalidFormationPets(formation, ownedRows) {
+    const next = parsePetFormation(formation);
+    const owned = new Map((ownedRows || []).map((r) => [Number(r.pet_id), r]));
+    let pruned = false;
+    Object.keys(next).forEach((slot) => {
+        const id = next[slot];
+        if (id == null) return;
+        const row = owned.get(Number(id));
+        if (!row || !petHpDeployable(row.hp)) {
+            next[slot] = null;
+            pruned = true;
+        }
+    });
+    return { formation: next, pruned };
 }
 
 async function dbUserGoldAndSlots(charId, query = dbAll) {
@@ -2844,6 +2889,17 @@ function syncClientVersionArtifacts() {
         );
         html = html.replaceAll('__CLIENT_BUILD__', CLIENT_BUILD);
         fs.writeFileSync(htmlPath, html, 'utf8');
+        // 同時更新 English 版
+        const enHtmlPath = path.join(staticRoot, 'English', 'game_play.html');
+        if (fs.existsSync(enHtmlPath)) {
+            let enHtml = fs.readFileSync(enHtmlPath, 'utf8');
+            enHtml = enHtml.replace(
+                /(<meta name="pika-client-build" content=")[^"]*(")/,
+                `$1${CLIENT_BUILD}$2`
+            );
+            enHtml = enHtml.replaceAll('__CLIENT_BUILD__', CLIENT_BUILD);
+            fs.writeFileSync(enHtmlPath, enHtml, 'utf8');
+        }
     } catch (err) {
         console.warn('[game_play.html sync]', err.message);
     }
@@ -4843,6 +4899,7 @@ app.post('/pet-consign/list', async (req, res) => {
             );
 
             await run('DELETE FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            await clearPetIdFromUserFormation(charId, petId, { txDb: { all, run } });
 
             const listingRows = await all('SELECT * FROM Pet_Consignments WHERE id = ?', [ins.lastID]);
             return {
@@ -6328,12 +6385,28 @@ app.post('/gather-round', async (req, res) => {
     const GATHER_ITEM_RULES = {
         301: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 1 },
         302: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 2 },
+        303: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 3 },
+        304: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 4 },
+        305: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 5 },
+        306: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 6 },
         311: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 1 },
         312: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 2 },
+        313: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 3 },
+        314: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 4 },
+        315: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 5 },
+        316: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 6 },
         321: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 1 },
         322: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 2 },
+        323: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 3 },
+        324: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 4 },
+        325: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 5 },
+        326: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 6 },
         331: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 1 },
         332: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 2 },
+        333: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 3 },
+        334: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 4 },
+        335: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 5 },
+        336: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 6 },
     };
     const rewardCfg = GATHER_ITEM_RULES[id];
     if (!rewardCfg || rewardCfg.skillKey !== skillKey) {
@@ -7451,7 +7524,29 @@ app.get('/pet-formation/:charId', async (req, res) => {
         if (!rows.length) return res.status(404).json({ success: false, message: '找不到角色' });
         const beastKingLv = Number(skills.find((s) => s.skillKey === 'life_beast_king')?.level || 0);
         let formation = parsePetFormation(rows[0].pet_formation_json);
-        formation = await ensureFormationSlot3(charId, formation, { persist: true, beastKingLv });
+        formation = await ensureFormationSlot3(charId, formation, { persist: false, beastKingLv });
+
+        // prune 已刪／唔屬於你／HP=0 嘅槽
+        const candidateIds = Object.values(formation).filter((v) => v != null).map(Number);
+        let pruned = false;
+        if (candidateIds.length) {
+            const placeholders = candidateIds.map(() => '?').join(',');
+            const ownedRows = await dbAll(
+                `SELECT pet_id, hp FROM Player_Pets WHERE owner_id = ? AND pet_id IN (${placeholders})`,
+                [charId, ...candidateIds]
+            );
+            const pack = pruneInvalidFormationPets(formation, ownedRows);
+            formation = pack.formation;
+            pruned = pack.pruned;
+            formation = await ensureFormationSlot3(charId, formation, { persist: false, beastKingLv });
+            if (pruned) {
+                await dbRun(
+                    'UPDATE users SET pet_formation_json = ? WHERE id = ?',
+                    [JSON.stringify(formation), charId]
+                );
+            }
+        }
+
         res.json({
             success: true,
             formation,
@@ -7459,6 +7554,7 @@ app.get('/pet-formation/:charId', async (req, res) => {
             unlockedSlots: beastKingUnlockedSlots(beastKingLv),
             slotOrder: [1, 2, 3, 4, 5],
             centerSlot: 3,
+            pruned,
         });
     } catch (err) {
         console.error('[API /pet-formation/:charId]', err);
@@ -7496,29 +7592,64 @@ app.post('/save-pet-formation', async (req, res) => {
             });
             const normalized = normalizeBeastKingFormation(next, beastKingLv);
             next = normalized.formation;
+            Object.keys(next).forEach((slot) => {
+                if (!unlockedSet.has(slot)) next[slot] = null;
+            });
+
+            // 查所有候選槽；已刪／唔屬於你／HP=0 自動清掉，唔再硬 fail
+            const candidateIds = [];
+            Object.keys(next).forEach((slot) => {
+                if (next[slot] != null) candidateIds.push(Number(next[slot]));
+            });
+            let ownedRows = [];
+            if (candidateIds.length) {
+                const placeholders = candidateIds.map(() => '?').join(',');
+                ownedRows = await all(
+                    `SELECT pet_id, hp FROM Player_Pets WHERE owner_id = ? AND pet_id IN (${placeholders})`,
+                    [charId, ...candidateIds]
+                );
+            }
+            const prunedPack = pruneInvalidFormationPets(next, ownedRows);
+            next = prunedPack.formation;
+            next = await ensureFormationSlot3(charId, next, {
+                txDb: { all, run },
+                beastKingLv,
+            });
+
             const chosenPetIds = [];
             Object.keys(next).forEach((slot) => {
                 if (!unlockedSet.has(slot)) next[slot] = null;
                 const v = next[slot];
-                if (v != null) chosenPetIds.push(v);
+                if (v != null) chosenPetIds.push(Number(v));
             });
             const unique = new Set(chosenPetIds);
             if (unique.size !== chosenPetIds.length) {
                 return { success: false, message: '同一寵物不可重複上陣' };
             }
+            // 理論上已全清；若仍有 HP=0（非主寵），拒絕
             if (chosenPetIds.length) {
                 const placeholders = chosenPetIds.map(() => '?').join(',');
                 const rows = await all(
                     `SELECT pet_id, hp FROM Player_Pets WHERE owner_id = ? AND pet_id IN (${placeholders})`,
                     [charId, ...chosenPetIds]
                 );
-                if (rows.length !== chosenPetIds.length) return { success: false, message: '包含不屬於你的寵物' };
-                if (rows.some((r) => !petHpDeployable(r.hp))) {
-                    return { success: false, message: '不可配置HP為0的寵物' };
+                if (rows.length !== chosenPetIds.length || rows.some((r) => !petHpDeployable(r.hp))) {
+                    const again = pruneInvalidFormationPets(next, rows);
+                    next = again.formation;
+                    next = await ensureFormationSlot3(charId, next, {
+                        txDb: { all, run },
+                        beastKingLv,
+                    });
+                    const stillDead = Object.values(next).some((id) => {
+                        if (id == null) return false;
+                        const row = rows.find((r) => Number(r.pet_id) === Number(id));
+                        return row && !petHpDeployable(row.hp);
+                    });
+                    if (stillDead) return { success: false, message: '不可配置HP為0的寵物' };
                 }
             }
             await run('UPDATE users SET pet_formation_json = ? WHERE id = ?', [JSON.stringify(next), charId]);
-            return { success: true, formation: next, beastKingLv, unlockedSlots };
+            return { success: true, formation: next, beastKingLv, unlockedSlots, pruned: !!prunedPack.pruned };
         });
         if (!result.success) return res.status(400).json(result);
         await broadcastPlayerUpdate(charId);
@@ -7564,6 +7695,7 @@ app.post('/release-pet', async (req, res) => {
             if (petInfo.length === 0) return { notFound: true };
             const active = Number(petInfo[0].is_active) === 1;
             await run('DELETE FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            await clearPetIdFromUserFormation(charId, petId, { txDb: { all, run } });
             return { wasActive: active };
         });
         if (wasActive.notFound) return res.status(404).json({ success: false, message: '找不到寵物' });

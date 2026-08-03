@@ -4340,24 +4340,36 @@ function initBookSystem() {
                 let formation = formationData.formation || {};
                 const pickable = (pets || []).filter(p => Number(p.hp || 0) > 0);
                 const petMap = new Map(pickable.map((p) => [String(p.pet_id), p]));
+                // client prune：清走畫面睇唔到但 JSON 仲留住嘅無效 ID
+                let clientPruned = false;
+                Object.keys(formation).forEach((slot) => {
+                    const pid = formation[slot];
+                    if (pid == null || pid === '') return;
+                    if (!petMap.has(String(pid))) {
+                        formation[slot] = null;
+                        clientPruned = true;
+                    }
+                });
                 const activePet = (pets || []).find((p) => Number(p.is_active) === 1) || null;
                 const activeId = activePet ? String(activePet.pet_id) : null;
+                const needPersist = clientPruned
+                    || (activeId && String(formation['3'] || '') !== activeId)
+                    || (!activeId && formation['3']);
                 if (activeId && String(formation['3'] || '') !== activeId) {
-                    const syncNext = Object.assign({}, formation, { '3': activePet.pet_id });
+                    formation = Object.assign({}, formation, { '3': activePet.pet_id });
+                } else if (!activeId && formation['3']) {
+                    formation = Object.assign({}, formation, { '3': null });
+                }
+                if (needPersist) {
                     try {
                         const syncRes = await fetch(this.API_BASE + '/save-pet-formation', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ charId, formation: syncNext }),
+                            body: JSON.stringify({ charId, formation }),
                         });
                         const syncData = await syncRes.json();
-                        if (syncData.success) formation = syncData.formation || syncNext;
-                        else formation = syncNext;
-                    } catch (_) {
-                        formation = syncNext;
-                    }
-                } else if (!activeId && formation['3']) {
-                    formation = Object.assign({}, formation, { '3': null });
+                        if (syncData.success) formation = syncData.formation || formation;
+                    } catch (_) { /* keep local prune */ }
                 }
 
                 const battleSlotMap = { 1: 10, 2: 9, 3: 8, 4: 7, 5: 6 };
