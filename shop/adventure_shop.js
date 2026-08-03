@@ -12,7 +12,7 @@ import {
 } from './shop_ui_shared.js';
 import { createShopDetailController } from './shop_detail_helpers.js';
 
-export const ADVENTURE_SHOP_REVISION = 3;
+export const ADVENTURE_SHOP_REVISION = 5;
 
 function questMod() {
     const mod = window.__PIKA_SHOP_REGISTRY?.['adventure_quest.js'];
@@ -23,6 +23,12 @@ function questMod() {
 function commissionMod() {
     const mod = window.__PIKA_SHOP_REGISTRY?.['player_commission.js'];
     if (!mod) throw new Error('[adventure_shop] player_commission not preloaded');
+    return mod;
+}
+
+function mysteryMod() {
+    const mod = window.__PIKA_SHOP_REGISTRY?.['mystery_quest.js'];
+    if (!mod) throw new Error('[adventure_shop] mystery_quest not preloaded');
     return mod;
 }
 
@@ -46,6 +52,7 @@ function getQuestViewTitle() {
 
 const VIEW = {
     MAIN: 'main', LEARN: 'learn', FORGET: 'forget', QUEST: 'quest',
+    MYSTERY: 'mystery',
     COMMISSION_BOARD: 'commission_board', COMMISSION_MANAGE: 'commission_manage',
 };
 
@@ -72,7 +79,7 @@ const FONT = {
 };
 
 const GOLD_BADGE = { x: 218, y: 8, w: 94, h: 28, r: 6 };
-const MAIN_PANEL = { x: 12, y: 8, w: 248, h: 172, r: 8 };
+const MAIN_PANEL = { x: 12, y: 8, w: 248, h: 198, r: 8 };
 const MAIN_ROW_H = 24;
 const MAIN_OPTS_START = 38;
 const BACK_BTN = { x: 16, y: 274, w: 88, h: 28 };
@@ -85,6 +92,7 @@ const CONFIRM_DIALOG = { x: 36, y: 58, w: 248, h: 152, r: 10 };
 
 const mainOptions = [
     { icon: '⚔️', label: '討伐任務', action: 'quest' },
+    { icon: '🔮', label: '神秘任務', action: 'mystery' },
     { icon: '📋', label: '玩家委託任務', action: 'commissionBoard' },
     { icon: '📦', label: '委託管理', action: 'commissionManage' },
     { icon: '📖', label: '學習技能', action: 'learn' },
@@ -135,6 +143,8 @@ const shopBridge = {
     showToast,
     playCoinSound,
     playDeclineSound,
+    playOkSound: playCoinSound,
+    loadShopGold,
     getPlayerCharId,
     setCurrentViewMain() { currentView = VIEW.MAIN; },
 };
@@ -602,6 +612,7 @@ function renderFrame() {
     if (currentView === VIEW.MAIN) drawMainView();
     else if (currentView === VIEW.LEARN || currentView === VIEW.FORGET) drawSkillView();
     else if (currentView === VIEW.QUEST) questMod().drawAdventureQuestView(ctx, shopBridge, W, H);
+    else if (currentView === VIEW.MYSTERY) mysteryMod().drawMysteryQuestView(ctx, canvas);
     else if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
         commissionMod().drawPlayerCommissionView(ctx, shopBridge, W, H);
     }
@@ -812,6 +823,11 @@ function updateHover(px, py) {
         return;
     }
 
+    if (currentView === VIEW.MYSTERY) {
+        mysteryMod().onMysteryQuestMove(px, py, canvas);
+        return;
+    }
+
     if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
         commissionMod().updatePlayerCommissionHover(px, py, shopBridge, W, H);
         return;
@@ -847,6 +863,16 @@ function handleMainClick(index) {
                         alreadyAdventurer: !pending,
                     });
                 }
+            }
+        });
+    } else if (opt.action === 'mystery') {
+        mysteryMod().tryOpenMysteryQuest(shopBridge).then((ok) => {
+            if (ok) {
+                currentView = VIEW.MYSTERY;
+                hoverIndex = -1;
+                pendingLearn = null;
+                pendingForget = null;
+                closeShopDetail();
             }
         });
     } else if (opt.action === 'commissionBoard') {
@@ -1025,6 +1051,12 @@ function onPointerDown(clientX, clientY) {
             hoverBtn = null;
             return;
         }
+        if (currentView === VIEW.MYSTERY) {
+            mysteryMod().closeMysteryQuest();
+            currentView = VIEW.MAIN;
+            hoverBtn = null;
+            return;
+        }
         if ((currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE)
             && commissionMod().isPlayerCommissionZoomOpen()) {
             commissionMod().closePlayerCommissionZoom();
@@ -1053,6 +1085,11 @@ function onPointerDown(clientX, clientY) {
 
     if (currentView === VIEW.QUEST) {
         if (questMod().handleAdventureQuestPointerDown(px, py, shopBridge, W, H)) return;
+        return;
+    }
+
+    if (currentView === VIEW.MYSTERY) {
+        mysteryMod().onMysteryQuestClick(px, py, canvas);
         return;
     }
 

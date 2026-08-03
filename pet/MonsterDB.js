@@ -2279,6 +2279,30 @@ const MonsterDB = {
       }
     ]
   },
+  "witch_mystery": {
+    "id": "004",
+    "name": "神秘的女巫",
+    "race": "人型",
+    "attributes": {
+      "water": 4,
+      "fire": 2,
+      "wind": 2,
+      "earth": 2
+    },
+    "bp": {
+      "v": 30,
+      "s": 20,
+      "t": 25,
+      "q": 25,
+      "m": 50
+    },
+    "bpMultiplier": 10,
+    "skillSlot": 10,
+    "usePlayerModel": 4,
+    "tintEngine": "v3",
+    "tintKey": "cyan",
+    "drops": []
+  },
   "monster_001_01": {
     "id": "001",
     "baseMonsterKey": "monster_001",

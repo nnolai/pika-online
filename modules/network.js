@@ -128,7 +128,7 @@ function clearRemoteInterpFields(p) {
     delete p._moveDuration3D;
 }
 
-function sameMap004Floor(a, b) {
+function sameDungeonFloor(a, b) {
     return Number(a ?? 1) === Number(b ?? 1);
 }
 
@@ -136,7 +136,8 @@ function sameMap004Floor(a, b) {
 function resetRemoteTeleportState(incomingPlayer, oldP) {
     if (!oldP) return false;
     const mapChanged = oldP.currentMapId !== incomingPlayer.currentMapId;
-    const floorChanged = !sameMap004Floor(oldP.map004Level, incomingPlayer.map004Level);
+    const floorChanged = !sameDungeonFloor(oldP.map004Level, incomingPlayer.map004Level)
+        || !sameDungeonFloor(oldP.map011Level, incomingPlayer.map011Level);
     const gx = Number(incomingPlayer.gridX);
     const gy = Number(incomingPlayer.gridY);
     const ogx = Number(oldP.gridX);
@@ -293,7 +294,16 @@ function attachSocketHandlers(sock) {
     });
 
     sock.on('welcome', (data) => {
-        if (data?.clientBuild) window.__PIKA_SERVER_BUILD__ = String(data.clientBuild);
+        if (data?.clientBuild) {
+            window.__PIKA_SERVER_BUILD__ = String(data.clientBuild);
+            import(`./client_version.js?v=${encodeURIComponent(window.__PIKA_MODULE_CACHE_V__ || data.clientBuild)}`)
+                .then((cv) => {
+                    if (typeof cv.checkBuildFromSocket === 'function') {
+                        cv.checkBuildFromSocket(data.clientBuild);
+                    }
+                })
+                .catch(() => {});
+        }
         myId = data.clientId;
         window.myId = myId;
         allPlayers = data.allPlayers || {};
@@ -755,7 +765,7 @@ export function getOnlineRosterForDisplay() {
 /** 每個 char_id 只返回一個遠端玩家（揀最近活動嗰個 socket，避免重影同凍結） */
 export function getRemotePlayersForRender(mapId) {
     const buckets = new Map();
-    const localLevel = mapId === 'map004'
+    const localLevel = mapId === 'map004' || mapId === 'map011'
         ? Number(window.currentMapConfig?.currentLevel ?? 1)
         : null;
 
@@ -763,7 +773,12 @@ export function getRemotePlayersForRender(mapId) {
         if (id === myId) continue;
         const p = allPlayers[id];
         if (!p || p.currentMapId !== mapId) continue;
-        if (localLevel != null && Number(p.map004Level ?? 1) !== localLevel) continue;
+        if (localLevel != null) {
+            const remoteFloor = mapId === 'map011'
+                ? Number(p.map011Level ?? 1)
+                : Number(p.map004Level ?? 1);
+            if (remoteFloor !== localLevel) continue;
+        }
         if (p.char_id && player.char_id && String(p.char_id) === String(player.char_id)) continue;
 
         bucketPlayerByCharId(buckets, id, p);
@@ -919,6 +934,15 @@ function injectCurrentState(state) {
 
     if (window.currentMapConfig?.mapId === 'map004') {
         state.map004Level = Number(window.currentMapConfig.currentLevel ?? 1);
+        state.map011Level = null;
+        if (state.isMoving && window.currentMapConfig.three) {
+            const three = window.currentMapConfig.three;
+            if (three.moveStartTime) state.moveStartTime = three.moveStartTime;
+            if (three.moveDurationMs) state._moveDuration3D = three.moveDurationMs;
+        }
+    } else if (window.currentMapConfig?.mapId === 'map011') {
+        state.map011Level = Number(window.currentMapConfig.currentLevel ?? 1);
+        state.map004Level = null;
         if (state.isMoving && window.currentMapConfig.three) {
             const three = window.currentMapConfig.three;
             if (three.moveStartTime) state.moveStartTime = three.moveStartTime;
@@ -926,6 +950,7 @@ function injectCurrentState(state) {
         }
     } else {
         state.map004Level = null;
+        state.map011Level = null;
     }
 
     if (state.active_pet === undefined && player && player.active_pet) {

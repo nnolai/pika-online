@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Script 疊斧 · 逐點顯示</title>
+  <style>
+    :root {
+      --bg: #0e1218; --panel: #1c2430; --line: #3a4656;
+      --text: #e8edf4; --muted: #96a3b5; --accent: #6ec4b8; --gold: #d4a574; --hand: #ff4d6d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: linear-gradient(180deg, #121820, var(--bg));
+      color: var(--text);
+      min-height: 100vh;
+      padding: 14px 16px 28px;
+    }
+    h1 { margin: 0 0 4px; font-size: 20px; }
+    .desc { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 920px; }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr minmax(280px, 360px);
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+    .panel {
+      background: rgba(28,36,48,.96);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .panel h2 { margin: 0 0 10px; font-size: 13px; color: var(--accent); }
+    .canvas-wrap {
+      overflow: auto;
+      background: #05070a;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      line-height: 0;
+    }
+    #sheetCanvas { display: block; cursor: pointer; image-rendering: pixelated; }
+    #gameCanvas {
+      display: block;
+      width: 100%;
+      max-width: 640px;
+      height: 360px;
+      background: linear-gradient(180deg, #1c2430, #151b24);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+    button, label.chk, select {
+      border: 1px solid #4a5a6e; background: #2a3544; color: var(--text);
+      border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+    }
+    button.active { background: #1e4a44; border-color: var(--accent); color: #d7fff8; }
+    label.chk { display: inline-flex; align-items: center; gap: 6px; }
+    label.row {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; margin: 8px 0; font-size: 12px; color: var(--muted);
+    }
+    label.row input[type="range"] { width: 120px; }
+    label.row code { color: #9ecbff; min-width: 36px; text-align: right; }
+    .meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+    .meta strong { color: var(--text); }
+    .hint { font-size: 12px; color: var(--gold); margin-top: 8px; line-height: 1.45; }
+    .status { font-size: 12px; color: var(--accent); margin-top: 6px; }
+    .frame-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 8px; }
+    .frame-grid button { padding: 6px 0; }
+    .frame-grid button.current { background: #3a2a50; border-color: #b48cff; }
+    .frame-grid button.set { box-shadow: inset 0 0 0 1px var(--accent); }
+  </style>
+</head>
+<body>
+  <h1>Script 疊斧（唔改 spritesheet）</h1>
+  <p class="desc">
+    原版 <code>player_model01.webp</code> 唔 bake。
+    <strong>用 script</strong> 喺你標嘅每個錨點用 x／y／<strong>angle</strong> 即時畫透明斧。
+    上面 sheet：逐格睇；下面：WASD 行路即時疊斧。
+  </p>
+
+  <div class="layout">
+    <section class="panel">
+      <div class="toolbar">
+        <select id="dirSelect"></select>
+        <button type="button" id="btnPrev">← 幀</button>
+        <button type="button" id="btnNext">幀 →</button>
+        <label class="chk"><input type="checkbox" id="showAxe" checked />畫斧</label>
+        <label class="chk"><input type="checkbox" id="showAnchor" checked />紅點+角度線</label>
+        <label class="chk"><input type="checkbox" id="showAll" checked />本行每格都畫斧</label>
+        <label class="chk"><input type="checkbox" id="showGrid" checked />格線</label>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="sheetCanvas" width="768" height="640"></canvas>
+      </div>
+      <div class="meta">
+        <span>方向 <strong id="mDir">DOWN</strong></span>
+        <span>幀 <strong id="mFrame">0</strong></span>
+        <span>錨 <strong id="mAnchor">—</strong></span>
+      </div>
+      <p class="hint">點某一格＝選嗰幀。Script 用同編輯器一樣：translate(錨) → rotate(angle°) → draw 斧。</p>
+
+      <h2 style="margin-top:16px">WASD 行路（script 疊斧）</h2>
+      <canvas id="gameCanvas" width="640" height="360"></canvas>
+      <div class="toolbar" style="margin-top:8px">
+        <button type="button" id="btnAuto" class="active">自動巡邏：開</button>
+      </div>
+      <div class="meta">
+        <span>狀態 <strong id="st">—</strong></span>
+        <span>方向 <strong id="gDir">—</strong></span>
+        <span>幀 <strong id="gFr">—</strong></span>
+        <span>角 <strong id="gAng">—</strong></span>
+      </div>
+      <p class="status" id="status">載入中…</p>
+    </section>
+
+    <aside class="panel">
+      <h2>斧參數（script）</h2>
+      <label class="row"><span>大小 s</span><input type="range" id="offS" min="20" max="90" value="44" /><code id="vs">0.44</code></label>
+      <label class="row"><span>gripX</span><input type="range" id="gripX" min="10" max="80" value="30" /><code id="vgx">0.30</code></label>
+      <label class="row"><span>gripY</span><input type="range" id="gripY" min="40" max="95" value="74" /><code id="vgy">0.74</code></label>
+      <div class="frame-grid" id="frameBtns"></div>
+      <p class="hint">資料來自頁內 JSON（你匯出嗰份）。LEFT 等用同一 row 非 flip 錨，行路時整格 flip。</p>
+    </aside>
+  </div>
+
+  <script type="application/json" id="embedded-anchors">
+{
+  "schema": "molai.right_hand_anchors.v1",
+  "axeDefaults": { "s": 0.44, "gx": 0.3, "gy": 0.74 },
+  "idle": { "mirrorAxe": false },
+  "dirs": {
+    "UP": { "row": 0, "flip": false, "frames": [
+      {"x":88,"y":100,"angle":0,"z":"front"},{"x":88,"y":99,"angle":0,"z":"front"},{"x":88,"y":101,"angle":0,"z":"front"},
+      {"x":88,"y":99,"angle":0,"z":"front"},{"x":87,"y":97,"angle":0,"z":"front"},{"x":89,"y":97,"angle":0,"z":"front"}
+    ]},
+    "DOWN_RIGHT": { "row": 1, "flip": false, "frames": [
+      {"x":43,"y":99,"angle":59,"z":"front"},{"x":42,"y":98,"angle":73,"z":"front"},{"x":46,"y":100,"angle":62,"z":"front"},
+      {"x":44,"y":99,"angle":74,"z":"front"},{"x":44,"y":98,"angle":74,"z":"front"},{"x":45,"y":97,"angle":72,"z":"front"}
+    ]},
+    "DOWN_LEFT": { "row": 1, "flip": true, "frames": [null,null,null,null,null,null] },
+    "DOWN": { "row": 2, "flip": false, "frames": [
+      {"x":43,"y":98,"angle":0,"z":"front"},{"x":41,"y":97,"angle":0,"z":"front"},{"x":44,"y":94,"angle":0,"z":"front"},
+      {"x":43,"y":98,"angle":0,"z":"front"},{"x":43,"y":97,"angle":8,"z":"front"},{"x":42,"y":95,"angle":4,"z":"front"}
+    ]},
+    "UP_RIGHT": { "row": 3, "flip": false, "frames": [
+      {"x":87,"y":96,"angle":14,"z":"front"},{"x":86,"y":99,"angle":22,"z":"front"},{"x":86,"y":95,"angle":18,"z":"front"},
+      {"x":85,"y":98,"angle":31,"z":"front"},{"x":88,"y":97,"angle":14,"z":"front"},{"x":87,"y":97,"angle":22,"z":"front"}
+    ]},
+    "UP_LEFT": { "row": 3, "flip": true, "frames": [null,null,null,null,null,null] },
+    "RIGHT": { "row": 4, "flip": false, "frames": [
+      {"x":46,"y":103,"angle":57,"z":"front"},{"x":44,"y":97,"angle":80,"z":"front"},{"x":46,"y":99,"angle":77,"z":"front"},
+      {"x":82,"y":97,"angle":10,"z":"front"},{"x":80,"y":97,"angle":13,"z":"front"},{"x":80,"y":99,"angle":18,"z":"front"}
+    ]},
+    "LEFT": { "row": 4, "flip": true, "frames": [null,null,null,null,null,null] }
+  }
+}
+  </script>
+
+  <script>
+    const FRAME = 128, COLS = 6, ROWS = 5, SHEET_W = 768, SHEET_H = 640, DRAW = 112;
+    const WALK_SRC = '../character/player_model01.webp';
+    const IDLE_SRC = '../character/player_idle01.webp';
+    const AXE_SRC = './overlay_axe.webp';
+    const PAIR = { LEFT: 'RIGHT', DOWN_LEFT: 'DOWN_RIGHT', UP_LEFT: 'UP_RIGHT' };
+
+    const DIRS = [
+      { key: 'UP', row: 0, flip: false, label: '↑ UP' },
+      { key: 'DOWN_RIGHT', row: 1, flip: false, label: '↘ DOWN_RIGHT' },
+      { key: 'DOWN_LEFT', row: 1, flip: true, label: '↙ DOWN_LEFT (flip)' },
+      { key: 'DOWN', row: 2, flip: false, label: '↓ DOWN' },
+      { key: 'UP_RIGHT', row: 3, flip: false, label: '↗ UP_RIGHT' },
+      { key: 'UP_LEFT', row: 3, flip: true, label: '↖ UP_LEFT (flip)' },
+      { key: 'RIGHT', row: 4, flip: false, label: '→ RIGHT' },
+      { key: 'LEFT', row: 4, flip: true, label: '← LEFT (flip)' },
+    ];
+
+    const anchorData = JSON.parse(document.getElementById('embedded-anchors').textContent);
+    const tweak = {
+      s: anchorData.axeDefaults?.s ?? 0.44,
+      gx: anchorData.axeDefaults?.gx ?? 0.3,
+      gy: anchorData.axeDefaults?.gy ?? 0.74,
+    };
+
+    let sheetImg, idleImg, axeImg;
+    let dirIndex = 3, frame = 0;
+
+    const sheetCanvas = document.getElementById('sheetCanvas');
+    const sctx = sheetCanvas.getContext('2d');
+    const gameCanvas = document.getElementById('gameCanvas');
+    const gctx = gameCanvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+
+    /** 取錨：flip 方向用 pair 嘅片源錨 */
+    function getAnchor(dirKey, frameIndex) {
+      const key = PAIR[dirKey] || dirKey;
+      const a = anchorData.dirs?.[key]?.frames?.[frameIndex % 6];
+      if (!a) return null;
+      return { x: +a.x, y: +a.y, angle: +a.angle || 0, z: a.z === 'back' ? 'back' : 'front', src: key };
+    }
+
+    /** Script 畫斧 —— 同編輯器：錨點為原點 + angle 度 */
+    function paintAxe(ctx, ax, ay, angleDeg) {
+      if (!axeImg || !document.getElementById('showAxe').checked) return;
+      const size = FRAME * tweak.s;
+      const ox = size * tweak.gx;
+      const oy = size * tweak.gy;
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate((angleDeg * Math.PI) / 180);
+      ctx.drawImage(axeImg, -ox, -oy, size, size);
+      ctx.restore();
+    }
+
+    function paintAnchorMark(ctx, ax, ay, angleDeg) {
+      if (!document.getElementById('showAnchor').checked) return;
+      ctx.fillStyle = '#ff4d6d';
+      ctx.beginPath();
+      ctx.arc(ax, ay, 3, 0, Math.PI * 2);
+      ctx.fill();
+      const rad = (angleDeg * Math.PI) / 180;
+      ctx.strokeStyle = '#ffe08a';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(ax + Math.cos(rad) * 16, ay + Math.sin(rad) * 16);
+      ctx.stroke();
+    }
+
+    /** 喺 sheet 某一格用 script 疊斧 */
+    function drawAxeOnSheetCell(col, row, anchor, emphasize) {
+      if (!anchor) return;
+      const ax = col * FRAME + anchor.x;
+      const ay = row * FRAME + anchor.y;
+      if (anchor.z === 'back') {
+        // 背層：斧先畫再唔蓋人——sheet 已有人，只能半透明示意；正式 walk 用 offscreen
+        sctx.globalAlpha = 0.85;
+        paintAxe(sctx, ax, ay, anchor.angle);
+        sctx.globalAlpha = 1;
+      } else {
+        paintAxe(sctx, ax, ay, anchor.angle);
+      }
+      paintAnchorMark(sctx, ax, ay, anchor.angle);
+      if (emphasize) {
+        sctx.strokeStyle = '#b48cff';
+        sctx.lineWidth = 2;
+        sctx.strokeRect(col * FRAME + 1, row * FRAME + 1, FRAME - 2, FRAME - 2);
+      }
+    }
+
+    function redrawSheet() {
+      if (!sheetImg) return;
+      sctx.imageSmoothingEnabled = false;
+      sctx.clearRect(0, 0, SHEET_W, SHEET_H);
+      sctx.drawImage(sheetImg, 0, 0);
+
+      if (document.getElementById('showGrid').checked) {
+        sctx.strokeStyle = 'rgba(110,180,200,0.35)';
+        sctx.lineWidth = 1;
+        for (let c = 0; c <= COLS; c++) {
+          sctx.beginPath(); sctx.moveTo(c * FRAME, 0); sctx.lineTo(c * FRAME, SHEET_H); sctx.stroke();
+        }
+        for (let r = 0; r <= ROWS; r++) {
+          sctx.beginPath(); sctx.moveTo(0, r * FRAME); sctx.lineTo(SHEET_W, r * FRAME); sctx.stroke();
+        }
+      }
+
+      const d = DIRS[dirIndex];
+      // 本行用「非 flip 擁有者」嘅錨來畫（片源）
+      const ownerKey = PAIR[d.key] || d.key;
+      if (document.getElementById('showAll').checked) {
+        for (let c = 0; c < COLS; c++) {
+          drawAxeOnSheetCell(c, d.row, getAnchor(ownerKey, c), c === frame);
+        }
+      } else {
+        drawAxeOnSheetCell(frame, d.row, getAnchor(ownerKey, frame), true);
+      }
+
+      const a = getAnchor(ownerKey, frame);
+      document.getElementById('mDir').textContent = d.key + (d.flip ? ' [顯示時flip]' : '');
+      document.getElementById('mFrame').textContent = String(frame);
+      document.getElementById('mAnchor').textContent = a
+        ? `x=${a.x} y=${a.y} angle=${a.angle}° z=${a.z} ←${a.src}`
+        : '（無錨）';
+
+      document.querySelectorAll('#frameBtns button').forEach((b, i) => {
+        b.classList.toggle('current', i === frame);
+        b.classList.toggle('set', !!getAnchor(ownerKey, i));
+      });
+      document.getElementById('dirSelect').value = String(dirIndex);
+    }
+
+    // —— WASD walk：offscreen 格內 script 疊斧再画 ——
+    const frameBuf = document.createElement('canvas');
+    frameBuf.width = FRAME; frameBuf.height = FRAME;
+    const fctx = frameBuf.getContext('2d');
+    const PATROL = ['DOWN','DOWN_RIGHT','RIGHT','UP_RIGHT','UP','UP_LEFT','LEFT','DOWN_LEFT'];
+    const player = {
+      x: 320, y: 180, speed: 2.4, frame: 0, timer: 0, moving: false, dir: 'DOWN',
+      map: {
+        UP:{row:0,flip:false,dx:0,dy:-1}, DOWN_RIGHT:{row:1,flip:false,dx:.7071,dy:.7071},
+        DOWN_LEFT:{row:1,flip:true,dx:-.7071,dy:.7071}, DOWN:{row:2,flip:false,dx:0,dy:1},
+        UP_RIGHT:{row:3,flip:false,dx:.7071,dy:-.7071}, UP_LEFT:{row:3,flip:true,dx:-.7071,dy:-.7071},
+        RIGHT:{row:4,flip:false,dx:1,dy:0}, LEFT:{row:4,flip:true,dx:-1,dy:0},
+      }
+    };
+    let auto = true, pTimer = 0, pIdx = 2;
+    const keys = {};
+    const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+    function composeWalkFrame() {
+      const anim = player.map[player.dir] || player.map.DOWN;
+      fctx.clearRect(0, 0, FRAME, FRAME);
+      fctx.imageSmoothingEnabled = false;
+      let sx, sy, img, anchor;
+      if (player.moving) {
+        img = sheetImg;
+        sx = player.frame * FRAME;
+        sy = anim.row * FRAME;
+        anchor = getAnchor(player.dir, player.frame);
+      } else {
+        img = idleImg;
+        sx = player.frame * FRAME;
+        sy = 0;
+        anchor = getAnchor('DOWN', 0);
+      }
+      const drawChar = () => fctx.drawImage(img, sx, sy, FRAME, FRAME, 0, 0, FRAME, FRAME);
+      const drawAxe = () => {
+        if (!anchor) return;
+        paintAxe(fctx, anchor.x, anchor.y, anchor.angle);
+        paintAnchorMark(fctx, anchor.x, anchor.y, anchor.angle);
+      };
+      if (anchor?.z === 'back') { drawAxe(); drawChar(); }
+      else { drawChar(); drawAxe(); }
+
+      document.getElementById('gAng').textContent = anchor ? anchor.angle + '°' : '—';
+      return anim;
+    }
+
+    function renderWalk() {
+      gctx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+      gctx.strokeStyle = 'rgba(80,100,120,0.18)';
+      for (let x = 0; x < gameCanvas.width; x += 32) {
+        gctx.beginPath(); gctx.moveTo(x, 0); gctx.lineTo(x, gameCanvas.height); gctx.stroke();
+      }
+      if (!sheetImg) return;
+      const anim = composeWalkFrame();
+      const half = DRAW / 2;
+      gctx.imageSmoothingEnabled = false;
+      gctx.save();
+      if (player.moving && anim.flip) {
+        gctx.translate(player.x, player.y);
+        gctx.scale(-1, 1);
+        gctx.drawImage(frameBuf, -half, -half, DRAW, DRAW);
+      } else {
+        gctx.drawImage(frameBuf, player.x - half, player.y - half, DRAW, DRAW);
+      }
+      gctx.restore();
+    }
+
+    function updateWalk() {
+      let dx = 0, dy = 0;
+      if (keys.ArrowUp || keys.KeyW) dy -= 1;
+      if (keys.ArrowDown || keys.KeyS) dy += 1;
+      if (keys.ArrowLeft || keys.KeyA) dx -= 1;
+      if (keys.ArrowRight || keys.KeyD) dx += 1;
+      if (dx || dy) {
+        if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
+        let s = '';
+        if (dy < 0) s += 'UP'; else if (dy > 0) s += 'DOWN';
+        if (dx < 0) s += (s ? '_' : '') + 'LEFT';
+        else if (dx > 0) s += (s ? '_' : '') + 'RIGHT';
+        player.dir = s; player.moving = true;
+        auto = false;
+        const b = document.getElementById('btnAuto');
+        b.textContent = '自動巡邏：關'; b.classList.remove('active');
+      } else if (auto) {
+        if (++pTimer >= 90) { pTimer = 0; pIdx = (pIdx + 1) % PATROL.length; }
+        player.dir = PATROL[pIdx];
+        const d = player.map[player.dir];
+        dx = d.dx; dy = d.dy; player.moving = true;
+      } else player.moving = false;
+
+      if (player.moving) {
+        player.x = clamp(player.x + dx * player.speed, 56, gameCanvas.width - 56);
+        player.y = clamp(player.y + dy * player.speed, 56, gameCanvas.height - 56);
+        document.getElementById('st').textContent = 'MOVING';
+      } else document.getElementById('st').textContent = 'IDLE';
+
+      if (++player.timer >= (player.moving ? 10 : 20)) {
+        player.frame = (player.frame + 1) % 6;
+        player.timer = 0;
+      }
+      document.getElementById('gDir').textContent = player.dir;
+      document.getElementById('gFr').textContent = String(player.frame);
+    }
+
+    function loop() {
+      updateWalk();
+      renderWalk();
+      requestAnimationFrame(loop);
+    }
+
+    function refresh() {
+      redrawSheet();
+      document.querySelectorAll('#dirSelect option').forEach((o, i) => {});
+    }
+
+    // UI
+    const sel = document.getElementById('dirSelect');
+    DIRS.forEach((d, i) => {
+      const o = document.createElement('option');
+      o.value = String(i); o.textContent = d.label;
+      sel.appendChild(o);
+    });
+    sel.onchange = () => { dirIndex = +sel.value; frame = 0; refresh(); };
+    const fb = document.getElementById('frameBtns');
+    for (let i = 0; i < 6; i++) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = String(i);
+      b.onclick = () => { frame = i; refresh(); };
+      fb.appendChild(b);
+    }
+    document.getElementById('btnPrev').onclick = () => { frame = (frame + 5) % 6; refresh(); };
+    document.getElementById('btnNext').onclick = () => { frame = (frame + 1) % 6; refresh(); };
+    ['showAxe','showAnchor','showAll','showGrid'].forEach(id => {
+      document.getElementById(id).onchange = refresh;
+    });
+    document.getElementById('btnAuto').onclick = () => {
+      auto = !auto;
+      const b = document.getElementById('btnAuto');
+      b.textContent = auto ? '自動巡邏：開' : '自動巡邏：關';
+      b.classList.toggle('active', auto);
+    };
+
+    function bindSlider(id, key, lab, parse) {
+      const el = document.getElementById(id);
+      const labEl = document.getElementById(lab);
+      el.value = key === 's' ? Math.round(tweak.s * 100) : Math.round(tweak[key] * 100);
+      const sync = () => {
+        tweak[key] = parse(el.value);
+        labEl.textContent = tweak[key].toFixed(2);
+        refresh();
+      };
+      el.oninput = sync;
+      sync();
+    }
+    bindSlider('offS', 's', 'vs', v => +v / 100);
+    bindSlider('gripX', 'gx', 'vgx', v => +v / 100);
+    bindSlider('gripY', 'gy', 'vgy', v => +v / 100);
+
+    sheetCanvas.addEventListener('click', (e) => {
+      const r = sheetCanvas.getBoundingClientRect();
+      const x = ((e.clientX - r.left) / r.width) * SHEET_W;
+      const y = ((e.clientY - r.top) / r.height) * SHEET_H;
+      const col = Math.floor(x / FRAME);
+      const row = Math.floor(y / FRAME);
+      const idx = DIRS.findIndex(d => d.row === row && !d.flip);
+      if (idx >= 0) dirIndex = idx;
+      // 若點咗 flip 方向行，仍用該 row 嘅非 flip
+      if (col >= 0 && col < COLS) frame = col;
+      refresh();
+    });
+
+    window.addEventListener('keydown', e => {
+      if (e.target.matches('input,select,textarea')) return;
+      keys[e.code] = true;
+      if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD'].includes(e.code)) e.preventDefault();
+      if (e.code === 'KeyA') { frame = (frame + 5) % 6; refresh(); }
+      if (e.code === 'KeyD' && !keys.KeyA) { /* walk uses D */ }
+      if (e.code === 'BracketLeft') { frame = (frame + 5) % 6; refresh(); }
+      if (e.code === 'BracketRight') { frame = (frame + 1) % 6; refresh(); }
+    });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+    function load(src) {
+      return new Promise((res, rej) => {
+        const i = new Image();
+        i.onload = () => res(i);
+        i.onerror = () => rej(new Error(src));
+        i.src = src;
+      });
+    }
+
+    Promise.all([load(WALK_SRC), load(IDLE_SRC), load(AXE_SRC)]).then(([w, i, a]) => {
+      sheetImg = w; idleImg = i; axeImg = a;
+      statusEl.textContent = '就緒 · Script 疊斧（原 sheet 未改）';
+      refresh();
+      loop();
+    }).catch(err => {
+      statusEl.textContent = '載入失敗：' + err.message;
+    });
+  </script>
+</body>
+</html>

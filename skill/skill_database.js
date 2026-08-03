@@ -349,6 +349,12 @@ export const SKILL_CATALOG = {
         skillKind: 'ctr_refinement', basePct: REFINEMENT_BASE_PCT, pctPerLevel: REFINEMENT_PCT_PER_LEVEL,
         description: '被動。反擊 +10% 起（每升 Lv +5%）；每場戰鬥結算 +10 技能 EXP。',
     },
+    life_magic_refinement: {
+        skillKey: 'life_magic_refinement', name: '魔法精修', category: 'life', subCategory: 'refinement',
+        baseMp: 0, learnPrice: 1000, powerMult: 0, isMagic: false, isHeal: false, effectId: null,
+        skillKind: 'magic_refinement', flatBonusPerLevel: 100,
+        description: '被動。所有傷害型魔法（含三連）每次結算傷害 +100（每升 Lv 再 +100）；治療不加。戰鬥結算 +10 技能 EXP。僅能於神秘的女巫處學習。',
+    },
     ml_v2_mercy_strike: {
         skillKey: 'ml_v2_mercy_strike', name: '手下留情', category: 'battle', subCategory: 'physical',
         baseMp: 10, mpPerLevel: -1, powerMult: 1, isMagic: false, isHeal: false, effectId: 'ml_v2_counter_stance',
@@ -471,6 +477,9 @@ export const ARMOR_SHOP_SKILL_KEYS = [
 /** 雜貨店：冥想 */
 export const GROCERY_SHOP_SKILL_KEYS = ['life_meditate', 'life_logging', 'life_mining', 'life_threading', 'life_fur_hunting'];
 
+/** 神秘的女巫：魔法精修 */
+export const WITCH_SHOP_SKILL_KEYS = ['life_magic_refinement'];
+
 /** 被動精通／精修：每場戰鬥結算 +10 EXP */
 export const STAT_MASTERY_BATTLE_EXP_KEYS = [
     'life_magic_mastery',
@@ -479,6 +488,7 @@ export const STAT_MASTERY_BATTLE_EXP_KEYS = [
     'life_evade_refinement',
     'life_crit_refinement',
     'life_ctr_refinement',
+    'life_magic_refinement',
     'life_vit_refinement',
     'life_str_refinement',
     'life_tgh_refinement',

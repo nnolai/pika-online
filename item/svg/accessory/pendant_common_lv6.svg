@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+    <!-- 邊框 -->
+    <rect x="2" y="2" width="44" height="44" rx="4" fill="none" stroke="#888888" stroke-width="2"/>
+    
+    <!-- 飾物圖 -->
+    <g >
+        
+            <path d="M24 10 L24 16" stroke="#888888" stroke-width="2"/>
+            <path d="M16 20 L24 28 L32 20 Z" fill="#888888"/>
+            <circle cx="24" cy="34" r="6" fill="#888888" opacity="0.8"/>
+        
+    </g>
+    <!-- 等級 -->
+    <text x="40" y="12" font-size="8" fill="#888888" font-family="Arial" font-weight="bold">6</text>
+</svg>

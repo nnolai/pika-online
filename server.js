@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_31_7_2026_1';
+const CLIENT_BUILD = 'ver_3_8_2026_3';
 
 const express = require('express');
 const https = require('https'); 
@@ -39,10 +39,20 @@ const PetLadder = require('./modules/pet_ladder.js');
 
 let BE = null;
 let SkillDB = null;
+let AccessoryDB = null;
+let AccessoryDrops = null;
 
 async function loadBattleEngine() {
     if (!BE) BE = await import(pathToFileURL(path.join(__dirname, 'battle', 'BattleEngine.js')).href);
     return BE;
+}
+
+async function loadAccessoryModules() {
+    if (!AccessoryDB) {
+        AccessoryDB = require('./item/accessory_database.js');
+        AccessoryDrops = require('./item/accessory_drops.js');
+    }
+    return { AccessoryDB, AccessoryDrops };
 }
 
 async function loadSkillDB() {
@@ -454,6 +464,7 @@ function getShopSkillKeys(skillDb, shop) {
     if (shop === 'pet') return skillDb.PET_SHOP_SKILL_KEYS || [];
     if (shop === 'armor') return skillDb.ARMOR_SHOP_SKILL_KEYS || [];
     if (shop === 'grocery') return skillDb.GROCERY_SHOP_SKILL_KEYS || [];
+    if (shop === 'witch') return skillDb.WITCH_SHOP_SKILL_KEYS || ['life_magic_refinement'];
     return skillDb.WEAPON_SHOP_SKILL_KEYS
         || skillDb.SHOP_SKILL_KEYS.filter((k) => k.startsWith('ml_v2_'));
 }
@@ -645,6 +656,53 @@ async function ensureFormationSlot3(charId, formation, { persist = false, txDb, 
         await run('UPDATE users SET pet_formation_json = ? WHERE id = ?', [JSON.stringify(next), charId]);
     }
     return next;
+}
+
+/** 從陣型清走指定 pet_id（放生／寄售／刪寵後用） */
+function removePetIdFromFormation(formation, petId) {
+    const next = parsePetFormation(formation);
+    const id = Number(petId);
+    if (!Number.isFinite(id) || id <= 0) return { formation: next, changed: false };
+    let changed = false;
+    Object.keys(next).forEach((slot) => {
+        if (Number(next[slot]) === id) {
+            next[slot] = null;
+            changed = true;
+        }
+    });
+    return { formation: next, changed };
+}
+
+async function clearPetIdFromUserFormation(charId, petId, { txDb } = {}) {
+    const all = txDb?.all || dbAll;
+    const run = txDb?.run || dbRun;
+    const cid = Number(charId);
+    if (!cid || !petId) return false;
+    const rows = await all('SELECT pet_formation_json FROM users WHERE id = ?', [cid]);
+    if (!rows.length) return false;
+    const { formation, changed } = removePetIdFromFormation(rows[0].pet_formation_json, petId);
+    if (!changed) return false;
+    await run('UPDATE users SET pet_formation_json = ? WHERE id = ?', [JSON.stringify(formation), cid]);
+    return true;
+}
+
+/** 清走唔屬於主人／HP=0 嘅槽位；回傳清理後陣型 */
+function pruneInvalidFormationPets(formation, ownedRows) {
+    const next = parsePetFormation(formation);
+    const owned = new Map(
+        (ownedRows || []).map((r) => [Number(r.pet_id), r])
+    );
+    let pruned = false;
+    Object.keys(next).forEach((slot) => {
+        const id = next[slot];
+        if (id == null) return;
+        const row = owned.get(Number(id));
+        if (!row || !petHpDeployable(row.hp)) {
+            next[slot] = null;
+            pruned = true;
+        }
+    });
+    return { formation: next, pruned };
 }
 
 async function dbUserGoldAndSlots(charId, query = dbAll) {
@@ -937,6 +995,15 @@ for (let floor = 5; floor <= 95; floor += 5) {
         stackable: false,
     };
 }
+ITEM_STACK_META[48] = {
+    maxStack: 1,
+    name: '神秘的女巫任務通行証',
+    iconID: 430,
+    price: 0,
+    stackable: false,
+};
+const WITCH_PASS_ITEM_ID = 48;
+const WITCH_QUEST_COST_ITEM_ID = 11; // 20層通行証
 for (let petCmdId = 101; petCmdId <= 122; petCmdId++) {
     ITEM_STACK_META[petCmdId] = { maxStack: 20, stackable: true, price: 100 };
 }
@@ -2209,7 +2276,8 @@ function computeSoloPetExp({ win, fled, petLevel, kills, battleKills, be }) {
     return { baseExp: killExp + partyBonusExp, killExp, partyBonusExp };
 }
 
-function buildSoloLootGrantList(kills, monsterDb, be) {
+function buildSoloLootGrantList(kills, monsterDb, be, opts = {}) {
+    if (opts.noDrops) return [];
     const grantMap = {};
     for (const k of kills || []) {
         if (!k?.monsterKey) continue;
@@ -2220,6 +2288,7 @@ function buildSoloLootGrantList(kills, monsterDb, be) {
 }
 
 function buildPartyLootByUsername(session, monsterDb, be) {
+    if (session?.noDrops || session?.map011Dungeon) return new Map();
     const byUsername = new Map();
     for (const k of session.kills || []) {
         const victim = session.unitState?.find(u => u.unitId === k.victimUnitId);
@@ -2235,6 +2304,74 @@ function buildPartyLootByUsername(session, monsterDb, be) {
         byUsername.set(username, grantMap);
     }
     return byUsername;
+}
+
+/** 擲骰飾物掉落（每場戰鬥最多1件） */
+async function buildAccessoryDrop(floor, kills, isBoss) {
+    const drops = AccessoryDrops || require('./item/accessory_drops.js');
+    const db = AccessoryDB || require('./item/accessory_database.js');
+    
+    // 決定是否掉落
+    const dropRoll = drops.rollForDrop(isBoss);
+    if (!dropRoll) return null;
+    
+    // 確定是否為 Boss
+    const hasBossKill = (kills || []).some(k => {
+        if (!k?.monsterKey) return false;
+        const key = String(k.monsterKey);
+        return key.startsWith('boss_') || key.startsWith('monster_04') && key.includes('boss');
+    });
+    
+    // 生成掉落
+    return drops.generateAccessoryDrop(floor, hasBossKill);
+}
+
+/** 寫入飾物到資料庫 */
+async function insertAccessoryToDb(username, accessoryData, tx) {
+    const { all, run } = tx;
+    const slot = await findEmptyBagSlot(all, username);
+    if (slot == null) {
+        console.warn('[insertAccessoryToDb] inventory full:', username);
+        return null;
+    }
+    
+    const { 
+        accessoryType, quality, level, 
+        primaryAttr, primaryValue, 
+        secondaryAttr, secondaryValue, 
+        price 
+    } = accessoryData;
+    
+    // 屬性欄位映射
+    const attrColumns = {
+        vit: 'ext_vit', str: 'ext_str', tgh: 'ext_tgh', agi: 'ext_agi', mag: 'ext_mag',
+        crit: 'crit_rate', critDmg: 'crit_dmg', hit: 'hit_rate', evade: 'evade_rate', ctr: 'ctr_rate', hpRegen: 'hp_regen'
+    };
+    
+    const cols = {
+        crit_rate: 0, crit_dmg: 0, hit_rate: 0, evade_rate: 0, ctr_rate: 0, hp_regen: 0,
+        ext_vit: 0, ext_str: 0, ext_tgh: 0, ext_agi: 0, ext_mag: 0
+    };
+    
+    cols[attrColumns[primaryAttr]] = primaryValue;
+    cols[attrColumns[secondaryAttr]] = secondaryValue;
+    
+    const ins = await run(
+        `INSERT INTO Player_Inventory (username, item_id, slot_id, quantity, current_dur, max_dur,
+         crit_rate, crit_dmg, hit_rate, evade_rate, ctr_rate, hp_regen,
+         ext_vit, ext_str, ext_tgh, ext_agi, ext_mag,
+         acc_type, acc_quality, acc_level)
+         VALUES (?, ?, ?, 1, 999, 999, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [username, 0, slot, cols.crit_rate, cols.crit_dmg, cols.hit_rate, cols.evade_rate, cols.ctr_rate, cols.hp_regen,
+         cols.ext_vit, cols.ext_str, cols.ext_tgh, cols.ext_agi, cols.ext_mag,
+         accessoryType, quality, level]
+    );
+    
+    return {
+        instanceId: ins.lastID,
+        slotId: slot,
+        ...accessoryData
+    };
 }
 
 function petHpDeployable(hp) {
@@ -2835,24 +2972,30 @@ function syncClientVersionArtifacts() {
     } catch (err) {
         console.warn('[client-version.json]', err.message);
     }
-    try {
-        const htmlPath = path.join(staticRoot, 'game_play.html');
-        let html = fs.readFileSync(htmlPath, 'utf8');
-        html = html.replace(
-            /(<meta name="pika-client-build" content=")[^"]*(")/,
-            `$1${CLIENT_BUILD}$2`
-        );
-        html = html.replaceAll('__CLIENT_BUILD__', CLIENT_BUILD);
-        fs.writeFileSync(htmlPath, html, 'utf8');
-    } catch (err) {
-        console.warn('[game_play.html sync]', err.message);
-    }
+    const patchHtml = (relPath) => {
+        try {
+            const htmlPath = path.join(staticRoot, relPath);
+            let html = fs.readFileSync(htmlPath, 'utf8');
+            html = html.replace(
+                /(<meta name="pika-client-build" content=")[^"]*(")/,
+                `$1${CLIENT_BUILD}$2`
+            );
+            html = html.replaceAll('__CLIENT_BUILD__', CLIENT_BUILD);
+            fs.writeFileSync(htmlPath, html, 'utf8');
+        } catch (err) {
+            console.warn(`[${relPath} sync]`, err.message);
+        }
+    };
+    patchHtml('game_play.html');
+    patchHtml(path.join('English', 'game_play.html'));
     console.log(`[CLIENT_BUILD] synced → ${CLIENT_BUILD}`);
 }
 syncClientVersionArtifacts();
 
 app.get('/api/client-version', (_req, res) => {
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
     res.json({ build: CLIENT_BUILD });
 });
 
@@ -2860,18 +3003,28 @@ app.get('/favicon.ico', (_req, res) => {
     res.status(204).end();
 });
 
-app.get('/game_play.html', (_req, res) => {
+function sendGamePlayHtml(relPath, res) {
     try {
-        const filePath = path.join(staticRoot, 'game_play.html');
-        const html = fs.readFileSync(filePath, 'utf8').replaceAll('__CLIENT_BUILD__', CLIENT_BUILD);
+        const filePath = path.join(staticRoot, relPath);
+        const html = fs.readFileSync(filePath, 'utf8')
+            .replace(
+                /(<meta name="pika-client-build" content=")[^"]*(")/,
+                `$1${CLIENT_BUILD}$2`
+            )
+            .replaceAll('__CLIENT_BUILD__', CLIENT_BUILD);
         res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+        res.set('Pragma', 'no-cache');
+        res.set('Expires', '0');
         res.type('html');
         res.send(html);
     } catch (err) {
-        console.error('[game_play.html]', err);
-        res.status(500).send('game_play.html unavailable');
+        console.error(`[${relPath}]`, err);
+        res.status(500).send(`${relPath} unavailable`);
     }
-});
+}
+
+app.get('/game_play.html', (_req, res) => sendGamePlayHtml('game_play.html', res));
+app.get('/English/game_play.html', (_req, res) => sendGamePlayHtml(path.join('English', 'game_play.html'), res));
 
 app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
@@ -2879,9 +3032,10 @@ app.use((req, res, next) => {
     if (ext === '.webm') res.type('audio/webm');
     else if (ext === '.m4a' || ext === '.mp4') res.type('audio/mp4');
     else if (ext === '.ogg') res.type('audio/ogg');
-    if (ext === '.html' || ext === '.js' || ext === '.css' || ext === '.json') {
+    if (ext === '.html' || ext === '.js' || ext === '.mjs' || ext === '.css' || ext === '.json') {
         res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
         res.set('Pragma', 'no-cache');
+        res.set('Expires', '0');
     } else if (['.webp', '.png', '.jpg', '.jpeg', '.gif', '.mp3', '.ogg', '.wav', '.webm', '.m4a', '.ico'].includes(ext)) {
         res.set('Cache-Control', 'public, max-age=86400');
     }
@@ -3081,7 +3235,7 @@ app.post('/rebirth', async (req, res) => {
 });
 
 app.post('/update-battle-result', async (req, res) => {
-    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses, equippedWeaponClass, hadPetDeployed } = req.body;
+    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses, equippedWeaponClass, hadPetDeployed, noDrops, map011Dungeon } = req.body;
     try {
         const result = await withTransaction(async ({ all, run }) => {
             const r = await all('SELECT id, level, exp, bp_points, bp_data FROM users WHERE username = ?', [username]);
@@ -3123,9 +3277,23 @@ app.post('/update-battle-result', async (req, res) => {
             );
 
             let lootGranted = [];
+            let accessoryGranted = null;
             if (win && !fled) {
-                const grants = buildSoloLootGrantList(kills, mdb, be);
+                const grants = buildSoloLootGrantList(kills, mdb, be, {
+                    noDrops: !!(noDrops || map011Dungeon),
+                });
                 if (grants.length) lootGranted = await grantStackableItems(username, grants, { all, run });
+                
+                // 飾物掉落
+                const floor = currentFloor || 1;
+                const hasBossKill = (kills || []).some(k => {
+                    const key = String(k.monsterKey || '');
+                    return key.startsWith('boss_');
+                });
+                const accDrop = await buildAccessoryDrop(floor, kills, hasBossKill);
+                if (accDrop) {
+                    accessoryGranted = await insertAccessoryToDb(username, accDrop, { all, run });
+                }
             }
 
             let skillExpReport = [];
@@ -3150,6 +3318,7 @@ app.post('/update-battle-result', async (req, res) => {
                 maxHp,
                 maxMp,
                 lootGranted,
+                accessoryGranted,
                 skillExpReport,
                 expApplied: heroExp,
                 killExp: soloExp.killExp,
@@ -4177,6 +4346,43 @@ app.post('/adventure-quest-turnin', async (req, res) => {
     }
 });
 
+app.post('/mystery-quest-exchange', async (req, res) => {
+    const { charId, username } = req.body;
+    const cid = parseInt(charId, 10);
+    if (!cid || !username) {
+        return res.status(400).json({ success: false, message: '參數不全' });
+    }
+    try {
+        if (await rejectIfCharInTrade(cid, res)) return;
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT * FROM users WHERE id = ? AND username = ?', [cid, username]);
+            if (userRows.length === 0) return { success: false, message: '找不到角色' };
+            await lockBagItemRows(all, username, WITCH_QUEST_COST_ITEM_ID);
+            const have = await countBagItemQty(all, username, WITCH_QUEST_COST_ITEM_ID);
+            if (have < 1) {
+                return { success: false, message: '需要 1 張地下城20層通行証' };
+            }
+            const empty = await findEmptyBagSlot(all, username);
+            if (empty == null) return { success: false, message: '背包已滿，無法領取女巫通行証' };
+            const deduct = await deductBagItemsQty(all, run, username, WITCH_QUEST_COST_ITEM_ID, 1, '地下城20層通行証');
+            if (!deduct.success) return deduct;
+            await grantShopItem(username, WITCH_PASS_ITEM_ID, 1, { all, run });
+            return {
+                success: true,
+                costItemId: WITCH_QUEST_COST_ITEM_ID,
+                rewardItemId: WITCH_PASS_ITEM_ID,
+                message: '已換取「神秘的女巫任務通行証」',
+            };
+        });
+        if (!result.success) return res.status(400).json(result);
+        await broadcastPlayerUpdate(cid);
+        res.json(result);
+    } catch (err) {
+        console.error('[API /mystery-quest-exchange]', err);
+        res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
 app.post('/set-show-adv-title', async (req, res) => {
     const { charId, show } = req.body;
     const cid = parseInt(charId, 10);
@@ -4843,6 +5049,7 @@ app.post('/pet-consign/list', async (req, res) => {
             );
 
             await run('DELETE FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            await clearPetIdFromUserFormation(charId, petId, { txDb: { all, run } });
 
             const listingRows = await all('SELECT * FROM Pet_Consignments WHERE id = ?', [ins.lastID]);
             return {
@@ -5941,6 +6148,7 @@ app.get('/shop-skills/:charId', async (req, res) => {
             : req.query.shop === 'pet' ? 'pet'
             : req.query.shop === 'armor' ? 'armor'
             : req.query.shop === 'grocery' ? 'grocery'
+            : req.query.shop === 'witch' ? 'witch'
             : 'weapon';
         const shopKeys = getShopSkillKeys(skillDb, shop);
         for (const key of shopKeys) {
@@ -5996,12 +6204,14 @@ app.post('/learn-skill', async (req, res) => {
             : shopType === 'pet' ? 'pet'
             : shopType === 'armor' ? 'armor'
             : shopType === 'grocery' ? 'grocery'
+            : shopType === 'witch' ? 'witch'
             : 'weapon';
         const shopKeys = getShopSkillKeys(skillDb, shop);
         if (shopKeys.length && !shopKeys.includes(skillKey)) {
             const shopLabels = {
                 magic: '魔術店',
                 adventure: '冒險者公會',
+                witch: '神秘的女巫',
                 weapon: '武器店',
                 item: '道具店',
                 pet: '寵物店',
@@ -6328,12 +6538,28 @@ app.post('/gather-round', async (req, res) => {
     const GATHER_ITEM_RULES = {
         301: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 1 },
         302: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 2 },
+        303: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 3 },
+        304: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 4 },
+        305: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 5 },
+        306: { skillKey: 'life_logging', label: '伐木成功', minSkillLevel: 6 },
         311: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 1 },
         312: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 2 },
+        313: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 3 },
+        314: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 4 },
+        315: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 5 },
+        316: { skillKey: 'life_mining', label: '挖礦成功', minSkillLevel: 6 },
         321: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 1 },
         322: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 2 },
+        323: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 3 },
+        324: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 4 },
+        325: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 5 },
+        326: { skillKey: 'life_fur_hunting', label: '獵皮成功', minSkillLevel: 6 },
         331: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 1 },
         332: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 2 },
+        333: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 3 },
+        334: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 4 },
+        335: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 5 },
+        336: { skillKey: 'life_threading', label: '採線成功', minSkillLevel: 6 },
     };
     const rewardCfg = GATHER_ITEM_RULES[id];
     if (!rewardCfg || rewardCfg.skillKey !== skillKey) {
@@ -7451,7 +7677,28 @@ app.get('/pet-formation/:charId', async (req, res) => {
         if (!rows.length) return res.status(404).json({ success: false, message: '找不到角色' });
         const beastKingLv = Number(skills.find((s) => s.skillKey === 'life_beast_king')?.level || 0);
         let formation = parsePetFormation(rows[0].pet_formation_json);
-        formation = await ensureFormationSlot3(charId, formation, { persist: true, beastKingLv });
+        formation = await ensureFormationSlot3(charId, formation, { persist: false, beastKingLv });
+
+        const candidateIds = Object.values(formation).filter((v) => v != null).map(Number);
+        let pruned = false;
+        if (candidateIds.length) {
+            const placeholders = candidateIds.map(() => '?').join(',');
+            const ownedRows = await dbAll(
+                `SELECT pet_id, hp FROM Player_Pets WHERE owner_id = ? AND pet_id IN (${placeholders})`,
+                [charId, ...candidateIds]
+            );
+            const pack = pruneInvalidFormationPets(formation, ownedRows);
+            formation = pack.formation;
+            pruned = pack.pruned;
+            formation = await ensureFormationSlot3(charId, formation, { persist: false, beastKingLv });
+            if (pruned) {
+                await dbRun(
+                    'UPDATE users SET pet_formation_json = ? WHERE id = ?',
+                    [JSON.stringify(formation), charId]
+                );
+            }
+        }
+
         res.json({
             success: true,
             formation,
@@ -7459,6 +7706,7 @@ app.get('/pet-formation/:charId', async (req, res) => {
             unlockedSlots: beastKingUnlockedSlots(beastKingLv),
             slotOrder: [1, 2, 3, 4, 5],
             centerSlot: 3,
+            pruned,
         });
     } catch (err) {
         console.error('[API /pet-formation/:charId]', err);
@@ -7496,29 +7744,80 @@ app.post('/save-pet-formation', async (req, res) => {
             });
             const normalized = normalizeBeastKingFormation(next, beastKingLv);
             next = normalized.formation;
+            Object.keys(next).forEach((slot) => {
+                if (!unlockedSet.has(slot)) next[slot] = null;
+            });
+
+            // 查主人所有相關寵；殘留放生／無效 ID 自動清掉，唔再硬 fail
+            const candidateIds = [];
+            Object.keys(next).forEach((slot) => {
+                if (next[slot] != null) candidateIds.push(Number(next[slot]));
+            });
+            let ownedRows = [];
+            if (candidateIds.length) {
+                const placeholders = candidateIds.map(() => '?').join(',');
+                ownedRows = await all(
+                    `SELECT pet_id, hp FROM Player_Pets WHERE owner_id = ? AND pet_id IN (${placeholders})`,
+                    [charId, ...candidateIds]
+                );
+            }
+            const prunedPack = pruneInvalidFormationPets(next, ownedRows);
+            next = prunedPack.formation;
+            next = await ensureFormationSlot3(charId, next, {
+                txDb: { all, run },
+                beastKingLv,
+            });
+
             const chosenPetIds = [];
             Object.keys(next).forEach((slot) => {
                 if (!unlockedSet.has(slot)) next[slot] = null;
                 const v = next[slot];
-                if (v != null) chosenPetIds.push(v);
+                if (v != null) chosenPetIds.push(Number(v));
             });
             const unique = new Set(chosenPetIds);
             if (unique.size !== chosenPetIds.length) {
                 return { success: false, message: '同一寵物不可重複上陣' };
             }
+            // 剩餘槽應全部合法；若仍有 0 HP（例如主寵），拒絕
             if (chosenPetIds.length) {
                 const placeholders = chosenPetIds.map(() => '?').join(',');
                 const rows = await all(
                     `SELECT pet_id, hp FROM Player_Pets WHERE owner_id = ? AND pet_id IN (${placeholders})`,
                     [charId, ...chosenPetIds]
                 );
-                if (rows.length !== chosenPetIds.length) return { success: false, message: '包含不屬於你的寵物' };
-                if (rows.some((r) => !petHpDeployable(r.hp))) {
-                    return { success: false, message: '不可配置HP為0的寵物' };
+                if (rows.length !== chosenPetIds.length) {
+                    // 理論上已 prune；再清一次後存
+                    const again = pruneInvalidFormationPets(next, rows);
+                    next = again.formation;
+                    next = await ensureFormationSlot3(charId, next, {
+                        txDb: { all, run },
+                        beastKingLv,
+                    });
+                } else if (rows.some((r) => !petHpDeployable(r.hp))) {
+                    const again = pruneInvalidFormationPets(next, rows);
+                    next = again.formation;
+                    next = await ensureFormationSlot3(charId, next, {
+                        txDb: { all, run },
+                        beastKingLv,
+                    });
+                    const stillDead = Object.values(next).some((id) => {
+                        if (id == null) return false;
+                        const row = rows.find((r) => Number(r.pet_id) === Number(id));
+                        return row && !petHpDeployable(row.hp);
+                    });
+                    if (stillDead) {
+                        return { success: false, message: '不可配置HP為0的寵物' };
+                    }
                 }
             }
             await run('UPDATE users SET pet_formation_json = ? WHERE id = ?', [JSON.stringify(next), charId]);
-            return { success: true, formation: next, beastKingLv, unlockedSlots };
+            return {
+                success: true,
+                formation: next,
+                beastKingLv,
+                unlockedSlots,
+                pruned: !!prunedPack.pruned,
+            };
         });
         if (!result.success) return res.status(400).json(result);
         await broadcastPlayerUpdate(charId);
@@ -7564,6 +7863,7 @@ app.post('/release-pet', async (req, res) => {
             if (petInfo.length === 0) return { notFound: true };
             const active = Number(petInfo[0].is_active) === 1;
             await run('DELETE FROM Player_Pets WHERE pet_id = ? AND owner_id = ?', [petId, charId]);
+            await clearPetIdFromUserFormation(charId, petId, { txDb: { all, run } });
             return { wasActive: active };
         });
         if (wasActive.notFound) return res.status(404).json({ success: false, message: '找不到寵物' });
@@ -8048,6 +8348,9 @@ function notifyPartyMembersMapSync(party, leaderData, prevMapId = null) {
     if (leaderData.currentMapId === 'map004') {
         payload.map004Level = leaderData.map004Level ?? 1;
     }
+    if (leaderData.currentMapId === 'map011') {
+        payload.map011Level = leaderData.map011Level ?? 1;
+    }
     for (const memberId of party.memberIds) {
         io.to(memberId).emit('party_map_sync', payload);
     }
@@ -8392,6 +8695,7 @@ function buildTeamPvpInitialUnits(blueMetas, redMetas, be) {
             skin: meta.skin || 0,
             attributes: normalizeElementAttributes(meta.ele),
             ele: meta.ele || {},
+            skills: Array.isArray(meta.skills) ? meta.skills : [],
         });
         applyWeaponBonusesToUnit(units[units.length - 1], meta.weaponBonus);
         applyRefinementBonusesToUnit(units[units.length - 1], meta.skills);
@@ -8606,8 +8910,17 @@ async function buildEnemyUnits(tierInfo) {
         return buildFloorBossBoost(monsterKey) || buildFloorEnemyBoost(floorLevel, monsterKey);
     }
 
-    function finalizeEnemyUnit(unit, absoluteBP, monsterKey, level) {
+    function finalizeEnemyUnit(unit, absoluteBP, monsterKey, level, enemyDef = null) {
         if (tierInfo?.gatherBattle) return unit;
+        if (tierInfo?.map011Dungeon) {
+            const trait = enemyDef?.battleData?.combatTrait || enemyDef?.combatTrait || null;
+            if (trait) unit.combatTrait = trait;
+            if (enemyDef?.battleData?.usePlayerModel) {
+                unit.usePlayerModel = enemyDef.battleData.usePlayerModel;
+                unit.playerModelTint = enemyDef.battleData.playerModelTint || 'cyan';
+            }
+            return unit;
+        }
         const boost = resolveSpawnEnemyBoost(monsterKey, level);
         if (boost) {
             applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, skillMetaResolver, (bp) => engine.calcStats(bp));
@@ -8626,7 +8939,12 @@ async function buildEnemyUnits(tierInfo) {
                 : pickEncounterMonsterWithVariant(tierInfo, MonsterDB);
             const monsterBase = MonsterDB[monsterKey] || MonsterDB['monster_001'];
             const absoluteBP = calcMonsterBP(monsterBase, level);
-            const stats = engine.calcStats(absoluteBP);
+            // map011 小怪可強制 LV25（Boss 場 tier.level=30）
+            const unitLevel = Number(ed.battleData?.forceLevel) || level;
+            const absoluteBP2 = unitLevel !== level
+                ? calcMonsterBP(monsterBase, unitLevel)
+                : absoluteBP;
+            const stats = engine.calcStats(absoluteBP2);
             const slotNumber = normalizeRedSlotNumber(ed.slotNumber ?? ed.slotIndex ?? i);
             const unit = {
                 unitId: ed.unitId || `enemy-${i}`,
@@ -8640,13 +8958,13 @@ async function buildEnemyUnits(tierInfo) {
                 slotIndex: slotNumber - SLOT_RED_START,
                 slotNumber,
                 monsterKey,
-                level,
+                level: unitLevel,
                 attributes: monsterBase.attributes || null,
                 petMonsterId: resolvePetMonsterId(monsterKey, MonsterDB),
-                battleData: { level, monsterKey },
-                bp: absoluteBP,
+                battleData: { level: unitLevel, monsterKey, ...(ed.battleData || {}) },
+                bp: absoluteBP2,
             };
-            finalizeEnemyUnit(unit, absoluteBP, monsterKey, level);
+            finalizeEnemyUnit(unit, absoluteBP2, monsterKey, unitLevel, ed);
             enemies.push(unit);
         }
         return enemies;
@@ -8724,6 +9042,8 @@ async function startPartyEncounterBattle(leaderSocket, party, tierInfo) {
         battleId, partyId, recipients, partyUnits, tierInfo,
         enemies, unitState: units, kills: [], commands: {}, skillUses: {}, round: 1,
         timeoutId: null, finalizing: false,
+        noDrops: !!(tierInfo?.noDrops || tierInfo?.map011Dungeon),
+        map011Dungeon: !!tierInfo?.map011Dungeon,
     };
     startBattleAnimationPhase(session);
     partyBattleSessions.set(battleId, session);
@@ -10268,6 +10588,36 @@ async function simulateRound(battleId) {
         });
     }
 
+    // 飾物 HP 回血（在自己行動回合開始時）
+    const accessoryRegenEvents = [];
+    for (const u of session.unitState) {
+        if (!u.isHero || !u.alive) continue;
+        const partyMeta = session.partyUnits?.find(p => p.unitId === u.unitId);
+        if (!partyMeta?.socketId) continue;
+        const username = partyMeta.username;
+        if (!username) continue;
+        
+        // 查詢玩家的飾物 HP 回覆屬性
+        const accRows = await dbAll(
+            `SELECT SUM(hp_regen) as totalHpRegen FROM Player_Inventory 
+             WHERE username = ? AND acc_type IS NOT NULL AND acc_type != ''`,
+            [username]
+        );
+        const hpRegen = Number(accRows?.[0]?.totalHpRegen || 0);
+        if (hpRegen > 0) {
+            const maxHp = u.maxHp || 1;
+            const nextHp = Math.min(maxHp, (u.hp || 0) + hpRegen);
+            u.hp = nextHp;
+            accessoryRegenEvents.push({
+                type: 'accessory_regen',
+                targetId: u.unitId,
+                hpRegen,
+                targetHpAfter: nextHp,
+                targetMaxHp: maxHp,
+            });
+        }
+    }
+
     session.unitState.forEach(u => { u.isDefending = false; });
     be.tickCounterStanceRound(session.unitState);
     be.tickDodgeStanceRound(session.unitState);
@@ -10279,6 +10629,7 @@ async function simulateRound(battleId) {
     const payload = {
         battleId,
         timeline,
+        accessoryRegenEvents,
         unitState: session.unitState,
         battleEnded,
         win: battleEnded ? (!redAlive && blueAlive) : undefined,
@@ -10342,6 +10693,7 @@ async function settlePartyBattleExp(session, win) {
         let petId = meta.pet?.pet_id || null;
         let lootItems = [];
         let skillExpReport = [];
+        let accessoryGranted = null;
 
         if (username && heroUnit) {
             try {
@@ -10392,6 +10744,17 @@ async function settlePartyBattleExp(session, win) {
                                 qty,
                             }));
                             lootItems = await grantStackableItems(username, grants, { all, run });
+                        }
+                        
+                        // 飾物掉落（組隊每場最多1件）
+                        const floor = session.currentFloor || 1;
+                        const hasBossKill = (session.kills || []).some(k => {
+                            const key = String(k.monsterKey || '');
+                            return key.startsWith('boss_');
+                        });
+                        const accDrop = await buildAccessoryDrop(floor, session.kills, hasBossKill);
+                        if (accDrop) {
+                            accessoryGranted = await insertAccessoryToDb(username, accDrop, { all, run });
                         }
                     }
 
@@ -10511,6 +10874,7 @@ async function settlePartyBattleExp(session, win) {
             petLeveledUp,
             petSettlements,
             lootItems,
+            accessoryGranted,
             skillExpReport,
         });
     }
@@ -10589,17 +10953,25 @@ function finalizeBattleSession(battleId) {
     simulateRound(battleId).catch(err => console.error('[simulateRound]', err));
 }
 
-function maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level) {
+function maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level, prevMap011Level) {
     const partyId = playerPartyMap.get(socket.id);
     if (!partyId) return;
     const party = parties.get(partyId);
     if (!party || party.leaderId !== socket.id) return;
     const newMapId = socket.data.currentMapId;
     if (!newMapId) return;
-    const newFloor = newMapId === 'map004' ? (socket.data.map004Level ?? 1) : null;
-    const prevFloor = prevMapId === 'map004' ? (prevMap004Level ?? 1) : null;
+    const newFloor = newMapId === 'map004'
+        ? (socket.data.map004Level ?? 1)
+        : newMapId === 'map011'
+            ? (socket.data.map011Level ?? 1)
+            : null;
+    const prevFloor = prevMapId === 'map004'
+        ? (prevMap004Level ?? 1)
+        : prevMapId === 'map011'
+            ? (prevMap011Level ?? 1)
+            : null;
     const mapChanged = prevMapId !== newMapId;
-    const floorChanged = newMapId === 'map004' && prevFloor !== newFloor;
+    const floorChanged = (newMapId === 'map004' || newMapId === 'map011') && prevFloor !== newFloor;
     if (!mapChanged && !floorChanged) return;
     notifyPartyMembersMapSync(party, socket.data, prevMapId);
 }
@@ -11270,6 +11642,7 @@ io.on('connection', socket => {
             if (!data.state) return;
             const prevMapId = socket.data.currentMapId;
             const prevMap004Level = socket.data.map004Level;
+            const prevMap011Level = socket.data.map011Level;
             const charId = data.state.char_id || socket.data.char_id;
 
             if (charId && !socket.data.char_name) {
@@ -11302,6 +11675,11 @@ io.on('connection', socket => {
             } else {
                 socket.data.map004Level = Number(socket.data.map004Level ?? 1);
             }
+            if (socket.data.currentMapId !== 'map011') {
+                delete socket.data.map011Level;
+            } else {
+                socket.data.map011Level = Number(socket.data.map011Level ?? 1);
+            }
 
             if (prevMapId !== socket.data.currentMapId) {
                 delete socket.data.trailHistory;
@@ -11311,7 +11689,7 @@ io.on('connection', socket => {
                 }
             }
 
-            maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level);
+            maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level, prevMap011Level);
             io.emit('player_update', { player: socket.data });
             broadcastOnlineCount();
         } catch(e) { console.error("Error in player_state handler:", e) }
@@ -11326,6 +11704,7 @@ io.on('connection', socket => {
     socket.on('move', (data) => {
         const prevMapId = socket.data.currentMapId;
         const prevMap004Level = socket.data.map004Level;
+        const prevMap011Level = socket.data.map011Level;
         socket.data = { ...socket.data, ...data.state, id: clientId };
         if (data.state?.isMoving) {
             socket.data.moveStartTime = data.state.moveStartTime ?? Date.now();
@@ -11336,8 +11715,13 @@ io.on('connection', socket => {
         } else {
             socket.data.map004Level = Number(socket.data.map004Level ?? 1);
         }
+        if (socket.data.currentMapId !== 'map011') {
+            delete socket.data.map011Level;
+        } else {
+            socket.data.map011Level = Number(socket.data.map011Level ?? 1);
+        }
         syncSocketBattlingFlag(socket);
-        maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level);
+        maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level, prevMap011Level);
         socket.broadcast.emit('player_update', { player: socket.data });
     });
 

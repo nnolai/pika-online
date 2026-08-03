@@ -550,6 +550,22 @@ var ITEM_DATABASE = window.ITEM_DATABASE;
     }
 })();
 
+// 神秘的女巫任務通行証（一次性 → map011）
+window.ITEM_DATABASE['48'] = {
+    name: '神秘的女巫任務通行証',
+    description: '冒險者旅館神秘任務專用通行証。使用後傳送整隊至「神秘的女巫」迷宮第 1 層。一次性消耗，不可交易。',
+    type: 'token',
+    stackable: false,
+    maxStack: 1,
+    iconID: 430,
+    scriptIconId: 2320,
+    price: 0,
+    tradable: false,
+    consumeOnUse: true,
+    jumpTo: { mapId: 'map011', floor: 1, x: 5, y: 5 },
+    witchPass: true,
+};
+
 // 寵物球 701–756（公式：itemId = 700 + monsterNumber；700 留空）
 (function registerPetBalls() {
     var PET_BALL_NAMES = [
@@ -598,4 +614,46 @@ window.getItemInfo = function(dbID) {
     return Object.assign({}, item, {
         iconID: (item.iconID !== undefined) ? item.iconID : 420
     });
+};
+
+// 飾物存取函數（讀取 Player_Inventory 的 acc_* 欄位）
+window.getAccessoryInfo = function(invRow) {
+    if (!invRow) return null;
+    const accType = String(invRow.acc_type || '');
+    const accQuality = Number(invRow.acc_quality || 0);
+    const accLevel = Number(invRow.acc_level || 1);
+    
+    const typeNames = {
+        necklace: '項鏈', pendant: '吊墜', anklet: '腳鏈',
+        ring: '戒指', bracelet: '手鏈', bangle: '手鐲'
+    };
+    const qualityNames = ['普通', '優秀', '精良', '史詩', '傳說'];
+    const qualityColors = ['#FFFFFF', '#00FF00', '#0088FF', '#AA00FF', '#FF8800'];
+    
+    const name = (accQuality > 0 ? qualityNames[accQuality] : '') + (typeNames[accType] || '飾物') + ' LV' + accLevel;
+    
+    return {
+        type: accType,
+        typeName: typeNames[accType] || '飾物',
+        quality: accQuality,
+        qualityName: qualityNames[accQuality] || '普通',
+        qualityColor: qualityColors[accQuality] || '#FFFFFF',
+        level: accLevel,
+        name: name,
+        // 屬性
+        vit: Number(invRow.ext_vit) || 0,
+        str: Number(invRow.ext_str) || 0,
+        tgh: Number(invRow.ext_tgh) || 0,
+        agi: Number(invRow.ext_agi) || 0,
+        mag: Number(invRow.ext_mag) || 0,
+        crit: Number(invRow.crit_rate) || 0,
+        critDmg: Number(invRow.crit_dmg) || 0,
+        hit: Number(invRow.hit_rate) || 0,
+        evade: Number(invRow.evade_rate) || 0,
+        ctr: Number(invRow.ctr_rate) || 0,
+        hpRegen: Number(invRow.hp_regen) || 0,
+        // 耐久（飾物預設999）
+        currentDur: Number(invRow.current_dur) || 999,
+        maxDur: Number(invRow.max_dur) || 999,
+    };
 };

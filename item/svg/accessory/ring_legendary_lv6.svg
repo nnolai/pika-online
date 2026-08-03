@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+    <!-- 邊框 -->
+    <rect x="2" y="2" width="44" height="44" rx="4" fill="none" stroke="#FF8800" stroke-width="2"/>
+    
+        <defs>
+            <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+                <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+                <feMerge>
+                    <feMergeNode in="coloredBlur"/>
+                    <feMergeNode in="SourceGraphic"/>
+                </feMerge>
+            </filter>
+        </defs>
+    
+    <!-- 飾物圖 -->
+    <g filter="url(#glow)">
+        
+            <ellipse cx="24" cy="24" rx="14" ry="10" fill="none" stroke="#FF8800" stroke-width="4"/>
+            <circle cx="24" cy="14" r="5" fill="#FF8800"/>
+        
+    </g>
+    <!-- 等級 -->
+    <text x="40" y="12" font-size="8" fill="#FF8800" font-family="Arial" font-weight="bold">6</text>
+</svg>

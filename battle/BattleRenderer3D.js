@@ -12,6 +12,7 @@ import { SpeechBubbleFX } from './speech_bubble.js';
 import { SkillParticleEngine } from './skill_particle_effects.js';
 import { V2SkillParticleEngine } from './skill_v2_effects.js';
 import { HERO_SCALE } from '../modules/config.js';
+import { ensureWitchSprites, drawWitchAnim } from '../character/witch_sprite.js';
 import {
     countGroupMagicHits,
     countGroupHealHits,
@@ -2171,6 +2172,24 @@ this.overlayCtx = this.overlayCanvas.getContext('2d', { alpha: true });
                 }
             }
             this.drawHero(targetCtx, u, sx, animType);
+        } else if (u.usePlayerModel || u.monsterKey === 'witch_mystery') {
+            targetCtx.save();
+            targetCtx.translate(UNIT_ANCHOR_X + sx, UNIT_ANCHOR_Y);
+            const spin = u.critSpinAngle || u.deathTiltAngle || 0;
+            if (spin) targetCtx.rotate(spin);
+            let animType = 'IDLE';
+            if (!dying) {
+                if (u.moving || u.isFleeing) animType = 'RUN';
+                else if (u.isAttacking) animType = 'ATTACK';
+            }
+            const charPos = u.pos3D || this.getSlot3D(u.slotNumber);
+            const petFlip = this.getPetFlip(u, charPos);
+            ensureWitchSprites(u.playerModelTint || 'cyan');
+            if (!drawWitchAnim(targetCtx, animType, PET_DRAW_SCALE, petFlip)) {
+                targetCtx.fillStyle = '#485868';
+                targetCtx.fillRect(-40, -100, 80, 100);
+            }
+            targetCtx.restore();
         } else {
             targetCtx.save();
             targetCtx.translate(UNIT_ANCHOR_X + sx, UNIT_ANCHOR_Y);

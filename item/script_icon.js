@@ -599,6 +599,61 @@
         return true;
     }
 
+    // —— 神秘女巫通行証 2320 ——
+    function drawWitchPass(ctx, size) {
+        paintDarkGrayBg(ctx, size);
+        const s = size / 48;
+        ctx.save();
+        ctx.scale(s, s);
+        // 羊皮紙底
+        ctx.fillStyle = '#2a3548';
+        ctx.fillRect(8, 6, 32, 36);
+        ctx.fillStyle = '#3a4a62';
+        ctx.fillRect(9, 7, 30, 34);
+        ctx.strokeStyle = '#7ec8e8';
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(10.5, 8.5, 27, 31);
+        // 青頂條
+        ctx.fillStyle = '#20a8c8';
+        ctx.globalAlpha = 0.9;
+        ctx.fillRect(11, 9, 26, 7);
+        ctx.globalAlpha = 1;
+        // 尖帽剪影
+        ctx.fillStyle = '#1a3048';
+        ctx.beginPath();
+        ctx.moveTo(24, 18);
+        ctx.lineTo(33, 34);
+        ctx.lineTo(15, 34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#48c8e8';
+        ctx.beginPath();
+        ctx.moveTo(24, 19);
+        ctx.lineTo(31, 33);
+        ctx.lineTo(17, 33);
+        ctx.closePath();
+        ctx.fill();
+        // 星
+        ctx.fillStyle = '#e8f8ff';
+        ctx.beginPath();
+        ctx.arc(24, 26, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(126,200,232,0.85)';
+        ctx.beginPath();
+        ctx.arc(18, 22, 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(30, 23, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = 'bold 6px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(200,240,255,0.85)';
+        ctx.fillText('巫', 24, 38);
+        ctx.restore();
+        return true;
+    }
+
     // —— 地下城通行証 2301–2319（5F–95F，每 5 層） ——
     function resolveDungeonPassFloor(itemId, info, sid) {
         if (Number.isFinite(info?.dungeonPassFloor)) return info.dungeonPassFloor;
@@ -739,6 +794,8 @@
             ok = drawThread(ctx, itemId, info, size);
         } else if (sid >= 2301 && sid <= 2319) {
             ok = drawDungeonPass(ctx, itemId, info, size, sid);
+        } else if (sid === 2320) {
+            ok = drawWitchPass(ctx, size);
         } else if (sid === 2401) {
             ok = drawSkillScroll(ctx, size);
         } else if (sid >= 2402 && sid <= 2405) {

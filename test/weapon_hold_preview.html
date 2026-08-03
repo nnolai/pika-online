@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>model01 · 拿武器 Keyboard 行路預覽</title>
+  <style>
+    :root {
+      --bg0: #10141a;
+      --panel: #232c38;
+      --line: #3a4656;
+      --text: #e8edf4;
+      --muted: #96a3b5;
+      --accent: #6ec4b8;
+      --gold: #d4a574;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      background:
+        radial-gradient(900px 480px at 15% -5%, #243040 0%, var(--bg0) 55%),
+        linear-gradient(180deg, #0e1218, var(--bg0));
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px 16px 32px;
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; font-weight: 650; }
+    .desc { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 760px; }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(240px, 320px) 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+    .panel {
+      background: linear-gradient(180deg, rgba(35,44,56,0.95), rgba(20,26,34,0.95));
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .panel h2 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    button {
+      border: 1px solid #4a5a6e;
+      background: #2a3544;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 12px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active {
+      background: #1e4a44;
+      border-color: var(--accent);
+      color: #d7fff8;
+    }
+    #gameCanvas {
+      display: block;
+      width: 640px;
+      max-width: 100%;
+      height: 480px;
+      background: linear-gradient(180deg, #1c2430 0%, #151b24 100%);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      image-rendering: auto;
+    }
+    .hud {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    .hud strong { color: var(--text); font-weight: 600; }
+    .hint { margin-top: 8px; font-size: 12px; color: var(--gold); }
+    .sheet-box {
+      background: #0a0c10;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: auto;
+      max-height: 220px;
+      margin-top: 8px;
+    }
+    .sheet-box img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    #status { color: var(--accent); font-size: 12px; min-height: 1.2em; margin-top: 8px; }
+    .label { font-size: 11px; color: var(--muted); margin-top: 12px; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+  <h1>model01 · 拿武器 Keyboard 行路</h1>
+  <p class="desc">
+    同女精靈預覽一樣：WASD／方向鍵喺場地行。可切空手／劍／斧睇掛武器 walk sheet。
+    （劍／斧係 AI 試做 sheet，格線未必同原圖完美對齊。）
+  </p>
+
+  <div class="layout">
+    <aside class="panel">
+      <h2>武器</h2>
+      <div class="btns" id="weaponBtns">
+        <button type="button" class="active" data-weapon="bare">空手</button>
+        <button type="button" data-weapon="sword">劍</button>
+        <button type="button" data-weapon="axe">斧</button>
+      </div>
+      <div class="btns">
+        <button type="button" id="btnAuto" class="active">自動巡邏：開</button>
+      </div>
+      <div class="label">而家用嘅 walk sheet</div>
+      <div class="sheet-box"><img id="sheetThumb" alt="sheet" /></div>
+      <p id="status">載入中…</p>
+    </aside>
+
+    <section class="panel">
+      <h2>行路動畫預覽</h2>
+      <canvas id="gameCanvas" width="640" height="480"></canvas>
+      <div class="hud">
+        <span>狀態：<strong id="status-debug">IDLE</strong></span>
+        <span>方向：<strong id="dir-debug">DOWN</strong></span>
+        <span>武器：<strong id="weapon-label">空手</strong></span>
+      </div>
+      <p class="hint">WASD / 方向鍵手動行 · 1 空手 · 2 劍 · 3 斧 · 自動巡邏預設開</p>
+    </section>
+  </div>
+
+  <script>
+    const FRAME = 128;
+    const DRAW = 96;
+
+    const SHEETS = {
+      bare: { walk: '../character/player_model01.webp', idle: '../character/player_idle01.webp', label: '空手' },
+      sword: { walk: './player_model01_sword_768.webp', idle: null, label: '劍' },
+      axe: { walk: './player_model01_axe_768.webp', idle: null, label: '斧' },
+    };
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+    const sheetThumb = document.getElementById('sheetThumb');
+
+    const PATROL_DIRS = ['DOWN', 'DOWN_RIGHT', 'RIGHT', 'UP_RIGHT', 'UP', 'UP_LEFT', 'LEFT', 'DOWN_LEFT'];
+
+    const player = {
+      x: 320, y: 240, speed: 2.4,
+      currentFrame: 0, frameTimer: 0,
+      isMoving: false, currentDir: 'DOWN',
+      dirRowMap: {
+        UP: { row: 0, flip: false, dx: 0, dy: -1 },
+        DOWN_RIGHT: { row: 1, flip: false, dx: 0.7071, dy: 0.7071 },
+        DOWN_LEFT: { row: 1, flip: true, dx: -0.7071, dy: 0.7071 },
+        DOWN: { row: 2, flip: false, dx: 0, dy: 1 },
+        UP_RIGHT: { row: 3, flip: false, dx: 0.7071, dy: -0.7071 },
+        UP_LEFT: { row: 3, flip: true, dx: -0.7071, dy: -0.7071 },
+        RIGHT: { row: 4, flip: false, dx: 1, dy: 0 },
+        LEFT: { row: 4, flip: true, dx: -1, dy: 0 },
+      },
+    };
+
+    let weapon = 'bare';
+    let autoPatrol = true;
+    let assetsReady = false;
+    let patrolTimer = 0;
+    let patrolDirIndex = 2;
+    /** @type {Record<string, {walk: HTMLImageElement, idle: HTMLImageElement|null}>} */
+    const images = {};
+
+    function clamp(v, min, max) {
+      return Math.max(min, Math.min(max, v));
+    }
+
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('無法載入: ' + src));
+        img.src = src;
+      });
+    }
+
+    async function ensureWeapon(key) {
+      if (images[key]) return images[key];
+      const conf = SHEETS[key];
+      const walk = await loadImage(conf.walk);
+      const idle = conf.idle ? await loadImage(conf.idle) : null;
+      images[key] = { walk, idle };
+      return images[key];
+    }
+
+    function setWeapon(key) {
+      if (!SHEETS[key]) return;
+      weapon = key;
+      document.querySelectorAll('#weaponBtns button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.weapon === key);
+      });
+      document.getElementById('weapon-label').textContent = SHEETS[key].label;
+      sheetThumb.src = SHEETS[key].walk;
+      ensureWeapon(key).then(() => {
+        statusEl.textContent = `武器：${SHEETS[key].label}`;
+      }).catch((err) => {
+        statusEl.textContent = String(err.message || err);
+      });
+    }
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Digit1') { setWeapon('bare'); return; }
+      if (e.code === 'Digit2') { setWeapon('sword'); return; }
+      if (e.code === 'Digit3') { setWeapon('axe'); return; }
+
+      keys[e.code] = true;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
+        e.preventDefault();
+        autoPatrol = false;
+        const btn = document.getElementById('btnAuto');
+        btn.textContent = '自動巡邏：關';
+        btn.classList.remove('active');
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    function update() {
+      let dx = 0, dy = 0;
+      if (keys.ArrowUp || keys.KeyW) dy -= 1;
+      if (keys.ArrowDown || keys.KeyS) dy += 1;
+      if (keys.ArrowLeft || keys.KeyA) dx -= 1;
+      if (keys.ArrowRight || keys.KeyD) dx += 1;
+
+      const manual = dx !== 0 || dy !== 0;
+
+      if (manual) {
+        if (dx !== 0 && dy !== 0) { dx *= 0.7071; dy *= 0.7071; }
+        let dirStr = '';
+        if (dy < 0) dirStr += 'UP';
+        else if (dy > 0) dirStr += 'DOWN';
+        if (dx < 0) dirStr += (dirStr ? '_' : '') + 'LEFT';
+        else if (dx > 0) dirStr += (dirStr ? '_' : '') + 'RIGHT';
+        player.currentDir = dirStr;
+        player.isMoving = true;
+      } else if (autoPatrol) {
+        patrolTimer++;
+        if (patrolTimer >= 90) {
+          patrolTimer = 0;
+          patrolDirIndex = (patrolDirIndex + 1) % PATROL_DIRS.length;
+        }
+        player.currentDir = PATROL_DIRS[patrolDirIndex];
+        const d = player.dirRowMap[player.currentDir];
+        dx = d.dx;
+        dy = d.dy;
+        player.isMoving = true;
+      } else {
+        player.isMoving = false;
+      }
+
+      const frameSpeed = player.isMoving ? 10 : 20;
+      if (player.isMoving) {
+        player.x = clamp(player.x + dx * player.speed, 48, canvas.width - 48);
+        player.y = clamp(player.y + dy * player.speed, 48, canvas.height - 48);
+        document.getElementById('status-debug').textContent = 'MOVING';
+      } else {
+        document.getElementById('status-debug').textContent = 'IDLE';
+      }
+
+      player.frameTimer++;
+      if (player.frameTimer >= frameSpeed) {
+        player.currentFrame = (player.currentFrame + 1) % 6;
+        player.frameTimer = 0;
+      }
+      document.getElementById('dir-debug').textContent = player.currentDir;
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = 'rgba(80,100,120,0.18)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < canvas.width; x += 32) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += 32) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+      }
+
+      if (!assetsReady) return;
+      const pack = images[weapon];
+      if (!pack?.walk) return;
+
+      const anim = player.dirRowMap[player.currentDir] || player.dirRowMap.DOWN;
+      const f = player.currentFrame;
+      let sx, sy, src;
+
+      if (player.isMoving || !pack.idle) {
+        src = pack.walk;
+        sx = f * FRAME;
+        sy = anim.row * FRAME;
+      } else {
+        src = pack.idle;
+        sx = f * FRAME;
+        sy = 0;
+      }
+
+      const half = DRAW / 2;
+      ctx.imageSmoothingEnabled = true;
+      ctx.save();
+      if (anim.flip && (player.isMoving || !pack.idle)) {
+        ctx.translate(player.x, player.y);
+        ctx.scale(-1, 1);
+        ctx.drawImage(src, sx, sy, FRAME, FRAME, -half, -half, DRAW, DRAW);
+      } else if (anim.flip && pack.idle && !player.isMoving) {
+        // idle 正面通常唔 flip；保持原樣
+        ctx.drawImage(src, sx, sy, FRAME, FRAME, player.x - half, player.y - half, DRAW, DRAW);
+      } else {
+        ctx.drawImage(src, sx, sy, FRAME, FRAME, player.x - half, player.y - half, DRAW, DRAW);
+      }
+      ctx.restore();
+    }
+
+    function gameLoop() {
+      update();
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    document.querySelectorAll('#weaponBtns button').forEach((b) => {
+      b.addEventListener('click', () => setWeapon(b.dataset.weapon));
+    });
+    document.getElementById('btnAuto').addEventListener('click', () => {
+      autoPatrol = !autoPatrol;
+      const btn = document.getElementById('btnAuto');
+      btn.textContent = autoPatrol ? '自動巡邏：開' : '自動巡邏：關';
+      btn.classList.toggle('active', autoPatrol);
+    });
+
+    (async function init() {
+      try {
+        await Promise.all(['bare', 'sword', 'axe'].map(ensureWeapon));
+        assetsReady = true;
+        setWeapon('bare');
+        statusEl.textContent = '就緒 · WASD 行路';
+        gameLoop();
+      } catch (err) {
+        statusEl.textContent = String(err.message || err);
+        console.error(err);
+      }
+    })();
+  </script>
+</body>
+</html>

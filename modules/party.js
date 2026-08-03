@@ -12,6 +12,7 @@ import { MOVE_DURATION, PARTY_FOLLOW_DURATION } from './config.js';
 import { player, tryStepMove } from './player.js';
 import { addChatMessage } from './chat.js';
 import { map004Config } from '../maps/map004.js';
+import { map011Config } from '../maps/map011.js';
 import {
     getTrailSlot,
     getChainSlot,
@@ -45,12 +46,15 @@ export async function applyPartyMapSync(payload) {
     const party = window.myCurrentParty;
     if (!party || party.leader !== payload.leaderId) return;
 
-    const map004Level = payload.mapId === 'map004' ? Number(payload.map004Level ?? 1) : 0;
-    const localFloor = payload.mapId === 'map004'
+    const isDungeon = payload.mapId === 'map004' || payload.mapId === 'map011';
+    const dungeonLevel = isDungeon
+        ? Number(payload.mapId === 'map011' ? payload.map011Level : payload.map004Level ?? 1)
+        : 0;
+    const localFloor = isDungeon
         ? Number(window.currentMapConfig?.currentLevel ?? 1)
         : null;
-    const floorMismatch = payload.mapId === 'map004' && localFloor !== map004Level;
-    const syncKey = `${payload.mapId}:${map004Level}:${payload.gridX}:${payload.gridY}:${payload.trailHistory?.length || 0}`;
+    const floorMismatch = isDungeon && localFloor !== dungeonLevel;
+    const syncKey = `${payload.mapId}:${dungeonLevel}:${payload.gridX}:${payload.gridY}:${payload.trailHistory?.length || 0}`;
     if (!floorMismatch && lastMapSyncKey === syncKey && player.currentMapId === payload.mapId) return;
     lastMapSyncKey = syncKey;
 
@@ -72,19 +76,25 @@ export async function applyPartyMapSync(payload) {
         };
 
         // generateLayer 只由 executeMapTransition 負責，避免雙重 regenerate
-        const slot = payload.mapId === 'map004'
-            ? resolveWalkableChainSlot(map004Config, leaderRef, myIdx, payload)
+        const dungeonCfg = payload.mapId === 'map011' ? map011Config : map004Config;
+        const slot = isDungeon
+            ? resolveWalkableChainSlot(dungeonCfg, leaderRef, myIdx, payload)
             : getPartySlotGrid(payload.gridX, payload.gridY, myIdx, payload.face ?? 1, payload.view || 'front');
 
         const transition = window.executeMapTransition;
         if (!transition) return;
 
         player.isMoving = false;
-        await transition(payload.mapId, slot.x, slot.y, { map004Level, partyMapSync: payload });
+        const floorOpts = payload.mapId === 'map011'
+            ? { map011Level: dungeonLevel, partyMapSync: payload }
+            : payload.mapId === 'map004'
+                ? { map004Level: dungeonLevel, partyMapSync: payload }
+                : { partyMapSync: payload };
+        await transition(payload.mapId, slot.x, slot.y, floorOpts);
 
         player.positionHistory = seedMemberTrailHistory(slot.x, slot.y, leaderRef, payload);
 
-        if (payload.mapId === 'map004' && window.currentMapConfig?.syncLocalPlayerFromGrid) {
+        if ((payload.mapId === 'map004' || payload.mapId === 'map011') && window.currentMapConfig?.syncLocalPlayerFromGrid) {
             window.currentMapConfig.syncLocalPlayerFromGrid(slot.x, slot.y, player.positionHistory);
             if (window.player) {
                 window.player.positionHistory = player.positionHistory.slice();
@@ -123,17 +133,17 @@ export function isPlayerInPartyTrain(p) {
     return false;
 }
 
-/** 無隊伍或僅隊長一人時顯示寵物；火車隊伍中全員（含隊長）隱藏寵物；map004 唔顯示跟隨寵物 */
+/** 無隊伍或僅隊長一人時顯示寵物；火車隊伍中全員（含隊長）隱藏寵物；3D 迷宮唔顯示跟隨寵物 */
 export function shouldShowPetForPlayer(p) {
     if (!p?.active_pet?.monster_id) return false;
     if (Number(p.active_pet.hp) <= 0) return false;
-    if (p.currentMapId === 'map004') return false;
+    if (p.currentMapId === 'map004' || p.currentMapId === 'map011') return false;
     return !isPlayerInPartyTrain(p);
 }
 
 export function shouldShowPetLocal() {
     if (!player.active_pet?.monster_id) return false;
-    if (window.currentMapConfig?.mapId === 'map004') return false;
+    if (window.currentMapConfig?.mapId === 'map004' || window.currentMapConfig?.mapId === 'map011') return false;
     return !isPartyTrainActive();
 }
 
@@ -245,7 +255,7 @@ export function initParty() {
             window.myCurrentParty = party;
             resetTrainState();
 
-            if (window.currentMapConfig?.mapId === 'map004') {
+            if (window.currentMapConfig?.mapId === 'map004' || window.currentMapConfig?.mapId === 'map011') {
                 if (typeof window.currentMapConfig.resetPartyTrainState === 'function') {
                     window.currentMapConfig.resetPartyTrainState();
                 }
@@ -298,7 +308,7 @@ export function initParty() {
             const party = window.myCurrentParty;
             if (!party || !isPartyTrainActive(party) || party.leader === myId) return;
             if (playerId === getFrontPlayerId(party)) {
-                if (window.currentMapConfig?.mapId === 'map004') return;
+                if (window.currentMapConfig?.mapId === 'map004' || window.currentMapConfig?.mapId === 'map011') return;
                 updatePartyFollow(performance.now());
             }
         };
@@ -485,7 +495,7 @@ function runPartyFollowSteps(timestamp, front) {
  * 隊員跟隨：與前方移動動畫同步，落後多格時快速補位
  */
 export function updatePartyFollow(timestamp) {
-    if (window.currentMapConfig?.mapId === 'map004') return;
+    if (window.currentMapConfig?.mapId === 'map004' || window.currentMapConfig?.mapId === 'map011') return;
 
     const party = window.myCurrentParty;
     if (!party || !isPartyTrainActive(party) || party.leader === myId) return;
@@ -509,6 +519,7 @@ export function updatePartyFollow(timestamp) {
             lastMoveDx: leader.lastMoveDx,
             lastMoveDy: leader.lastMoveDy,
             map004Level: leader.map004Level,
+            map011Level: leader.map011Level,
         });
         return;
     }

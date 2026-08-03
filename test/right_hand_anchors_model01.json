@@ -1,0 +1,360 @@
+{
+  "schema": "molai.right_hand_anchors.v1",
+  "sheet": "character/player_model01.webp",
+  "axe": "test/overlay_axe.webp",
+  "frameSize": 128,
+  "cols": 6,
+  "rows": 5,
+  "note": "座標相對每格左上角；flip 方向仍標喺未鏡像片源右手。LEFT/DOWN_LEFT/UP_LEFT 可共用對應 row 非 flip 方向錨，或分開精調。",
+  "axeDefaults": {
+    "s": 0.44,
+    "gx": 0.3,
+    "gy": 0.74
+  },
+  "idle": {
+    "mirrorAxe": false
+  },
+  "dirs": {
+    "UP": {
+      "row": 0,
+      "flip": false,
+      "frames": [
+        {
+          "x": 88,
+          "y": 100,
+          "angle": 0,
+          "z": "front"
+        },
+        {
+          "x": 88,
+          "y": 99,
+          "angle": 0,
+          "z": "front"
+        },
+        {
+          "x": 88,
+          "y": 101,
+          "angle": 0,
+          "z": "front"
+        },
+        {
+          "x": 88,
+          "y": 99,
+          "angle": 0,
+          "z": "front"
+        },
+        {
+          "x": 87,
+          "y": 97,
+          "angle": 0,
+          "z": "front"
+        },
+        {
+          "x": 89,
+          "y": 97,
+          "angle": 0,
+          "z": "front"
+        }
+      ]
+    },
+    "DOWN_RIGHT": {
+      "row": 1,
+      "flip": false,
+      "frames": [
+        {
+          "x": 43,
+          "y": 99,
+          "angle": 59,
+          "z": "front"
+        },
+        {
+          "x": 42,
+          "y": 98,
+          "angle": 73,
+          "z": "front"
+        },
+        {
+          "x": 46,
+          "y": 100,
+          "angle": 62,
+          "z": "front"
+        },
+        {
+          "x": 44,
+          "y": 99,
+          "angle": 74,
+          "z": "front"
+        },
+        {
+          "x": 44,
+          "y": 98,
+          "angle": 74,
+          "z": "front"
+        },
+        {
+          "x": 45,
+          "y": 97,
+          "angle": 72,
+          "z": "front"
+        }
+      ]
+    },
+    "DOWN_LEFT": {
+      "row": 1,
+      "flip": true,
+      "frames": [
+        {
+          "x": 43,
+          "y": 99,
+          "angle": 59,
+          "z": "front"
+        },
+        {
+          "x": 42,
+          "y": 98,
+          "angle": 73,
+          "z": "front"
+        },
+        {
+          "x": 46,
+          "y": 100,
+          "angle": 62,
+          "z": "front"
+        },
+        {
+          "x": 44,
+          "y": 99,
+          "angle": 74,
+          "z": "front"
+        },
+        {
+          "x": 44,
+          "y": 98,
+          "angle": 74,
+          "z": "front"
+        },
+        {
+          "x": 45,
+          "y": 97,
+          "angle": 72,
+          "z": "front"
+        }
+      ]
+    },
+    "DOWN": {
+      "row": 2,
+      "flip": false,
+      "frames": [
+        {
+          "x": 43,
+          "y": 98,
+          "angle": 0,
+          "z": "front"
+        },
+        {
+          "x": 41,
+          "y": 97,
+          "angle": 0,
+          "z": "front"
+        },
+        {
+          "x": 44,
+          "y": 94,
+          "angle": 0,
+          "z": "front"
+        },
+        {
+          "x": 43,
+          "y": 98,
+          "angle": 0,
+          "z": "front"
+        },
+        {
+          "x": 43,
+          "y": 97,
+          "angle": 8,
+          "z": "front"
+        },
+        {
+          "x": 42,
+          "y": 95,
+          "angle": 4,
+          "z": "front"
+        }
+      ]
+    },
+    "UP_RIGHT": {
+      "row": 3,
+      "flip": false,
+      "frames": [
+        {
+          "x": 87,
+          "y": 96,
+          "angle": 14,
+          "z": "front"
+        },
+        {
+          "x": 86,
+          "y": 99,
+          "angle": 22,
+          "z": "front"
+        },
+        {
+          "x": 86,
+          "y": 95,
+          "angle": 18,
+          "z": "front"
+        },
+        {
+          "x": 85,
+          "y": 98,
+          "angle": 31,
+          "z": "front"
+        },
+        {
+          "x": 88,
+          "y": 97,
+          "angle": 14,
+          "z": "front"
+        },
+        {
+          "x": 87,
+          "y": 97,
+          "angle": 22,
+          "z": "front"
+        }
+      ]
+    },
+    "UP_LEFT": {
+      "row": 3,
+      "flip": true,
+      "frames": [
+        {
+          "x": 87,
+          "y": 96,
+          "angle": 14,
+          "z": "front"
+        },
+        {
+          "x": 86,
+          "y": 99,
+          "angle": 22,
+          "z": "front"
+        },
+        {
+          "x": 86,
+          "y": 95,
+          "angle": 18,
+          "z": "front"
+        },
+        {
+          "x": 85,
+          "y": 98,
+          "angle": 31,
+          "z": "front"
+        },
+        {
+          "x": 88,
+          "y": 97,
+          "angle": 14,
+          "z": "front"
+        },
+        {
+          "x": 87,
+          "y": 97,
+          "angle": 22,
+          "z": "front"
+        }
+      ]
+    },
+    "RIGHT": {
+      "row": 4,
+      "flip": false,
+      "frames": [
+        {
+          "x": 46,
+          "y": 103,
+          "angle": 57,
+          "z": "front"
+        },
+        {
+          "x": 44,
+          "y": 97,
+          "angle": 80,
+          "z": "front"
+        },
+        {
+          "x": 46,
+          "y": 99,
+          "angle": 77,
+          "z": "front"
+        },
+        {
+          "x": 82,
+          "y": 97,
+          "angle": 10,
+          "z": "front"
+        },
+        {
+          "x": 80,
+          "y": 97,
+          "angle": 13,
+          "z": "front"
+        },
+        {
+          "x": 80,
+          "y": 99,
+          "angle": 18,
+          "z": "front"
+        }
+      ]
+    },
+    "LEFT": {
+      "row": 4,
+      "flip": true,
+      "frames": [
+        {
+          "x": 46,
+          "y": 103,
+          "angle": 57,
+          "z": "front"
+        },
+        {
+          "x": 44,
+          "y": 97,
+          "angle": 80,
+          "z": "front"
+        },
+        {
+          "x": 46,
+          "y": 99,
+          "angle": 77,
+          "z": "front"
+        },
+        {
+          "x": 82,
+          "y": 97,
+          "angle": 10,
+          "z": "front"
+        },
+        {
+          "x": 80,
+          "y": 97,
+          "angle": 13,
+          "z": "front"
+        },
+        {
+          "x": 80,
+          "y": 99,
+          "angle": 18,
+          "z": "front"
+        }
+      ]
+    }
+  },
+  "stats": {
+    "set": 48,
+    "total": 48
+  },
+  "exportedAt": "2026-08-02T07:37:41.859Z"
+}

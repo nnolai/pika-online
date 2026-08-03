@@ -1653,6 +1653,7 @@ export class GameController {
                     pet_id: ud.petMonsterId,
                     ai_commands: ud.ai_commands || [],
                     combatTrait: ud.combatTrait || null,
+                    skills: Array.isArray(ud.skills) ? ud.skills : null,
                     level: ud.level,
                     isDefending: false,
                     isFleeing: false,
@@ -1660,6 +1661,8 @@ export class GameController {
                     attributes: ud.attributes,
                     weaponClass: ud.weaponClass || null,
                     renderScale: clampPetScale(ud.renderScale, 1),
+                    usePlayerModel: ud.usePlayerModel || null,
+                    playerModelTint: ud.playerModelTint || null,
                     socketId: ud.ownerSocketId
                         || (String(ud.unitId || '').startsWith('player-') ? ud.unitId.slice(7) : null)
                         || (ud.unitId === 'player-main' ? this.partyLeaderId || window.myId : null),
@@ -1691,6 +1694,7 @@ export class GameController {
                     alive: true, isDefending: false, isFleeing: false,
                     attributes: normalizeHeroEle(member?.ele || (index === 0 ? rawData.ele || window.player?.ele : null)),
                     socketId: member?.socketId || (index === 0 ? this.partyLeaderId || window.myId : null),
+                    skills: memberSkills,
                 };
                 if (index === 0) {
                     applyWeaponBonusesToBattleUnit(unit, localWeaponBonus);
@@ -1716,6 +1720,7 @@ export class GameController {
                 alive: true, isDefending: false, isFleeing: false,
                 attributes: normalizeHeroEle(rawData.ele || window.player?.ele),
                 socketId: window.myId || null,
+                skills: masterySkills,
             };
             applyWeaponBonusesToBattleUnit(unit, localWeaponBonus);
             applyArmorBonusesToBattleUnit(unit, localArmorBonus);
@@ -1812,7 +1817,10 @@ export class GameController {
                 const slotNumber = this.normalizeRedSlotNumber(rawSlot);
                 if (slotNumber < SLOT_RED_START || slotNumber > 40) continue;
 
-                const monsterLevel = this.tierInfo?.level || 1;
+                const monsterLevel = Number(ed.battleData?.forceLevel)
+                    || Number(ed.battleData?.level)
+                    || this.tierInfo?.level
+                    || 1;
                 const absoluteBP = calcMonsterBP(eData, monsterLevel);
                 const enemyStats = this.engine.calcStats(absoluteBP);
                 const renderScale = randomEnemyScale();
@@ -1825,8 +1833,11 @@ export class GameController {
                     renderScale,
                     attributes: eData.attributes || null,
                     bp: absoluteBP,
+                    combatTrait: ed.battleData?.combatTrait || ed.combatTrait || null,
+                    usePlayerModel: ed.battleData?.usePlayerModel || eData.usePlayerModel || null,
+                    playerModelTint: ed.battleData?.playerModelTint || eData.tintKey || null,
                 };
-                if (!this.tierInfo?.gatherBattle) {
+                if (!this.tierInfo?.gatherBattle && !this.tierInfo?.map011Dungeon) {
                     const boost = resolveSpawnEnemyBoost(mIdString, monsterLevel);
                     if (boost) {
                         applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, getSkillMeta, (bp) => this.engine.calcStats(bp));
@@ -1866,7 +1877,7 @@ export class GameController {
                     attributes: eData.attributes || null,
                     bp: absoluteBP,
                 };
-                if (!this.tierInfo?.gatherBattle) {
+                if (!this.tierInfo?.gatherBattle && !this.tierInfo?.map011Dungeon) {
                     const boost = resolveSpawnEnemyBoost(mIdString, monsterLevel);
                     if (boost) {
                         applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, getSkillMeta, (bp) => this.engine.calcStats(bp));
@@ -2401,6 +2412,8 @@ export class GameController {
             fled: true,
             win: false,
             kills: [],
+            noDrops: !!(this.tierInfo?.noDrops || this.tierInfo?.map011Dungeon),
+            map011Dungeon: !!this.tierInfo?.map011Dungeon,
         };
 
         let pet = null;
@@ -3474,6 +3487,11 @@ export class GameController {
         this.pendingFled = !!data.fled;
         this.stopTurnCountdown();
 
+        // 處理飾物回血事件
+        if (Array.isArray(data.accessoryRegenEvents)) {
+            this.pendingAccessoryRegenEvents = data.accessoryRegenEvents;
+        }
+
         if (this._skipPetLadderPlayback) {
             this.waitingForTimeline = false;
             this.remoteTimeline = [];
@@ -3916,6 +3934,12 @@ export class GameController {
             if (this.endPayload) this.tryFinalizeBattle();
             return;
         }
+        // 處理飾物回血特效
+        if (this.pendingAccessoryRegenEvents?.length) {
+            await this.showAccessoryRegenEffects(this.pendingAccessoryRegenEvents);
+            this.pendingAccessoryRegenEvents = null;
+        }
+
         if (this.remoteTimeline.length === 0) {
             this.pendingBattleEnd = false;
             if (this.pendingUnitState) {
@@ -5182,6 +5206,33 @@ export class GameController {
             };
             requestAnimationFrame(step);
         });
+    }
+
+    /** 飾物 HP 回血特效：顯示綠色 +HP 數字 */
+    async showAccessoryRegenEffects(events) {
+        for (const evt of events) {
+            const target = this.findUnit(evt.targetId);
+            if (!target) continue;
+            
+            const hpRegen = evt.hpRegen || 0;
+            if (hpRegen <= 0) continue;
+            
+            const targetPos3D = target.pos3D || this.renderer?.getSlot3D?.(target.slotNumber);
+            if (targetPos3D) {
+                // 顯示綠色 +HP 數字
+                if (this.renderer?.trigger3DLabelText) {
+                    this.renderer.trigger3DLabelText(targetPos3D, `+${hpRegen} HP`, '#00FF88', 36);
+                }
+                // 顯示綠色回血粒子
+                if (this.renderer?.trigger3DHealParticle) {
+                    this.renderer.trigger3DHealParticle(targetPos3D, hpRegen);
+                }
+            }
+            
+            // HP 動畫
+            await this.animateTargetHpBar(target, evt.targetHpAfter || target.curHp, 360);
+            await delay(200);
+        }
     }
 
     playCritHitReact(victim, attacker) {
@@ -7824,6 +7875,11 @@ export class GameController {
             }
         }
 
+        if (win && this.tierInfo?.witchBossBattle
+            && window.currentMapConfig?.mapId === 'map011'
+            && typeof window.currentMapConfig.onWitchBossVictory === 'function') {
+            window.currentMapConfig.onWitchBossVictory();
+        }
         if (win && this.tierInfo?.floor5GuardBattle
             && window.currentMapConfig?.mapId === 'map004'
             && typeof window.currentMapConfig.onFloor5GuardVictory === 'function') {
@@ -7908,16 +7964,17 @@ export class GameController {
         const gCanvas = document.getElementById('gCanvas');
         if (gCanvas) {
             gCanvas.style.opacity = 1;
-            if (!window.isBattling && window.currentMapConfig?.mapId !== 'map004') {
+            if (!window.isBattling && window.currentMapConfig?.mapId !== 'map004' && window.currentMapConfig?.mapId !== 'map011') {
                 gCanvas.style.display = 'block';
             }
         }
-        if (!window.isBattling && window.currentMapConfig?.mapId === 'map004') {
+        if (!window.isBattling && (window.currentMapConfig?.mapId === 'map004' || window.currentMapConfig?.mapId === 'map011')) {
             const map004Renderer = window.currentMapConfig?.three?.renderer;
             if (map004Renderer?.domElement) map004Renderer.domElement.style.display = 'block';
         }
         if (typeof window.restoreMapBGM === 'function') window.restoreMapBGM();
-        if (window.currentMapConfig?.mapId === 'map004' && typeof window.currentMapConfig.refreshRemotePlayersAfterBattle === 'function') {
+        if ((window.currentMapConfig?.mapId === 'map004' || window.currentMapConfig?.mapId === 'map011')
+            && typeof window.currentMapConfig.refreshRemotePlayersAfterBattle === 'function') {
             window.currentMapConfig.refreshRemotePlayersAfterBattle();
         }
         window.battleSceneSnapshot = null;

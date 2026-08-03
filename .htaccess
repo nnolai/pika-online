@@ -1,0 +1,19 @@
+# Synology Web Station / Apache — 遊戲靜態檔唔好長時間快取
+# 上傳到網站根目錄（同 game_play.html 一層）。改完後唔使清 browser history。
+
+<IfModule mod_headers.c>
+  # HTML / JS / CSS / JSON：每次都向伺服器驗證
+  <FilesMatch "\.(html?|js|mjs|css|json)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+    Header set Pragma "no-cache"
+    Header set Expires "0"
+  </FilesMatch>
+
+  # 圖片／音效可短快取（有 ?v= 時仍可破）
+  <FilesMatch "\.(webp|png|jpe?g|gif|ico|mp3|ogg|wav|webm|m4a|woff2?)$">
+    Header set Cache-Control "public, max-age=86400"
+  </FilesMatch>
+</IfModule>
+
+# 若無 mod_headers，至少避免目錄清單；快取仍靠上面 FilesMatch
+Options -Indexes

@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>黑髮精靈 Boss · V3 暗影 · model04</title>
+  <style>
+    :root {
+      --bg0: #10141a;
+      --panel: #232c38;
+      --line: #3a4656;
+      --text: #e8edf4;
+      --muted: #96a3b5;
+      --accent: #6ec4b8;
+      --gold: #d4a574;
+      --shadow: #485868;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      background:
+        radial-gradient(900px 480px at 15% -5%, #243040 0%, var(--bg0) 55%),
+        linear-gradient(180deg, #0e1218, var(--bg0));
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px 16px 32px;
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; font-weight: 650; }
+    .desc { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 760px; }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(280px, 400px) 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+    .panel {
+      background: linear-gradient(180deg, rgba(35,44,56,0.95), rgba(20,26,34,0.95));
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .panel h2 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .compare {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .sheet-box {
+      background: #0a0c10;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: auto;
+      max-height: 300px;
+    }
+    .sheet-box canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+    }
+    .label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    label.row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 8px 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    select {
+      background: #2a3544;
+      color: var(--text);
+      border: 1px solid #4a5a6e;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    button {
+      border: 1px solid #4a5a6e;
+      background: #2a3544;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 12px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active {
+      background: #1e4a44;
+      border-color: var(--accent);
+      color: #d7fff8;
+    }
+    .swatch {
+      display: inline-block;
+      width: 12px; height: 12px;
+      border-radius: 2px;
+      vertical-align: middle;
+      margin-right: 4px;
+      background: var(--shadow);
+      border: 1px solid #789;
+    }
+    #gameCanvas {
+      display: block;
+      width: 640px;
+      max-width: 100%;
+      height: 480px;
+      background: linear-gradient(180deg, #1c2430 0%, #151b24 100%);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      image-rendering: pixelated;
+    }
+    .hud {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    .hud strong { color: var(--text); font-weight: 600; }
+    .hint { margin-top: 8px; font-size: 12px; color: var(--gold); }
+    #status { color: var(--accent); font-size: 12px; min-height: 1.2em; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>女主 model04 · 寵物調色 V3</h1>
+  <p class="desc">
+    用同寵物一樣嘅 <code>pet/pet_palette_tint_v3.js</code>
+    → 預設 <span class="swatch"></span><strong>暗影 (shadow)</strong> 改 <code>player_model04</code> / idle。
+    自動巡邏睇行路動畫；可切其他 V3 色板對照。
+  </p>
+
+  <div class="layout">
+    <aside class="panel">
+      <h2>V3 改色對照</h2>
+      <div class="compare">
+        <div>
+          <div class="label">原色 · walk</div>
+          <div class="sheet-box"><canvas id="origSheet"></canvas></div>
+        </div>
+        <div>
+          <div class="label">V3 改色 · walk</div>
+          <div class="sheet-box"><canvas id="tintSheet"></canvas></div>
+        </div>
+      </div>
+
+      <label class="row">
+        <span>色板</span>
+        <select id="paletteSelect"></select>
+      </label>
+      <div class="btns">
+        <button type="button" id="btnReapply">重新套用</button>
+        <button type="button" id="btnToggle" class="active">預覽：V3</button>
+        <button type="button" id="btnAuto" class="active">自動巡邏：開</button>
+      </div>
+      <p id="status">載入中…</p>
+    </aside>
+
+    <section class="panel">
+      <h2>行路動畫預覽</h2>
+      <canvas id="gameCanvas" width="640" height="480"></canvas>
+      <div class="hud">
+        <span>狀態：<strong id="status-debug">IDLE</strong></span>
+        <span>方向：<strong id="dir-debug">DOWN</strong></span>
+        <span>色板：<strong id="palette-label">暗影</strong></span>
+      </div>
+      <p class="hint">WASD / 方向鍵手動 · 自動巡邏預設開</p>
+    </section>
+  </div>
+
+  <script type="module">
+    import {
+      tintImageDataV3,
+      PALETTE_KEYS,
+      PALETTE_LABELS,
+      PALETTE_SWATCH,
+    } from '../pet/pet_palette_tint_v3.js';
+
+    const FRAME = 128;
+    const WALK_SRC = '../character/player_model04.webp';
+    const IDLE_SRC = '../character/player_idle04.webp';
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const origSheet = document.getElementById('origSheet');
+    const tintSheet = document.getElementById('tintSheet');
+    const statusEl = document.getElementById('status');
+    const paletteSelect = document.getElementById('paletteSelect');
+
+    let walkOrig = null;
+    let idleOrig = null;
+    /** per-frame canvases: walk[row][frame], idle[frame] */
+    let walkTintFrames = null;
+    let idleTintFrames = null;
+    let walkOrigFrames = null;
+    let idleOrigFrames = null;
+
+    let useTint = true;
+    let autoPatrol = true;
+    let assetsReady = false;
+    let patrolTimer = 0;
+    let patrolDirIndex = 2;
+    let currentPalette = 'shadow';
+
+    const PATROL_DIRS = ['DOWN', 'DOWN_RIGHT', 'RIGHT', 'UP_RIGHT', 'UP', 'UP_LEFT', 'LEFT', 'DOWN_LEFT'];
+
+    const player = {
+      x: 320, y: 240, speed: 2.4,
+      currentFrame: 0, frameTimer: 0,
+      isMoving: false, currentDir: 'DOWN',
+      dirRowMap: {
+        UP: { row: 0, flip: false, dx: 0, dy: -1 },
+        DOWN_RIGHT: { row: 1, flip: false, dx: 0.7071, dy: 0.7071 },
+        DOWN_LEFT: { row: 1, flip: true, dx: -0.7071, dy: 0.7071 },
+        DOWN: { row: 2, flip: false, dx: 0, dy: 1 },
+        UP_RIGHT: { row: 3, flip: false, dx: 0.7071, dy: -0.7071 },
+        UP_LEFT: { row: 3, flip: true, dx: -0.7071, dy: -0.7071 },
+        RIGHT: { row: 4, flip: false, dx: 1, dy: 0 },
+        LEFT: { row: 4, flip: true, dx: -1, dy: 0 },
+      },
+    };
+
+    function clamp(v, min, max) {
+      return Math.max(min, Math.min(max, v));
+    }
+
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('無法載入: ' + src));
+        img.src = src;
+      });
+    }
+
+    /** 同寵物 cache：逐格切出 → tint → 獨立 canvas（最穩） */
+    function buildFrameGrid(img, rows, cols, paletteKey) {
+      const scratch = document.createElement('canvas');
+      scratch.width = FRAME;
+      scratch.height = FRAME;
+      const sctx = scratch.getContext('2d', { willReadFrequently: true });
+      const grid = [];
+
+      for (let row = 0; row < rows; row++) {
+        const rowFrames = [];
+        for (let col = 0; col < cols; col++) {
+          sctx.clearRect(0, 0, FRAME, FRAME);
+          sctx.drawImage(
+            img,
+            col * FRAME, row * FRAME, FRAME, FRAME,
+            0, 0, FRAME, FRAME
+          );
+          const sourceData = sctx.getImageData(0, 0, FRAME, FRAME);
+          const tinted = paletteKey === 'original'
+            ? sourceData
+            : tintImageDataV3(sourceData, paletteKey);
+
+          const frameCanvas = document.createElement('canvas');
+          frameCanvas.width = FRAME;
+          frameCanvas.height = FRAME;
+          frameCanvas.getContext('2d').putImageData(
+            paletteKey === 'original' ? sourceData : tinted,
+            0, 0
+          );
+          rowFrames.push(frameCanvas);
+        }
+        grid.push(rowFrames);
+      }
+      return grid;
+    }
+
+    function showSheetFromGrid(targetCanvas, grid) {
+      if (!grid?.length) return;
+      const rows = grid.length;
+      const cols = grid[0].length;
+      targetCanvas.width = cols * FRAME;
+      targetCanvas.height = rows * FRAME;
+      const tctx = targetCanvas.getContext('2d');
+      tctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          tctx.drawImage(grid[r][c], c * FRAME, r * FRAME);
+        }
+      }
+    }
+
+    function fillPaletteSelect() {
+      paletteSelect.innerHTML = '';
+      for (const key of PALETTE_KEYS) {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = `${PALETTE_LABELS[key] || key} (${key})`;
+        if (key === 'shadow') opt.selected = true;
+        paletteSelect.appendChild(opt);
+      }
+    }
+
+    function reapply() {
+      if (!walkOrig || !idleOrig) return;
+      assetsReady = false;
+      currentPalette = paletteSelect.value || 'shadow';
+      statusEl.textContent = `套用 V3「${PALETTE_LABELS[currentPalette] || currentPalette}」…`;
+
+      // 同步處理（768×640 / 逐格）夠快
+      requestAnimationFrame(() => {
+        try {
+          walkOrigFrames = buildFrameGrid(walkOrig, 5, 6, 'original');
+          idleOrigFrames = buildFrameGrid(idleOrig, 1, 6, 'original');
+          walkTintFrames = buildFrameGrid(walkOrig, 5, 6, currentPalette);
+          idleTintFrames = buildFrameGrid(idleOrig, 1, 6, currentPalette);
+
+          showSheetFromGrid(origSheet, walkOrigFrames);
+          showSheetFromGrid(tintSheet, walkTintFrames);
+
+          document.getElementById('palette-label').textContent =
+            PALETTE_LABELS[currentPalette] || currentPalette;
+          assetsReady = true;
+          statusEl.textContent = `完成 · V3 ${PALETTE_LABELS[currentPalette]} (${currentPalette})`;
+        } catch (err) {
+          statusEl.textContent = String(err.message || err);
+          console.error(err);
+        }
+      });
+    }
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
+        e.preventDefault();
+        autoPatrol = false;
+        document.getElementById('btnAuto').textContent = '自動巡邏：關';
+        document.getElementById('btnAuto').classList.remove('active');
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    function update() {
+      let dx = 0, dy = 0;
+      if (keys.ArrowUp || keys.KeyW) dy -= 1;
+      if (keys.ArrowDown || keys.KeyS) dy += 1;
+      if (keys.ArrowLeft || keys.KeyA) dx -= 1;
+      if (keys.ArrowRight || keys.KeyD) dx += 1;
+
+      const manual = dx !== 0 || dy !== 0;
+
+      if (manual) {
+        if (dx !== 0 && dy !== 0) { dx *= 0.7071; dy *= 0.7071; }
+        let dirStr = '';
+        if (dy < 0) dirStr += 'UP';
+        else if (dy > 0) dirStr += 'DOWN';
+        if (dx < 0) dirStr += (dirStr ? '_' : '') + 'LEFT';
+        else if (dx > 0) dirStr += (dirStr ? '_' : '') + 'RIGHT';
+        player.currentDir = dirStr;
+        player.isMoving = true;
+      } else if (autoPatrol) {
+        patrolTimer++;
+        if (patrolTimer >= 90) {
+          patrolTimer = 0;
+          patrolDirIndex = (patrolDirIndex + 1) % PATROL_DIRS.length;
+        }
+        player.currentDir = PATROL_DIRS[patrolDirIndex];
+        const d = player.dirRowMap[player.currentDir];
+        dx = d.dx;
+        dy = d.dy;
+        player.isMoving = true;
+      } else {
+        player.isMoving = false;
+      }
+
+      const frameSpeed = player.isMoving ? 10 : 20;
+      if (player.isMoving) {
+        player.x = clamp(player.x + dx * player.speed, 64, canvas.width - 64);
+        player.y = clamp(player.y + dy * player.speed, 64, canvas.height - 64);
+        document.getElementById('status-debug').textContent = 'MOVING';
+      } else {
+        document.getElementById('status-debug').textContent = 'IDLE';
+      }
+
+      player.frameTimer++;
+      if (player.frameTimer >= frameSpeed) {
+        player.currentFrame = (player.currentFrame + 1) % 6;
+        player.frameTimer = 0;
+      }
+      document.getElementById('dir-debug').textContent = player.currentDir;
+    }
+
+    function currentFrameCanvas() {
+      const f = player.currentFrame;
+      if (player.isMoving) {
+        const anim = player.dirRowMap[player.currentDir] || player.dirRowMap.DOWN;
+        const grid = useTint ? walkTintFrames : walkOrigFrames;
+        return grid?.[anim.row]?.[f] || null;
+      }
+      const grid = useTint ? idleTintFrames : idleOrigFrames;
+      return grid?.[0]?.[f] || null;
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = 'rgba(80,100,120,0.18)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < canvas.width; x += 32) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += 32) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+      }
+
+      if (!assetsReady) return;
+      const frame = currentFrameCanvas();
+      if (!frame) return;
+
+      const anim = player.dirRowMap[player.currentDir] || player.dirRowMap.DOWN;
+      ctx.imageSmoothingEnabled = false;
+      ctx.save();
+      if (anim.flip) {
+        ctx.translate(player.x, player.y);
+        ctx.scale(-1, 1);
+        ctx.drawImage(frame, -64, -64, FRAME, FRAME);
+      } else {
+        ctx.drawImage(frame, player.x - 64, player.y - 64, FRAME, FRAME);
+      }
+      ctx.restore();
+    }
+
+    function gameLoop() {
+      update();
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    document.getElementById('btnReapply').addEventListener('click', reapply);
+    paletteSelect.addEventListener('change', reapply);
+    document.getElementById('btnToggle').addEventListener('click', () => {
+      useTint = !useTint;
+      const btn = document.getElementById('btnToggle');
+      btn.textContent = useTint ? '預覽：V3' : '預覽：原色';
+      btn.classList.toggle('active', useTint);
+    });
+    document.getElementById('btnAuto').addEventListener('click', () => {
+      autoPatrol = !autoPatrol;
+      const btn = document.getElementById('btnAuto');
+      btn.textContent = autoPatrol ? '自動巡邏：開' : '自動巡邏：關';
+      btn.classList.toggle('active', autoPatrol);
+    });
+
+    (async function init() {
+      try {
+        fillPaletteSelect();
+        [walkOrig, idleOrig] = await Promise.all([loadImage(WALK_SRC), loadImage(IDLE_SRC)]);
+        if (walkOrig.naturalWidth !== 768 || walkOrig.naturalHeight !== 640) {
+          throw new Error(`walk 尺寸異常: ${walkOrig.naturalWidth}x${walkOrig.naturalHeight}`);
+        }
+        if (idleOrig.naturalWidth !== 768 || idleOrig.naturalHeight !== 128) {
+          throw new Error(`idle 尺寸異常: ${idleOrig.naturalWidth}x${idleOrig.naturalHeight}`);
+        }
+        reapply();
+        gameLoop();
+      } catch (err) {
+        statusEl.textContent = String(err.message || err);
+        console.error(err);
+      }
+    })();
+  </script>
+</body>
+</html>

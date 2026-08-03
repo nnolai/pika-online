@@ -623,27 +623,39 @@ export function calcStatsFromBP(bp) {
 export const PET_SCALE_MIN = 0.3;
 export const PET_SCALE_MAX = 2.5;
 
-/** 體型加權表（遇敵／寵物生產共用；0.55–2.0，總和 100） */
+/** 體型加權表（遇敵率；0.5–2.0，總和 100%；1.0=50%，兩端=0.25%，其餘線性遞增後 normalise） */
 export const PET_SCALE_WEIGHT_TABLE = [
-    { scale: 0.55, weight: 0.5 },
-    { scale: 0.6, weight: 1.5 },
-    { scale: 0.65, weight: 2.5 },
-    { scale: 0.7, weight: 3.5 },
-    { scale: 0.75, weight: 4.5 },
-    { scale: 0.8, weight: 5.5 },
-    { scale: 0.85, weight: 6.5 },
-    { scale: 0.9, weight: 7.5 },
-    { scale: 0.95, weight: 8.5 },
-    { scale: 1.0, weight: 9.5 },
-    { scale: 1.1, weight: 8.5 },
-    { scale: 1.2, weight: 7.5 },
-    { scale: 1.3, weight: 6.5 },
-    { scale: 1.4, weight: 5.5 },
-    { scale: 1.5, weight: 4.5 },
-    { scale: 1.6, weight: 3.5 },
-    { scale: 1.7, weight: 2.5 },
-    { scale: 1.8, weight: 1.5 },
-    { scale: 2.0, weight: 0.5 },
+    { scale: 0.50, weight: 0.25 },
+    { scale: 0.55, weight: 0.44 },
+    { scale: 0.60, weight: 0.66 },
+    { scale: 0.65, weight: 0.88 },
+    { scale: 0.70, weight: 1.10 },
+    { scale: 0.75, weight: 1.32 },
+    { scale: 0.80, weight: 1.54 },
+    { scale: 0.85, weight: 1.75 },
+    { scale: 0.90, weight: 0.75 },
+    { scale: 0.95, weight: 0.50 },
+    { scale: 1.00, weight: 50.00 },
+    { scale: 1.05, weight: 4.39 },
+    { scale: 1.10, weight: 4.17 },
+    { scale: 1.15, weight: 3.95 },
+    { scale: 1.20, weight: 3.73 },
+    { scale: 1.25, weight: 3.51 },
+    { scale: 1.30, weight: 3.29 },
+    { scale: 1.35, weight: 3.07 },
+    { scale: 1.40, weight: 2.85 },
+    { scale: 1.45, weight: 2.63 },
+    { scale: 1.50, weight: 2.41 },
+    { scale: 1.55, weight: 2.19 },
+    { scale: 1.60, weight: 1.97 },
+    { scale: 1.65, weight: 1.75 },
+    { scale: 1.70, weight: 1.54 },
+    { scale: 1.75, weight: 1.32 },
+    { scale: 1.80, weight: 1.10 },
+    { scale: 1.85, weight: 0.88 },
+    { scale: 1.90, weight: 0.66 },
+    { scale: 1.95, weight: 0.44 },
+    { scale: 2.00, weight: 0.25 },
 ];
 
 export function normalizePetScale(rawScale, fallback = 1) {
@@ -1327,7 +1339,23 @@ export function isPetRefinementSkillMeta(meta) {
         || meta.skillKind === 'evade_refinement'
         || meta.skillKind === 'crit_refinement'
         || meta.skillKind === 'ctr_refinement'
-        || meta.skillKind === 'bp_refinement';
+        || meta.skillKind === 'bp_refinement'
+        || meta.skillKind === 'magic_refinement';
+}
+
+/** 魔法精修：傷害型魔法每次結算 +100×Lv（治療不加） */
+export function getMagicRefinementFlatBonus(attacker) {
+    const skills = attacker?.skills || attacker?.playerSkills || [];
+    for (const sk of skills) {
+        const key = sk?.skillKey || sk?.key;
+        const meta = sk?.meta || {};
+        if (key === 'life_magic_refinement' || meta.skillKind === 'magic_refinement') {
+            const lv = Math.max(1, Number(sk.level || 1));
+            const per = Number(meta.flatBonusPerLevel) || 100;
+            return per * lv;
+        }
+    }
+    return 0;
 }
 
 export function isPetMagicSkillKey(skillKey) {
@@ -2811,26 +2839,32 @@ export function buildSkillComputedStats(meta, level) {
 
 export function computeSkillDamage(attacker, target, skillMeta, level, rng = Math.random, dmgOptions = {}) {
     if (!skillMeta || skillMeta.isHeal) return 0;
+    let dmg = 0;
     // 固定傷害魔法唔走 ATK 公式（避免 powerMult=0 被誤當 1）
     if (skillMeta.skillKind === 'v2_magic') {
-        return computeV2MagicDamage(
+        dmg = computeV2MagicDamage(
             level,
             skillMeta.element || null,
             getUnitElementAttributes(target, dmgOptions?.monsterDb || null, dmgOptions?.targetHeroEle),
             dmgOptions?.karateMult || 1,
         );
-    }
-    if (skillMeta.skillKind === 'v2_group_magic') {
-        return computeV2GroupMagicDamage(
+    } else if (skillMeta.skillKind === 'v2_group_magic') {
+        dmg = computeV2GroupMagicDamage(
             level,
             skillMeta.element || null,
             getUnitElementAttributes(target, dmgOptions?.monsterDb || null, dmgOptions?.targetHeroEle),
             dmgOptions?.karateMult || 1,
         );
+    } else {
+        const mergedOptions = skillMeta.isMagic ? { ...dmgOptions, skipPhysicalElement: true } : dmgOptions;
+        const base = computeDamage(attacker, target, target.isDefending, rng, mergedOptions);
+        dmg = Math.max(1, Math.floor(base * computeSkillPowerMult(skillMeta.powerMult, level)));
     }
-    const mergedOptions = skillMeta.isMagic ? { ...dmgOptions, skipPhysicalElement: true } : dmgOptions;
-    const base = computeDamage(attacker, target, target.isDefending, rng, mergedOptions);
-    return Math.max(1, Math.floor(base * computeSkillPowerMult(skillMeta.powerMult, level)));
+    // 魔法精修：所有傷害型魔法（含三連每段）加 flat
+    if (skillMeta.isMagic && !skillMeta.isHeal) {
+        dmg += getMagicRefinementFlatBonus(attacker);
+    }
+    return Math.max(0, Math.floor(dmg));
 }
 
 export function rollSkillHit(attacker, defender, skillMeta, level, rng = Math.random) {

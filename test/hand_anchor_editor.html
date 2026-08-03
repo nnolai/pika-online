@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>右手錨點編輯器 · model01</title>
+  <style>
+    :root {
+      --bg: #0e1218;
+      --panel: #1c2430;
+      --line: #3a4656;
+      --text: #e8edf4;
+      --muted: #96a3b5;
+      --accent: #6ec4b8;
+      --warn: #d4a574;
+      --hand: #ff4d6d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      background: linear-gradient(180deg, #121820, var(--bg));
+      color: var(--text);
+      min-height: 100vh;
+      padding: 14px 16px 28px;
+    }
+    h1 { margin: 0 0 4px; font-size: 20px; font-weight: 650; }
+    .desc { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 960px; }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr minmax(280px, 340px);
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+    .panel {
+      background: rgba(28, 36, 48, 0.96);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .panel h2 {
+      margin: 0 0 10px;
+      font-size: 13px;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .canvas-wrap {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+      background: #05070a;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: auto;
+      line-height: 0;
+    }
+    #sheetCanvas {
+      display: block;
+      cursor: crosshair;
+      image-rendering: pixelated;
+      max-width: none;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+      align-items: center;
+    }
+    button, select, label.chk {
+      border: 1px solid #4a5a6e;
+      background: #2a3544;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover, select:hover { border-color: var(--accent); }
+    button.active {
+      background: #1e4a44;
+      border-color: var(--accent);
+      color: #d7fff8;
+    }
+    button.primary {
+      background: #2a5080;
+      border-color: #5a9ad4;
+    }
+    label.chk {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    label.row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    label.row input[type="range"] { width: 130px; }
+    label.row code { color: #9ecbff; min-width: 42px; text-align: right; }
+    .grid-btns {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 4px;
+      margin: 8px 0 12px;
+    }
+    .grid-btns button {
+      padding: 6px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .grid-btns button.set {
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    .grid-btns button.current {
+      background: #3a2a50;
+      border-color: #b48cff;
+    }
+    .dir-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    textarea {
+      width: 100%;
+      height: 220px;
+      background: #0a0e14;
+      color: #cde;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 11px;
+      padding: 8px;
+      resize: vertical;
+    }
+    .hint { font-size: 12px; color: var(--warn); margin-top: 8px; line-height: 1.45; }
+    .status { font-size: 12px; color: var(--accent); margin-top: 6px; min-height: 1.2em; }
+    .meta {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .meta strong { color: var(--text); }
+    .preview-box {
+      margin-top: 10px;
+      background: #0a0e14;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px;
+      display: flex;
+      justify-content: center;
+    }
+    #previewCanvas {
+      width: 160px;
+      height: 160px;
+      background:
+        linear-gradient(45deg, #1a1f28 25%, transparent 25%),
+        linear-gradient(-45deg, #1a1f28 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #1a1f28 75%),
+        linear-gradient(-45deg, transparent 75%, #1a1f28 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+      background-color: #12161e;
+      border-radius: 6px;
+      image-rendering: pixelated;
+    }
+    .tiny { font-size: 11px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <h1>右手錨點編輯器</h1>
+  <p class="desc">
+    對住 <code>player_model01.webp</code>（6×5、每格 128）逐格標<strong>右手</strong>錨點。
+    左鍵點格內設錨；拖曳微調。可預覽斧、匯出 JSON 比我套返去疊加系統。
+  </p>
+
+  <div class="layout">
+    <section class="panel">
+      <div class="toolbar">
+        <select id="dirSelect"></select>
+        <button type="button" id="btnPrev">← 上一格</button>
+        <button type="button" id="btnNext">下一格 →</button>
+        <label class="chk"><input type="checkbox" id="showGrid" checked />格線</label>
+        <label class="chk"><input type="checkbox" id="showAxe" checked />預覽斧</label>
+        <label class="chk"><input type="checkbox" id="showAll" />顯示本行全部錨</label>
+        <button type="button" id="btnClearFrame">清本格</button>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="sheetCanvas" width="768" height="640"></canvas>
+      </div>
+
+      <div class="meta">
+        <span>方向：<strong id="mDir">DOWN</strong></span>
+        <span>幀：<strong id="mFrame">0</strong></span>
+        <span>錨：<strong id="mAnchor">（未設）</strong></span>
+        <span>縮放：<strong id="mZoom">1×</strong></span>
+      </div>
+      <p class="hint">
+        快捷鍵：A/D 換幀 · W/S 換方向 · 滾輪縮放 · Ctrl+S 匯出到右欄 ·
+        點選格內＝右手握點（建議點拳頭中心）
+      </p>
+      <p class="status" id="status">載入中…</p>
+    </section>
+
+    <aside class="panel">
+      <h2>方向 / 幀</h2>
+      <div class="dir-btns" id="dirBtns"></div>
+      <div class="tiny">本行 6 幀（綠框＝已設錨 · 紫＝而家編）</div>
+      <div class="grid-btns" id="frameBtns"></div>
+
+      <h2>本格參數</h2>
+      <label class="row"><span>x</span><input type="range" id="ax" min="0" max="127" value="64" /><code id="vx">64</code></label>
+      <label class="row"><span>y</span><input type="range" id="ay" min="0" max="127" value="90" /><code id="vy">90</code></label>
+      <label class="row"><span>angle</span><input type="range" id="aa" min="-180" max="180" value="0" /><code id="va">0</code></label>
+      <label class="row"><span>z</span>
+        <select id="az">
+          <option value="front">front</option>
+          <option value="back">back</option>
+        </select>
+      </label>
+      <label class="row"><span>斧大小</span><input type="range" id="as" min="30" max="100" value="55" /><code id="vs">0.55</code></label>
+      <label class="row"><span>gripX</span><input type="range" id="gx" min="20" max="80" value="50" /><code id="vgx">0.50</code></label>
+      <label class="row"><span>gripY</span><input type="range" id="gy" min="40" max="95" value="72" /><code id="vgy">0.72</code></label>
+      <label class="chk" style="margin-top:6px"><input type="checkbox" id="mirrorIdle" />idle 用鏡像斧（另存）</label>
+
+      <div class="preview-box">
+        <canvas id="previewCanvas" width="160" height="160"></canvas>
+      </div>
+
+      <h2 style="margin-top:14px">匯出 / 匯入</h2>
+      <div class="toolbar">
+        <button type="button" class="primary" id="btnExport">匯出 JSON</button>
+        <button type="button" id="btnCopy">複製</button>
+        <button type="button" id="btnDownload">下載 .json</button>
+        <button type="button" id="btnImport">由文字匯入</button>
+        <button type="button" id="btnSaveLocal">存瀏覽器</button>
+        <button type="button" id="btnLoadLocal">讀瀏覽器</button>
+      </div>
+      <textarea id="jsonOut" spellcheck="false" placeholder="匯出後參數會出現喺呢度…"></textarea>
+      <p class="tiny">格式含 sheet 路徑、FRAME、dirs（每方向 6 幀 x/y/angle/z）。你標完匯出俾我即可。</p>
+    </aside>
+  </div>
+
+  <script>
+    const FRAME = 128;
+    const COLS = 6;
+    const ROWS = 5;
+    const SHEET_W = 768;
+    const SHEET_H = 640;
+    const WALK_SRC = '../character/player_model01.webp';
+    const AXE_SRC = './overlay_axe.webp';
+    const STORAGE_KEY = 'molai_right_hand_anchors_model01_v1';
+
+    /** 同遊戲 dirRowMap：row + 是否用 flip 顯示（錨點永遠標喺「未 flip」片源） */
+    const DIRS = [
+      { key: 'UP', row: 0, flip: false, label: '↑ UP (背)' },
+      { key: 'DOWN_RIGHT', row: 1, flip: false, label: '↘ DOWN_RIGHT' },
+      { key: 'DOWN_LEFT', row: 1, flip: true, label: '↙ DOWN_LEFT (flip row1)' },
+      { key: 'DOWN', row: 2, flip: false, label: '↓ DOWN (正)' },
+      { key: 'UP_RIGHT', row: 3, flip: false, label: '↗ UP_RIGHT' },
+      { key: 'UP_LEFT', row: 3, flip: true, label: '↖ UP_LEFT (flip row3)' },
+      { key: 'RIGHT', row: 4, flip: false, label: '→ RIGHT (側)' },
+      { key: 'LEFT', row: 4, flip: true, label: '← LEFT (flip row4)' },
+    ];
+
+    /** anchors[dirKey][frame] = {x,y,angle,z} | null */
+    const anchors = {};
+    for (const d of DIRS) anchors[d.key] = Array(COLS).fill(null);
+
+    // 預填 RIGHT 側視草稿（方便你精修）
+    const RIGHT_SEED = [
+      { x: 70, y: 90, angle: 28, z: 'front' },
+      { x: 86, y: 78, angle: 48, z: 'front' },
+      { x: 100, y: 70, angle: 68, z: 'front' },
+      { x: 96, y: 80, angle: 52, z: 'front' },
+      { x: 80, y: 92, angle: 32, z: 'front' },
+      { x: 66, y: 94, angle: 18, z: 'front' },
+    ];
+    anchors.RIGHT = RIGHT_SEED.map((a) => ({ ...a }));
+    // LEFT 可稍後分開標；先複製同一片源錨（flip 顯示）
+    anchors.LEFT = RIGHT_SEED.map((a) => ({ ...a }));
+
+    let sheetImg = null;
+    let axeImg = null;
+    let dirIndex = 3; // DOWN
+    let frame = 0;
+    let zoom = 1;
+    let dragging = false;
+
+    const globalAxe = { s: 0.55, gx: 0.5, gy: 0.72 };
+
+    const sheetCanvas = document.getElementById('sheetCanvas');
+    const sctx = sheetCanvas.getContext('2d');
+    const previewCanvas = document.getElementById('previewCanvas');
+    const pctx = previewCanvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+    const jsonOut = document.getElementById('jsonOut');
+
+    function dir() { return DIRS[dirIndex]; }
+
+    function currentAnchor() {
+      return anchors[dir().key][frame];
+    }
+
+    function ensureAnchor() {
+      const d = dir().key;
+      if (!anchors[d][frame]) {
+        anchors[d][frame] = { x: 64, y: 90, angle: 0, z: 'front' };
+      }
+      return anchors[d][frame];
+    }
+
+    function setStatus(msg) { statusEl.textContent = msg; }
+
+    function syncSlidersFromAnchor() {
+      const a = currentAnchor();
+      const ax = document.getElementById('ax');
+      const ay = document.getElementById('ay');
+      const aa = document.getElementById('aa');
+      const az = document.getElementById('az');
+      if (!a) {
+        document.getElementById('mAnchor').textContent = '（未設）';
+        return;
+      }
+      ax.value = a.x;
+      ay.value = a.y;
+      aa.value = a.angle;
+      az.value = a.z || 'front';
+      document.getElementById('vx').textContent = a.x;
+      document.getElementById('vy').textContent = a.y;
+      document.getElementById('va').textContent = a.angle;
+      document.getElementById('mAnchor').textContent = `x=${a.x} y=${a.y} a=${a.angle} z=${a.z}`;
+    }
+
+    function buildUi() {
+      const sel = document.getElementById('dirSelect');
+      const dirBtns = document.getElementById('dirBtns');
+      sel.innerHTML = '';
+      dirBtns.innerHTML = '';
+      DIRS.forEach((d, i) => {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = d.label;
+        sel.appendChild(opt);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = d.key.replace('_', '\n');
+        b.title = d.label;
+        b.addEventListener('click', () => { dirIndex = i; frame = Math.min(frame, COLS - 1); refresh(); });
+        dirBtns.appendChild(b);
+      });
+      sel.addEventListener('change', () => {
+        dirIndex = Number(sel.value);
+        refresh();
+      });
+
+      const frameBtns = document.getElementById('frameBtns');
+      frameBtns.innerHTML = '';
+      for (let i = 0; i < COLS; i++) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.frame = String(i);
+        b.textContent = String(i);
+        b.addEventListener('click', () => { frame = i; refresh(); });
+        frameBtns.appendChild(b);
+      }
+
+      const bind = (id, key, labelId, parse) => {
+        const el = document.getElementById(id);
+        const lab = document.getElementById(labelId);
+        el.addEventListener('input', () => {
+          const a = ensureAnchor();
+          a[key] = parse(el.value);
+          lab.textContent = key === 'angle' ? String(a[key]) : String(a[key]);
+          if (key === 'x' || key === 'y' || key === 'angle') {
+            document.getElementById(key === 'angle' ? 'va' : key === 'x' ? 'vx' : 'vy').textContent = a[key];
+          }
+          redraw();
+          drawPreview();
+          updateFrameBtnStyles();
+        });
+      };
+      bind('ax', 'x', 'vx', Number);
+      bind('ay', 'y', 'vy', Number);
+      bind('aa', 'angle', 'va', Number);
+      document.getElementById('az').addEventListener('change', () => {
+        ensureAnchor().z = document.getElementById('az').value;
+        redraw();
+        drawPreview();
+      });
+
+      const gbind = (id, key, labId, parse) => {
+        const el = document.getElementById(id);
+        const lab = document.getElementById(labId);
+        const sync = () => {
+          globalAxe[key] = parse(el.value);
+          lab.textContent = globalAxe[key].toFixed(2);
+          drawPreview();
+          redraw();
+        };
+        el.addEventListener('input', sync);
+        sync();
+      };
+      gbind('as', 's', 'vs', (v) => Number(v) / 100);
+      gbind('gx', 'gx', 'vgx', (v) => Number(v) / 100);
+      gbind('gy', 'gy', 'vgy', (v) => Number(v) / 100);
+
+      ['showGrid', 'showAxe', 'showAll'].forEach((id) => {
+        document.getElementById(id).addEventListener('change', () => { redraw(); drawPreview(); });
+      });
+    }
+
+    function updateFrameBtnStyles() {
+      const dkey = dir().key;
+      document.querySelectorAll('#frameBtns button').forEach((b) => {
+        const i = Number(b.dataset.frame);
+        b.classList.toggle('current', i === frame);
+        b.classList.toggle('set', !!anchors[dkey][i]);
+      });
+      document.querySelectorAll('#dirBtns button').forEach((b, i) => {
+        b.classList.toggle('active', i === dirIndex);
+      });
+      document.getElementById('dirSelect').value = String(dirIndex);
+    }
+
+    function resizeCanvas() {
+      sheetCanvas.width = Math.round(SHEET_W * zoom);
+      sheetCanvas.height = Math.round(SHEET_H * zoom);
+      document.getElementById('mZoom').textContent = zoom.toFixed(2) + '×';
+    }
+
+    function redraw() {
+      if (!sheetImg) return;
+      resizeCanvas();
+      sctx.imageSmoothingEnabled = false;
+      sctx.clearRect(0, 0, sheetCanvas.width, sheetCanvas.height);
+      sctx.drawImage(sheetImg, 0, 0, sheetCanvas.width, sheetCanvas.height);
+
+      const z = zoom;
+      if (document.getElementById('showGrid').checked) {
+        sctx.strokeStyle = 'rgba(110,180,200,0.35)';
+        sctx.lineWidth = 1;
+        for (let c = 0; c <= COLS; c++) {
+          sctx.beginPath();
+          sctx.moveTo(c * FRAME * z, 0);
+          sctx.lineTo(c * FRAME * z, SHEET_H * z);
+          sctx.stroke();
+        }
+        for (let r = 0; r <= ROWS; r++) {
+          sctx.beginPath();
+          sctx.moveTo(0, r * FRAME * z);
+          sctx.lineTo(SHEET_W * z, r * FRAME * z);
+          sctx.stroke();
+        }
+      }
+
+      // highlight current cell
+      const d = dir();
+      sctx.strokeStyle = '#b48cff';
+      sctx.lineWidth = 2;
+      sctx.strokeRect(frame * FRAME * z + 1, d.row * FRAME * z + 1, FRAME * z - 2, FRAME * z - 2);
+
+      const drawAnchorMark = (a, cellCol, cellRow, emphasize) => {
+        if (!a) return;
+        const cx = (cellCol * FRAME + a.x) * z;
+        const cy = (cellRow * FRAME + a.y) * z;
+        sctx.fillStyle = emphasize ? varHand() : 'rgba(255,77,109,0.55)';
+        sctx.beginPath();
+        sctx.arc(cx, cy, emphasize ? 5 : 3.5, 0, Math.PI * 2);
+        sctx.fill();
+        // angle tick
+        const rad = (a.angle * Math.PI) / 180;
+        sctx.strokeStyle = emphasize ? '#ffe08a' : 'rgba(255,220,120,0.5)';
+        sctx.beginPath();
+        sctx.moveTo(cx, cy);
+        sctx.lineTo(cx + Math.cos(rad) * 16 * z, cy + Math.sin(rad) * 16 * z);
+        sctx.stroke();
+
+        if (emphasize && document.getElementById('showAxe').checked && axeImg) {
+          drawAxeOn(sctx, cx, cy, a.angle, z, false);
+        }
+      };
+
+      const varHand = () => getComputedStyle(document.documentElement).getPropertyValue('--hand').trim() || '#ff4d6d';
+
+      if (document.getElementById('showAll').checked) {
+        // show all anchors that share this source row
+        for (const dd of DIRS) {
+          if (dd.row !== d.row) continue;
+          // only show non-flip canonical when multiple dirs share row? show for current dir key only if flip variants share
+          if (dd.key !== d.key && dd.flip !== d.flip) continue;
+          if (dd.flip) continue; // anchors stored in source space; show once per row via non-flip dirs + current
+        }
+        for (let f = 0; f < COLS; f++) {
+          // Prefer current dir's anchors; if flip-dir, still same source coords
+          const a = anchors[d.key][f];
+          drawAnchorMark(a, f, d.row, f === frame);
+        }
+      } else {
+        drawAnchorMark(currentAnchor(), frame, d.row, true);
+      }
+    }
+
+    function drawAxeOn(ctx, cx, cy, angleDeg, scaleMul, mirror) {
+      const size = FRAME * globalAxe.s * scaleMul;
+      const ox = size * globalAxe.gx;
+      const oy = size * globalAxe.gy;
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (mirror) {
+        ctx.scale(-1, 1);
+        ctx.rotate((-angleDeg * Math.PI) / 180);
+      } else {
+        ctx.rotate((angleDeg * Math.PI) / 180);
+      }
+      ctx.drawImage(axeImg, -ox, -oy, size, size);
+      ctx.restore();
+    }
+
+    function drawPreview() {
+      if (!sheetImg) return;
+      const d = dir();
+      const a = currentAnchor();
+      pctx.clearRect(0, 0, 160, 160);
+      pctx.imageSmoothingEnabled = false;
+      // draw frame
+      pctx.drawImage(
+        sheetImg,
+        frame * FRAME, d.row * FRAME, FRAME, FRAME,
+        16, 16, 128, 128
+      );
+      if (!a) return;
+      const cx = 16 + a.x;
+      const cy = 16 + a.y;
+      if (document.getElementById('showAxe').checked && axeImg) {
+        const zBehind = a.z === 'back';
+        if (zBehind) drawAxeOn(pctx, cx, cy, a.angle, 1, false);
+        // redraw char on top if back
+        if (zBehind) {
+          pctx.drawImage(
+            sheetImg,
+            frame * FRAME, d.row * FRAME, FRAME, FRAME,
+            16, 16, 128, 128
+          );
+        }
+        if (!zBehind) drawAxeOn(pctx, cx, cy, a.angle, 1, false);
+      }
+      pctx.fillStyle = '#ff4d6d';
+      pctx.beginPath();
+      pctx.arc(cx, cy, 3, 0, Math.PI * 2);
+      pctx.fill();
+    }
+
+    function refresh() {
+      document.getElementById('mDir').textContent = dir().key + (dir().flip ? ' [flip顯示]' : '');
+      document.getElementById('mFrame').textContent = String(frame);
+      syncSlidersFromAnchor();
+      updateFrameBtnStyles();
+      redraw();
+      drawPreview();
+    }
+
+    function canvasToFramePos(clientX, clientY) {
+      const rect = sheetCanvas.getBoundingClientRect();
+      const x = ((clientX - rect.left) / rect.width) * SHEET_W;
+      const y = ((clientY - rect.top) / rect.height) * SHEET_H;
+      const d = dir();
+      const col = Math.floor(x / FRAME);
+      const row = Math.floor(y / FRAME);
+      const lx = Math.round(x - col * FRAME);
+      const ly = Math.round(y - row * FRAME);
+      return { col, row, lx: clamp(lx, 0, 127), ly: clamp(ly, 0, 127), onCurrent: col === frame && row === d.row };
+    }
+
+    function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+    function placeAtEvent(e) {
+      const p = canvasToFramePos(e.clientX, e.clientY);
+      const d = dir();
+      if (p.row !== d.row) {
+        setStatus(`請點第 ${d.row} 行（而家方向 ${d.key}）`);
+        return;
+      }
+      // 若點咗其他幀，切過去
+      if (p.col !== frame && p.col >= 0 && p.col < COLS) frame = p.col;
+      const a = ensureAnchor();
+      a.x = p.lx;
+      a.y = p.ly;
+      setStatus(`已設 ${d.key}[${frame}] = (${a.x}, ${a.y})`);
+      refresh();
+    }
+
+    sheetCanvas.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      sheetCanvas.setPointerCapture(e.pointerId);
+      placeAtEvent(e);
+    });
+    sheetCanvas.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      placeAtEvent(e);
+    });
+    sheetCanvas.addEventListener('pointerup', () => { dragging = false; });
+    sheetCanvas.addEventListener('pointercancel', () => { dragging = false; });
+
+    sheetCanvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const next = clamp(zoom + (e.deltaY < 0 ? 0.15 : -0.15), 0.5, 3);
+      zoom = Math.round(next * 100) / 100;
+      redraw();
+    }, { passive: false });
+
+    function buildExportObject() {
+      const dirsOut = {};
+      for (const d of DIRS) {
+        dirsOut[d.key] = {
+          row: d.row,
+          flip: d.flip,
+          frames: anchors[d.key].map((a) => (a ? { x: a.x, y: a.y, angle: a.angle, z: a.z || 'front' } : null)),
+        };
+      }
+      const setCount = DIRS.reduce((n, d) => n + anchors[d.key].filter(Boolean).length, 0);
+      return {
+        schema: 'molai.right_hand_anchors.v1',
+        sheet: 'character/player_model01.webp',
+        axe: 'test/overlay_axe.webp',
+        frameSize: FRAME,
+        cols: COLS,
+        rows: ROWS,
+        note: '座標相對每格左上角；flip 方向仍標喺未鏡像片源右手。LEFT/DOWN_LEFT/UP_LEFT 可共用對應 row 非 flip 方向錨，或分開精調。',
+        axeDefaults: { ...globalAxe },
+        idle: {
+          mirrorAxe: document.getElementById('mirrorIdle').checked,
+          // optional: user can paste idle later
+        },
+        dirs: dirsOut,
+        stats: { set: setCount, total: DIRS.length * COLS },
+        exportedAt: new Date().toISOString(),
+      };
+    }
+
+    function applyImport(obj) {
+      if (!obj?.dirs) throw new Error('JSON 缺少 dirs');
+      for (const d of DIRS) {
+        const block = obj.dirs[d.key];
+        if (!block?.frames) continue;
+        anchors[d.key] = block.frames.map((a) => {
+          if (!a) return null;
+          return {
+            x: Number(a.x) | 0,
+            y: Number(a.y) | 0,
+            angle: Number(a.angle) || 0,
+            z: a.z === 'back' ? 'back' : 'front',
+          };
+        });
+        while (anchors[d.key].length < COLS) anchors[d.key].push(null);
+        anchors[d.key] = anchors[d.key].slice(0, COLS);
+      }
+      if (obj.axeDefaults) {
+        Object.assign(globalAxe, obj.axeDefaults);
+        document.getElementById('as').value = Math.round(globalAxe.s * 100);
+        document.getElementById('gx').value = Math.round(globalAxe.gx * 100);
+        document.getElementById('gy').value = Math.round(globalAxe.gy * 100);
+        document.getElementById('vs').textContent = globalAxe.s.toFixed(2);
+        document.getElementById('vgx').textContent = globalAxe.gx.toFixed(2);
+        document.getElementById('vgy').textContent = globalAxe.gy.toFixed(2);
+      }
+      if (obj.idle?.mirrorAxe != null) {
+        document.getElementById('mirrorIdle').checked = !!obj.idle.mirrorAxe;
+      }
+      setStatus(`已匯入 · 已設 ${obj.stats?.set ?? '?'} 格`);
+      refresh();
+    }
+
+    function doExport() {
+      const obj = buildExportObject();
+      jsonOut.value = JSON.stringify(obj, null, 2);
+      setStatus(`已匯出 · ${obj.stats.set}/${obj.stats.total} 格已標`);
+      return obj;
+    }
+
+    document.getElementById('btnExport').addEventListener('click', doExport);
+    document.getElementById('btnCopy').addEventListener('click', async () => {
+      doExport();
+      await navigator.clipboard.writeText(jsonOut.value);
+      setStatus('已複製 JSON 到剪貼簿');
+    });
+    document.getElementById('btnDownload').addEventListener('click', () => {
+      const obj = doExport();
+      const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'right_hand_anchors_model01.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+    document.getElementById('btnImport').addEventListener('click', () => {
+      try {
+        applyImport(JSON.parse(jsonOut.value));
+      } catch (err) {
+        setStatus('匯入失敗：' + err.message);
+      }
+    });
+    document.getElementById('btnSaveLocal').addEventListener('click', () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(doExport()));
+      setStatus('已存入瀏覽器 localStorage');
+    });
+    document.getElementById('btnLoadLocal').addEventListener('click', () => {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) { setStatus('瀏覽器未有存檔'); return; }
+      try {
+        applyImport(JSON.parse(raw));
+        jsonOut.value = raw;
+      } catch (err) {
+        setStatus('讀取失敗：' + err.message);
+      }
+    });
+
+    document.getElementById('btnPrev').addEventListener('click', () => {
+      frame = (frame + COLS - 1) % COLS;
+      refresh();
+    });
+    document.getElementById('btnNext').addEventListener('click', () => {
+      frame = (frame + 1) % COLS;
+      refresh();
+    });
+    document.getElementById('btnClearFrame').addEventListener('click', () => {
+      anchors[dir().key][frame] = null;
+      setStatus(`已清 ${dir().key}[${frame}]`);
+      refresh();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target.matches('textarea, input, select')) return;
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
+        e.preventDefault();
+        doExport();
+        return;
+      }
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+        frame = (frame + COLS - 1) % COLS; refresh(); e.preventDefault();
+      } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+        frame = (frame + 1) % COLS; refresh(); e.preventDefault();
+      } else if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+        dirIndex = (dirIndex + DIRS.length - 1) % DIRS.length; refresh(); e.preventDefault();
+      } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
+        dirIndex = (dirIndex + 1) % DIRS.length; refresh(); e.preventDefault();
+      }
+    });
+
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('無法載入 ' + src));
+        img.src = src;
+      });
+    }
+
+    (async function init() {
+      try {
+        buildUi();
+        [sheetImg, axeImg] = await Promise.all([loadImage(WALK_SRC), loadImage(AXE_SRC)]);
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          try { applyImport(JSON.parse(raw)); jsonOut.value = raw; } catch (_) {}
+        }
+        setStatus('就緒 · 點拳頭中心設錨 · 建議先做 RIGHT 6 格，再 DOWN / UP');
+        refresh();
+      } catch (err) {
+        setStatus(String(err.message || err));
+      }
+    })();
+  </script>
+</body>
+</html>

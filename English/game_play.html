@@ -17,7 +17,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="pika-client-build" content="ver_31_7_2026_1">
+    <meta name="pika-client-build" content="ver_2_8_2026_3">
     <meta name="pika-api-base" content="https://molai.mycloudnas.com:3001">
     <title>Pika Online - English Edition</title>
     <script src="English/content.js"></script>
@@ -324,9 +324,28 @@
             return null;
         }
 
+        function readApiBase() {
+            var m = document.querySelector('meta[name="pika-api-base"]');
+            var b = m && m.content && m.content.trim();
+            if (b && /^https?:\/\//i.test(b)) return b.replace(/\/$/, '');
+            return 'https://molai.mycloudnas.com:3001';
+        }
+
+        async function peekServerBuild() {
+            try {
+                var res = await fetch(readApiBase() + '/api/client-version?_=' + Date.now(), { cache: 'no-store' });
+                if (!res.ok) return null;
+                var data = await res.json();
+                return (data && data.build) ? String(data.build) : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
         var appBase = getAppBasePath();
         window.__PIKA_APP_BASE__ = appBase;
-        var cvImportV = readInlineBuild() || ('boot_' + Date.now());
+        var apiBuild = await peekServerBuild();
+        var cvImportV = (apiBuild || readInlineBuild() || 'boot') + '_' + Date.now();
         var cvMod = await import(appBase + '/modules/client_version.js?v=' + encodeURIComponent(cvImportV));
         var v = await cvMod.runBootVersionGate(appBase);
         if (!v) return;
@@ -446,6 +465,7 @@
             var root = appBase;
             var steps = [
                 ['script', root + '/item/item_database.js'],
+                ['script', root + '/item/accessory_labels.js'],
                 ['script', 'English/patch.js'],
                 ['script', 'English/item_info_bridge.js'],
                 ['script', root + '/item/pet_command_patch.js'],

@@ -10,6 +10,7 @@ import { initFriends } from './friends.js';
 import { initMode7Assets, map006Img } from './mode7.js';
 import { map003Config } from '../maps/map003.js';
 import { map004Config } from '../maps/map004.js';
+import { map011Config } from '../maps/map011.js';
 import { skinMap, GRID_SIZE, npcs } from './config.js';
 import { heroConfig as cfg } from '../model/player_move.js';
 import { GameController } from '../battle/main.js';
@@ -44,7 +45,12 @@ window.sendMove = sendMove;
 const mapConfigs = {
     "map003": map003Config,
     "map004": map004Config,
+    "map011": map011Config,
 };
+
+function isDungeon3DMap(mapId) {
+    return mapId === 'map004' || mapId === 'map011';
+}
 
 let battleTransitionFx = null;
 
@@ -61,8 +67,10 @@ function hideMapCanvases() {
     const gCanvas = document.getElementById('gCanvas');
     if (gCanvas) gCanvas.style.display = 'none';
     setMap003CloudCanvasVisible(false);
-    const map004Renderer = mapConfigs['map004']?.three?.renderer;
-    if (map004Renderer?.domElement) map004Renderer.domElement.style.display = 'none';
+    for (const id of ['map004', 'map011']) {
+        const r = mapConfigs[id]?.three?.renderer;
+        if (r?.domElement) r.domElement.style.display = 'none';
+    }
 }
 
 function showBattleTransitionBlack(container) {
@@ -222,6 +230,9 @@ export async function startBattle(tierInfo) {
         floor45GuardBattle: !!(tierInfo.floor45GuardBattle || encounter.floor45GuardBattle),
         floor50GuardBattle: !!(tierInfo.floor50GuardBattle || encounter.floor50GuardBattle),
         floor55GuardBattle: !!(tierInfo.floor55GuardBattle || encounter.floor55GuardBattle),
+        witchBossBattle: !!(tierInfo.witchBossBattle || encounter.witchBossBattle),
+        map011Dungeon: !!(tierInfo.map011Dungeon || encounter.map011Dungeon),
+        noDrops: !!(tierInfo.noDrops || encounter.noDrops || tierInfo.map011Dungeon || encounter.map011Dungeon),
         guaranteedPassItemId: tierInfo.guaranteedPassItemId || encounter.guaranteedPassItemId || null,
     };
     
@@ -362,7 +373,7 @@ function playBGM(mapId) {
     if (window.isBattling) return;
     let musicSrc = '';
     if (mapId === 'map003') musicSrc = 'music/map003_bgm2.mp3';
-    else if (mapId === 'map004') musicSrc = 'music/map004_bgm.mp3';
+    else if (mapId === 'map004' || mapId === 'map011') musicSrc = 'music/map004_bgm.mp3';
     if (musicSrc) setBgmSource(musicSrc);
 }
 
@@ -412,18 +423,20 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
         playBGM(targetMapId);
         const gCanvas = document.getElementById('gCanvas');
 
-        if (targetMapId === 'map004') {
+        if (isDungeon3DMap(targetMapId)) {
             if (gCanvas) {
                 gCanvas.style.display = 'none';
                 gCanvas.style.pointerEvents = 'none';
             }
         } else {
-            if (mapConfigs['map004'].three?.renderer) {
-                if (typeof mapConfigs['map004'].refreshRemotePlayersAfterBattle === 'function') {
-                    mapConfigs['map004'].refreshRemotePlayersAfterBattle();
+            for (const dungeonId of ['map004', 'map011']) {
+                if (mapConfigs[dungeonId]?.three?.renderer) {
+                    if (typeof mapConfigs[dungeonId].refreshRemotePlayersAfterBattle === 'function') {
+                        mapConfigs[dungeonId].refreshRemotePlayersAfterBattle();
+                    }
+                    mapConfigs[dungeonId].three.renderer.domElement.remove();
+                    mapConfigs[dungeonId].three.renderer = null;
                 }
-                mapConfigs['map004'].three.renderer.domElement.remove();
-                mapConfigs['map004'].three.renderer = null;
             }
             if (gCanvas) {
                 gCanvas.style.display = 'block';
@@ -436,7 +449,7 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
         player.gridY = targetY;
         player.targetGridX = targetX;
         player.targetGridY = targetY;
-        const newGridSize = newMapConfig.mapId === 'map004' ? 32 : GRID_SIZE;
+        const newGridSize = isDungeon3DMap(newMapConfig.mapId) ? 32 : GRID_SIZE;
         player.pixelX = targetX * newGridSize + (newGridSize / 2);
         player.pixelY = targetY * newGridSize + (newGridSize / 2);
         player.x = player.pixelX;
@@ -448,8 +461,10 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
             window.TutorialSystem.onEvent('map004_entered');
         }
 
-        if (targetMapId === 'map004') {
-            const targetLevel = Number(options.map004Level ?? 1);
+        if (isDungeon3DMap(targetMapId)) {
+            const targetLevel = Number(
+                (targetMapId === 'map011' ? options.map011Level : options.map004Level) ?? 1
+            );
             const needsLayer = fromOtherMap || Number(newMapConfig.currentLevel ?? 1) !== targetLevel;
             if (needsLayer && typeof newMapConfig.generateLayer === 'function') {
                 newMapConfig.generateLayer(targetLevel);
@@ -645,9 +660,9 @@ async function initGame() {
                 playBGM(window.currentMapConfig.mapId);
             }
             onPlayerListUpdate(); updatePlayerListDOM();
-            if (window.currentMapConfig?.mapId === 'map004'
-                && typeof mapConfigs['map004']?.updateRemotePlayers3D === 'function') {
-                mapConfigs['map004'].updateRemotePlayers3D();
+            if (isDungeon3DMap(window.currentMapConfig?.mapId)
+                && typeof window.currentMapConfig?.updateRemotePlayers3D === 'function') {
+                window.currentMapConfig.updateRemotePlayers3D();
             }
         });
         onPlayerDisconnected((clientId) => {
@@ -847,9 +862,9 @@ function gameLoop(timestamp) {
         const battleCanvas = document.getElementById('battleCanvas');
         if (battleCanvas) battleCanvas.style.display = 'none';
 
-        if (window.currentMapConfig.mapId === 'map004') {
-            const map004Renderer = mapConfigs['map004']?.three?.renderer;
-            if (map004Renderer?.domElement) map004Renderer.domElement.style.display = 'block';
+        if (isDungeon3DMap(window.currentMapConfig.mapId)) {
+            const r = window.currentMapConfig.three?.renderer;
+            if (r?.domElement) r.domElement.style.display = 'block';
         } else {
             const gCanvas = document.getElementById('gCanvas');
             if (gCanvas) gCanvas.style.display = 'block';
@@ -862,7 +877,7 @@ function gameLoop(timestamp) {
     window.joyStickInputActive = joyInput.isTouching; window.joyInputX = joyInput.x; window.joyInputY = joyInput.y;
 
     // 👑 最終撥亂反正：請返「數據總管」返嚟，各司其職！
-    if (window.currentMapConfig?.mapId !== 'map004') {
+    if (!isDungeon3DMap(window.currentMapConfig?.mapId)) {
         // 2D 地圖：由主循環全權負責
         updatePlayerMovement(timestamp);
         interpolatePlayerPosition(timestamp);

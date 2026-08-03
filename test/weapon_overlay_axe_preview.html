@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>model01 · 精準錨點斧疊加</title>
+  <style>
+    :root {
+      --bg0: #10141a;
+      --panel: #232c38;
+      --line: #3a4656;
+      --text: #e8edf4;
+      --muted: #96a3b5;
+      --accent: #6ec4b8;
+      --gold: #d4a574;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      background:
+        radial-gradient(900px 480px at 15% -5%, #243040 0%, var(--bg0) 55%),
+        linear-gradient(180deg, #0e1218, var(--bg0));
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px 16px 32px;
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; font-weight: 650; }
+    .desc { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 820px; }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(260px, 340px) 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+    .panel {
+      background: linear-gradient(180deg, rgba(35,44,56,0.95), rgba(20,26,34,0.95));
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .panel h2 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    label.row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 8px 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    label.row input[type="range"] { width: 140px; }
+    .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    button {
+      border: 1px solid #4a5a6e;
+      background: #2a3544;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 12px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active {
+      background: #1e4a44;
+      border-color: var(--accent);
+      color: #d7fff8;
+    }
+    #gameCanvas {
+      display: block;
+      width: 640px;
+      max-width: 100%;
+      height: 480px;
+      background: linear-gradient(180deg, #1c2430 0%, #151b24 100%);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    .hud {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    .hud strong { color: var(--text); font-weight: 600; }
+    .hint { margin-top: 8px; font-size: 12px; color: var(--gold); }
+    .axe-preview {
+      width: 72px; height: 72px;
+      background:
+        linear-gradient(45deg, #222 25%, transparent 25%),
+        linear-gradient(-45deg, #222 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #222 75%),
+        linear-gradient(-45deg, transparent 75%, #222 75%);
+      background-size: 12px 12px;
+      background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+      background-color: #111;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      object-fit: contain;
+    }
+    #status { color: var(--accent); font-size: 12px; margin-top: 8px; }
+    code { font-size: 11px; color: #9ecbff; }
+  </style>
+</head>
+<body>
+  <h1>精準錨點斧疊加</h1>
+  <p class="desc">
+    唔改角色 sheet：喺 <strong>128×128 片源格</strong>用你 JSON 嘅 x／y／<strong>angle</strong> 疊斧（同編輯器同一套），再整格画出去；LEFT 等方向係整格 flip，唔會單獨改 angle 符號。
+  </p>
+
+  <div class="layout">
+    <aside class="panel">
+      <h2>斧圖</h2>
+      <img class="axe-preview" src="./overlay_axe.webp" alt="axe" />
+
+      <h2 style="margin-top:16px">微調（疊加喺 JSON 上）</h2>
+      <label class="row"><span>顯示斧</span><input type="checkbox" id="showAxe" checked /></label>
+      <label class="row"><span>顯示錨點</span><input type="checkbox" id="showAnchor" /></label>
+      <label class="row"><span>偏移 X <code id="vx">0</code></span><input type="range" id="offX" min="-20" max="20" value="0" /></label>
+      <label class="row"><span>偏移 Y <code id="vy">0</code></span><input type="range" id="offY" min="-20" max="20" value="0" /></label>
+      <label class="row"><span>角度 <code id="va">0</code>°</span><input type="range" id="offA" min="-45" max="45" value="0" /></label>
+      <label class="row"><span>大小 <code id="vs">0.44</code></span><input type="range" id="offS" min="20" max="90" value="44" /></label>
+      <label class="row"><span>gripX <code id="vgx">0.30</code></span><input type="range" id="gripX" min="10" max="80" value="30" /></label>
+      <label class="row"><span>gripY <code id="vgy">0.74</code></span><input type="range" id="gripY" min="40" max="95" value="74" /></label>
+      <label class="row"><span>Idle 鏡像斧</span><input type="checkbox" id="mirrorIdle" /></label>
+
+      <div class="btns">
+        <button type="button" id="btnAuto" class="active">自動巡邏：開</button>
+        <button type="button" id="btnReload">重新載入 JSON</button>
+      </div>
+      <p id="status">載入中…</p>
+    </aside>
+
+    <section class="panel">
+      <h2>行路預覽</h2>
+      <canvas id="gameCanvas" width="640" height="480"></canvas>
+      <div class="hud">
+        <span>狀態：<strong id="status-debug">IDLE</strong></span>
+        <span>方向：<strong id="dir-debug">DOWN</strong></span>
+        <span>幀：<strong id="frame-debug">0</strong></span>
+        <span>錨：<strong id="anchor-xy">—</strong></span>
+        <span>角：<strong id="anchor-ang">—</strong></span>
+        <span>來源：<strong id="anchor-src">—</strong></span>
+        <span>層：<strong id="z-debug">front</strong></span>
+      </div>
+      <p class="hint">WASD／方向鍵行 · 錨點來自你標嘅 JSON</p>
+    </section>
+  </div>
+
+  <script>
+    const FRAME = 128;
+    const DRAW = 112;
+    const WALK_SRC = '../character/player_model01.webp';
+    const IDLE_SRC = '../character/player_idle01.webp';
+    const AXE_SRC = './overlay_axe.webp';
+    const ANCHOR_SRC = './right_hand_anchors_model01.json';
+
+    /** flip 方向缺錨時，改用同一 sheet row 嘅非 flip 方向 */
+    const FLIP_FALLBACK = {
+      LEFT: 'RIGHT',
+      DOWN_LEFT: 'DOWN_RIGHT',
+      UP_LEFT: 'UP_RIGHT',
+    };
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+    const PATROL_DIRS = ['DOWN', 'DOWN_RIGHT', 'RIGHT', 'UP_RIGHT', 'UP', 'UP_LEFT', 'LEFT', 'DOWN_LEFT'];
+
+    const player = {
+      x: 320, y: 240, speed: 2.4,
+      currentFrame: 0, frameTimer: 0,
+      isMoving: false, currentDir: 'DOWN',
+      dirRowMap: {
+        UP: { row: 0, flip: false, dx: 0, dy: -1 },
+        DOWN_RIGHT: { row: 1, flip: false, dx: 0.7071, dy: 0.7071 },
+        DOWN_LEFT: { row: 1, flip: true, dx: -0.7071, dy: 0.7071 },
+        DOWN: { row: 2, flip: false, dx: 0, dy: 1 },
+        UP_RIGHT: { row: 3, flip: false, dx: 0.7071, dy: -0.7071 },
+        UP_LEFT: { row: 3, flip: true, dx: -0.7071, dy: -0.7071 },
+        RIGHT: { row: 4, flip: false, dx: 1, dy: 0 },
+        LEFT: { row: 4, flip: true, dx: -1, dy: 0 },
+      },
+    };
+
+    let walkImg = null;
+    let idleImg = null;
+    let axeImg = null;
+    let anchorData = null;
+    let assetsReady = false;
+    let autoPatrol = true;
+    let patrolTimer = 0;
+    let patrolDirIndex = 2;
+
+    const tweak = { x: 0, y: 0, a: 0, s: 0.44, gx: 0.3, gy: 0.74 };
+
+    function clamp(v, min, max) {
+      return Math.max(min, Math.min(max, v));
+    }
+
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('無法載入: ' + src));
+        img.src = src;
+      });
+    }
+
+    function bindSliders() {
+      const map = [
+        ['offX', 'x', 'vx', (v) => Number(v)],
+        ['offY', 'y', 'vy', (v) => Number(v)],
+        ['offA', 'a', 'va', (v) => Number(v)],
+        ['offS', 's', 'vs', (v) => Number(v) / 100],
+        ['gripX', 'gx', 'vgx', (v) => Number(v) / 100],
+        ['gripY', 'gy', 'vgy', (v) => Number(v) / 100],
+      ];
+      for (const [id, key, vid, parse] of map) {
+        const el = document.getElementById(id);
+        const lab = document.getElementById(vid);
+        const sync = () => {
+          tweak[key] = parse(el.value);
+          lab.textContent = (key === 's' || key === 'gx' || key === 'gy')
+            ? tweak[key].toFixed(2)
+            : String(tweak[key]);
+        };
+        el.addEventListener('input', sync);
+        sync();
+      }
+    }
+
+    function applyAxeDefaults(data) {
+      const d = data?.axeDefaults || {};
+      if (d.s != null) {
+        tweak.s = d.s;
+        document.getElementById('offS').value = Math.round(d.s * 100);
+      }
+      if (d.gx != null) {
+        tweak.gx = d.gx;
+        document.getElementById('gripX').value = Math.round(d.gx * 100);
+      }
+      if (d.gy != null) {
+        tweak.gy = d.gy;
+        document.getElementById('gripY').value = Math.round(d.gy * 100);
+      }
+      document.getElementById('mirrorIdle').checked = !!data?.idle?.mirrorAxe;
+      // 同步顯示數字，唔好再 bindSliders（會重複 listener）
+      document.getElementById('vs').textContent = tweak.s.toFixed(2);
+      document.getElementById('vgx').textContent = tweak.gx.toFixed(2);
+      document.getElementById('vgy').textContent = tweak.gy.toFixed(2);
+    }
+
+    // 同編輯器一致：喺 128×128 片源格內疊斧（用你標嘅 x/y/angle），再整格画出去／flip
+    const frameBuf = document.createElement('canvas');
+    frameBuf.width = FRAME;
+    frameBuf.height = FRAME;
+    const fctx = frameBuf.getContext('2d');
+
+    function getFrameAnchor(dirKey, frameIndex) {
+      const f = frameIndex % 6;
+      // flip 方向一律用同一 row 非 flip 錨（片源座標），整格再 mirror
+      const pair = { LEFT: 'RIGHT', DOWN_LEFT: 'DOWN_RIGHT', UP_LEFT: 'UP_RIGHT' };
+      const key = pair[dirKey] || dirKey;
+      let frame = anchorData?.dirs?.[key]?.frames?.[f] || null;
+      let src = key;
+      if (!frame && FLIP_FALLBACK[dirKey]) {
+        src = FLIP_FALLBACK[dirKey];
+        frame = anchorData?.dirs?.[src]?.frames?.[f] || null;
+        src += ' (fallback)';
+      }
+      if (!frame) return null;
+      return {
+        x: Number(frame.x),
+        y: Number(frame.y),
+        angle: Number(frame.angle) || 0,
+        z: frame.z === 'back' ? 'back' : 'front',
+        src,
+      };
+    }
+
+    function resolveHand() {
+      const dir = player.currentDir;
+      const anim = player.dirRowMap[dir] || player.dirRowMap.DOWN;
+      const f = player.currentFrame % 6;
+
+      if (!player.isMoving) {
+        const idle = getFrameAnchor('DOWN', 0) || { x: 43, y: 98, angle: 0, z: 'front', src: 'idle-default' };
+        return {
+          x: idle.x + tweak.x,
+          y: idle.y + tweak.y,
+          angle: idle.angle + tweak.a,
+          z: 'front',
+          flip: false,
+          mirrorAxe: document.getElementById('mirrorIdle').checked,
+          src: 'IDLE←' + idle.src,
+          row: 2,
+          frame: 0,
+          useIdleSheet: true,
+        };
+      }
+
+      const a = getFrameAnchor(dir, f);
+      if (!a) {
+        return {
+          x: 64 + tweak.x,
+          y: 90 + tweak.y,
+          angle: tweak.a,
+          z: 'front',
+          flip: anim.flip,
+          mirrorAxe: false,
+          src: 'missing',
+          row: anim.row,
+          frame: f,
+          useIdleSheet: false,
+        };
+      }
+      return {
+        x: a.x + tweak.x,
+        y: a.y + tweak.y,
+        angle: a.angle + tweak.a,
+        z: a.z,
+        flip: anim.flip,
+        mirrorAxe: false,
+        src: a.src,
+        row: anim.row,
+        frame: f,
+        useIdleSheet: false,
+      };
+    }
+
+    /** 同 hand_anchor_editor 嘅 drawAxeOn：以錨點為原點，angle 度旋轉，grip 對齊 */
+    function paintAxeOnFrame(ctx2d, ax, ay, angleDeg, mirrorAxe) {
+      if (!axeImg || !document.getElementById('showAxe').checked) return;
+      const size = FRAME * tweak.s;
+      const ox = size * tweak.gx;
+      const oy = size * tweak.gy;
+      ctx2d.save();
+      ctx2d.translate(ax, ay);
+      if (mirrorAxe) {
+        ctx2d.scale(-1, 1);
+        ctx2d.rotate((-angleDeg * Math.PI) / 180);
+      } else {
+        // 你標嘅 angle：原樣使用（唔好亂改符號）
+        ctx2d.rotate((angleDeg * Math.PI) / 180);
+      }
+      ctx2d.drawImage(axeImg, -ox, -oy, size, size);
+      ctx2d.restore();
+    }
+
+    function composeFrame(hand) {
+      fctx.clearRect(0, 0, FRAME, FRAME);
+      fctx.imageSmoothingEnabled = false;
+
+      const srcImg = hand.useIdleSheet ? idleImg : walkImg;
+      const sx = (hand.useIdleSheet ? player.currentFrame : hand.frame) * FRAME;
+      const sy = hand.useIdleSheet ? 0 : hand.row * FRAME;
+
+      const drawChar = () => {
+        fctx.drawImage(srcImg, sx, sy, FRAME, FRAME, 0, 0, FRAME, FRAME);
+      };
+      const drawAxe = () => paintAxeOnFrame(fctx, hand.x, hand.y, hand.angle, !!hand.mirrorAxe);
+
+      if (hand.z === 'back') {
+        drawAxe();
+        drawChar();
+      } else {
+        drawChar();
+        drawAxe();
+      }
+
+      if (document.getElementById('showAnchor').checked) {
+        fctx.fillStyle = '#ff4d6d';
+        fctx.beginPath();
+        fctx.arc(hand.x, hand.y, 2.5, 0, Math.PI * 2);
+        fctx.fill();
+        // 角度指示線（同編輯器）
+        const rad = (hand.angle * Math.PI) / 180;
+        fctx.strokeStyle = '#ffe08a';
+        fctx.beginPath();
+        fctx.moveTo(hand.x, hand.y);
+        fctx.lineTo(hand.x + Math.cos(rad) * 14, hand.y + Math.sin(rad) * 14);
+        fctx.stroke();
+      }
+    }
+
+    function drawComposed(hand) {
+      composeFrame(hand);
+      const half = DRAW / 2;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      if (hand.flip) {
+        // 整格（人+斧+角度）一齊 flip → 同片源標註一致
+        ctx.translate(player.x, player.y);
+        ctx.scale(-1, 1);
+        ctx.drawImage(frameBuf, -half, -half, DRAW, DRAW);
+      } else {
+        ctx.drawImage(frameBuf, player.x - half, player.y - half, DRAW, DRAW);
+      }
+      ctx.restore();
+    }
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
+        e.preventDefault();
+        autoPatrol = false;
+        const btn = document.getElementById('btnAuto');
+        btn.textContent = '自動巡邏：關';
+        btn.classList.remove('active');
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    function update() {
+      let dx = 0, dy = 0;
+      if (keys.ArrowUp || keys.KeyW) dy -= 1;
+      if (keys.ArrowDown || keys.KeyS) dy += 1;
+      if (keys.ArrowLeft || keys.KeyA) dx -= 1;
+      if (keys.ArrowRight || keys.KeyD) dx += 1;
+      const manual = dx !== 0 || dy !== 0;
+
+      if (manual) {
+        if (dx !== 0 && dy !== 0) { dx *= 0.7071; dy *= 0.7071; }
+        let dirStr = '';
+        if (dy < 0) dirStr += 'UP';
+        else if (dy > 0) dirStr += 'DOWN';
+        if (dx < 0) dirStr += (dirStr ? '_' : '') + 'LEFT';
+        else if (dx > 0) dirStr += (dirStr ? '_' : '') + 'RIGHT';
+        player.currentDir = dirStr;
+        player.isMoving = true;
+      } else if (autoPatrol) {
+        patrolTimer++;
+        if (patrolTimer >= 90) {
+          patrolTimer = 0;
+          patrolDirIndex = (patrolDirIndex + 1) % PATROL_DIRS.length;
+        }
+        player.currentDir = PATROL_DIRS[patrolDirIndex];
+        const d = player.dirRowMap[player.currentDir];
+        dx = d.dx;
+        dy = d.dy;
+        player.isMoving = true;
+      } else {
+        player.isMoving = false;
+      }
+
+      const frameSpeed = player.isMoving ? 10 : 20;
+      if (player.isMoving) {
+        player.x = clamp(player.x + dx * player.speed, 56, canvas.width - 56);
+        player.y = clamp(player.y + dy * player.speed, 56, canvas.height - 56);
+        document.getElementById('status-debug').textContent = 'MOVING';
+      } else {
+        document.getElementById('status-debug').textContent = 'IDLE';
+      }
+      player.frameTimer++;
+      if (player.frameTimer >= frameSpeed) {
+        player.currentFrame = (player.currentFrame + 1) % 6;
+        player.frameTimer = 0;
+      }
+      document.getElementById('dir-debug').textContent = player.currentDir;
+      document.getElementById('frame-debug').textContent = String(player.currentFrame);
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = 'rgba(80,100,120,0.18)';
+      for (let x = 0; x < canvas.width; x += 32) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += 32) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+      }
+      if (!assetsReady) return;
+
+      const hand = resolveHand();
+      document.getElementById('z-debug').textContent = hand.z;
+      document.getElementById('anchor-src').textContent = hand.src;
+      document.getElementById('anchor-xy').textContent = `${Math.round(hand.x)},${Math.round(hand.y)}`;
+      document.getElementById('anchor-ang').textContent = `${Math.round(hand.angle)}°`;
+
+      drawComposed(hand);
+    }
+
+    function gameLoop() {
+      update();
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    async function loadAnchors() {
+      // file:// 下 fetch 常失敗 → 優先用頁內 embedded JSON
+      const emb = document.getElementById('embedded-anchors');
+      if (emb && emb.textContent.trim()) {
+        anchorData = JSON.parse(emb.textContent);
+        applyAxeDefaults(anchorData);
+        statusEl.textContent = '已載入錨點（embedded）· ' + (anchorData.stats?.set ?? '?') + '/' + (anchorData.stats?.total ?? '?');
+        return;
+      }
+      const res = await fetch(ANCHOR_SRC + '?t=' + Date.now());
+      if (!res.ok) throw new Error('無法讀 ' + ANCHOR_SRC);
+      anchorData = await res.json();
+      applyAxeDefaults(anchorData);
+      statusEl.textContent = '已載入錨點 · ' + (anchorData.stats?.set ?? '?') + '/' + (anchorData.stats?.total ?? '?');
+    }
+
+    document.getElementById('btnAuto').addEventListener('click', () => {
+      autoPatrol = !autoPatrol;
+      const btn = document.getElementById('btnAuto');
+      btn.textContent = autoPatrol ? '自動巡邏：開' : '自動巡邏：關';
+      btn.classList.toggle('active', autoPatrol);
+    });
+    document.getElementById('btnReload').addEventListener('click', () => {
+      loadAnchors().catch((e) => { statusEl.textContent = e.message; });
+    });
+
+    (async function init() {
+      try {
+        bindSliders();
+        [walkImg, idleImg, axeImg] = await Promise.all([
+          loadImage(WALK_SRC),
+          loadImage(IDLE_SRC),
+          loadImage(AXE_SRC),
+        ]);
+        // 先顯示角色，再載錨點（避免 JSON 失敗導致空白）
+        assetsReady = true;
+        gameLoop();
+        try {
+          await loadAnchors();
+        } catch (anchorErr) {
+          statusEl.textContent = '角色已顯示；錨點載入失敗：' + (anchorErr.message || anchorErr);
+          console.warn(anchorErr);
+        }
+      } catch (err) {
+        statusEl.textContent = String(err.message || err);
+        console.error(err);
+      }
+    })();
+  </script>
+</body>
+</html>

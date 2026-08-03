@@ -3,6 +3,7 @@
 
 import { PetRenderer, resolvePetSkin } from '../pet/pet_renderer.js';
 import { MonsterDB } from './MonsterDB.js';
+import { ensureWitchSprites, drawWitchAnim } from '../character/witch_sprite.js';
 
 export class BattleRenderer {
     constructor(canvasId) {
@@ -245,6 +246,18 @@ export class BattleRenderer {
             const animType = (u.isFleeing || u.moving) ? 'RUN' : 'IDLE';
             const flip = u.isFleeing;
             this.drawHero(u, sx, animType, flip);
+        } else if (u.usePlayerModel || u.monsterKey === 'witch_mystery') {
+            ctx.save();
+            ctx.translate(u.x + sx, u.y);
+            const shouldFlip = (u.side === 'red');
+            const animType = (u.isFleeing || u.moving) ? 'RUN' : (u.isAttacking ? 'ATTACK' : 'IDLE');
+            const renderScale = Math.max(0.3, Math.min(2.5, Number(u.renderScale) || 1));
+            ensureWitchSprites(u.playerModelTint || 'cyan');
+            if (!drawWitchAnim(ctx, animType, 0.5 * renderScale, shouldFlip)) {
+                ctx.fillStyle = '#485868';
+                ctx.fillRect(-20, -50, 40, 50);
+            }
+            ctx.restore();
         } else {
             ctx.save();
             ctx.translate(u.x + sx, u.y);

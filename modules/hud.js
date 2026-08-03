@@ -13,6 +13,11 @@ export function updateLocationHud() {
             locEl.textContent = (window.PIKA_LANG === 'en')
                 ? `Dungeon ${floor}F`
                 : `地下迷宮 ${floor}F`;
+        } else if (mapId === 'map011') {
+            const floor = window.currentMapConfig?.currentLevel ?? 1;
+            locEl.textContent = (window.PIKA_LANG === 'en')
+                ? `Witch Maze ${floor}F`
+                : `神秘的女巫 ${floor}F`;
         } else {
             locEl.textContent = '';
         }

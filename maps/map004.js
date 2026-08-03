@@ -2056,7 +2056,7 @@ export const map004Config = {
 
         const self = this;
         function renderLoop3D() {
-            if (window.currentMapConfig && window.currentMapConfig.mapId === 'map004') {
+            if (window.currentMapConfig && window.currentMapConfig === self) {
                 requestAnimationFrame(renderLoop3D);
                 self.update3DPlayerMovementTick();
                 if (window.player && self.three.playerSprite) {
@@ -2106,7 +2106,7 @@ export const map004Config = {
         for (const id of Object.keys(this.three.remotePlayerSprites)) {
             this.removeRemotePlayer3D(id);
         }
-        if (window.currentMapConfig?.mapId === 'map004') {
+        if (window.currentMapConfig === this) {
             this.updateRemotePlayers3D();
         }
     },
@@ -2115,22 +2115,29 @@ export const map004Config = {
         return !!(remote?.sprite && this.three?.scene?.children?.includes(remote.sprite));
     },
 
+    _dungeonFloorOfPlayer: function(p) {
+        if (!p) return 1;
+        if (this.mapId === 'map011') return Number(p.map011Level ?? 1);
+        return Number(p.map004Level ?? 1);
+    },
+
     updateRemotePlayers3D: function() {
         if (!allPlayers || !this.three.scene) return;
         const now = performance.now();
-        const remotes = getRemotePlayersForRender('map004');
+        const mapId = this.mapId;
+        const remotes = getRemotePlayersForRender(mapId);
         const activeIds = new Set();
 
         for (const p of remotes) {
             const id = p?.id;
             if (!id || id === myId) continue;
 
-            if (p.currentMapId !== 'map004') {
+            if (p.currentMapId !== mapId) {
                 this.removeRemotePlayer3D(id);
                 continue;
             }
 
-            if (Number(p.map004Level ?? 1) !== Number(this.currentLevel ?? 1)) {
+            if (this._dungeonFloorOfPlayer(p) !== Number(this.currentLevel ?? 1)) {
                 this.removeRemotePlayer3D(id);
                 continue;
             }
@@ -3542,7 +3549,8 @@ export const map004Config = {
         if (!party || !leader?.currentMapId) return;
         const leaderGx = Number(leader.gridX);
         const leaderGy = Number(leader.gridY);
-        if (leader.currentMapId === 'map004' && this.origin_point) {
+        const isDungeonLeader = leader.currentMapId === 'map004' || leader.currentMapId === 'map011';
+        if (isDungeonLeader && this.origin_point) {
             const ox = this.origin_point.gridX;
             const oy = this.origin_point.gridY;
             const localNearSpawn = Math.abs((this.three?.px ?? window.player?.gridX ?? ox) - ox)
@@ -3564,11 +3572,13 @@ export const map004Config = {
             lastMoveDy: leader.lastMoveDy,
         };
         if (!payload && safeTrail) syncPayload.trailHistory = safeTrail;
-        const targetLevel = leader.map004Level ?? 1;
-        if (leader.currentMapId === 'map004' && this.currentLevel !== targetLevel) {
+        const targetLevel = leader.currentMapId === 'map011'
+            ? (leader.map011Level ?? 1)
+            : (leader.map004Level ?? 1);
+        if (isDungeonLeader && this.mapId === leader.currentMapId && this.currentLevel !== targetLevel) {
             this.generateLayer(targetLevel);
         }
-        const slot = leader.currentMapId === 'map004'
+        const slot = isDungeonLeader
             ? resolveWalkableChainSlot(this, leader, myIdx, syncPayload)
             : getChainSlot(leader, myIdx, syncPayload);
         this.resetPartyTrainState();
@@ -3578,7 +3588,9 @@ export const map004Config = {
         if (typeof window.executeMapTransition === 'function') {
             const opts = leader.currentMapId === 'map004'
                 ? { map004Level: leader.map004Level ?? 1, partyMapSync: syncPayload }
-                : {};
+                : leader.currentMapId === 'map011'
+                    ? { map011Level: leader.map011Level ?? 1, partyMapSync: syncPayload }
+                    : {};
             window.executeMapTransition(leader.currentMapId, slot.x, slot.y, opts);
         }
     },
@@ -3795,10 +3807,16 @@ export const map004Config = {
         const leader = allPlayers[party.leader] || (party.leader === myId ? window.player : null);
         const leaderMapId = leader?.currentMapId;
         const localMapId = window.player?.currentMapId;
-        const leaderLevel = leaderMapId === 'map004' ? Number(leader.map004Level ?? 1) : null;
+        const isLocalDungeon = localMapId === 'map004' || localMapId === 'map011';
+        const isLeaderDungeon = leaderMapId === 'map004' || leaderMapId === 'map011';
+        const leaderLevel = leaderMapId === 'map011'
+            ? Number(leader.map011Level ?? 1)
+            : leaderMapId === 'map004'
+                ? Number(leader.map004Level ?? 1)
+                : null;
 
-        // 本地已入 map004，但 allPlayers 隊長仍係舊圖：等 player_update，唔反向拉返
-        if (localMapId === 'map004' && leaderMapId && leaderMapId !== 'map004') {
+        // 本地已入 3D 迷宮，但 allPlayers 隊長仍係舊圖：等 player_update，唔反向拉返
+        if (isLocalDungeon && leaderMapId && leaderMapId !== localMapId) {
             return;
         }
 
@@ -3807,7 +3825,7 @@ export const map004Config = {
             this.syncPartyMapWithLeader(party, leader);
             return;
         }
-        if (leaderMapId === 'map004' && localMapId === 'map004') {
+        if (isLeaderDungeon && leaderMapId === localMapId) {
             const ox = this.origin_point?.gridX ?? 3;
             const oy = this.origin_point?.gridY ?? 3;
             const localNearSpawn = Math.abs(this.three.px - ox) + Math.abs(this.three.py - oy) <= 10;
@@ -4170,7 +4188,7 @@ export const map004Config = {
         this.chunkLoadScheduled = true;
         const self = this;
         requestAnimationFrame(function processFrame() {
-            if (window.currentMapConfig?.mapId !== 'map004') {
+            if (window.currentMapConfig !== self) {
                 self.chunkLoadScheduled = false;
                 return;
             }
@@ -4364,5 +4382,6 @@ export const map004Config = {
 };
 
 window.resetMap004SafeSteps = () => {
-    if (window.currentMapConfig?.mapId === 'map004') window.currentMapConfig.three.safeStepsRemaining = 5;
+    const id = window.currentMapConfig?.mapId;
+    if (id === 'map004' || id === 'map011') window.currentMapConfig.three.safeStepsRemaining = 5;
 };

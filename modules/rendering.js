@@ -326,7 +326,7 @@ export function pickPlayerAtCanvas(clientX, clientY, now) {
     const mapConfig = window.currentMapConfig;
     if (!mapConfig) return null;
 
-    const currentGridSize = mapConfig.mapId === 'map004' ? 32 : GRID_SIZE;
+    const currentGridSize = (mapConfig.mapId === 'map004' || mapConfig.mapId === 'map011') ? 32 : GRID_SIZE;
     const hitPx = currentGridSize * 1.2;
     let bestId = null;
     let bestDist = hitPx;
@@ -650,18 +650,20 @@ function captureMap003Once() {
 export async function captureBattleBackground() {
     const mapConfig = window.currentMapConfig;
 
-    if (mapConfig?.mapId === 'map004' && typeof mapConfig.captureBackgroundWithoutUnits === 'function') {
-        for (let i = 0; i < 3; i++) {
-            const snap = mapConfig.captureBackgroundWithoutUnits();
-            if (snap && !isSnapshotMostlyBlank(snap)) {
-                window.battleSceneSnapshot = snap;
-                return snap;
+    if (mapConfig?.mapId === 'map004' || mapConfig?.mapId === 'map011') {
+        if (typeof mapConfig.captureBackgroundWithoutUnits === 'function') {
+            for (let i = 0; i < 3; i++) {
+                const snap = mapConfig.captureBackgroundWithoutUnits();
+                if (snap && !isSnapshotMostlyBlank(snap)) {
+                    window.battleSceneSnapshot = snap;
+                    return snap;
+                }
+                if (i < 2) await waitFrame();
             }
-            if (i < 2) await waitFrame();
+            console.warn('[battle] dungeon snapshot capture failed');
+            window.battleSceneSnapshot = null;
+            return null;
         }
-        console.warn('[battle] map004 snapshot capture failed');
-        window.battleSceneSnapshot = null;
-        return null;
     }
 
     if (!map006Img.complete) {
@@ -1133,8 +1135,9 @@ function drawNpcEntity(targetCtx, npcData, dW, dH) {
 }
 
 export function renderLoop(timestamp, renderOptions = {}) {
-    const isMap004 = (window.currentMapConfig && window.currentMapConfig.mapId === 'map004');
-    if (isMap004) {
+    const isDungeon3D = (window.currentMapConfig
+        && (window.currentMapConfig.mapId === 'map004' || window.currentMapConfig.mapId === 'map011'));
+    if (isDungeon3D) {
         if (!renderOptions.targetCtx) updateLocationHud();
         return; 
     }
@@ -1155,7 +1158,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
     const mapConfig = window.currentMapConfig;
     if (!mapConfig) return;
 
-    const currentGridSize = mapConfig.mapId === 'map004' ? 32 : GRID_SIZE;
+    const currentGridSize = (mapConfig.mapId === 'map004' || mapConfig.mapId === 'map011') ? 32 : GRID_SIZE;
 
     const standardWidth = 128 * HERO_SCALE * 2.1;
     const standardHeight = 128 * HERO_SCALE * 2.1;
@@ -1366,7 +1369,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
     // 🧱 2.5D 立體交錯深度層
     // ============================================================================
     } else {
-        const skipMapDraw = mapConfig.mapId === 'map004';
+        const skipMapDraw = mapConfig.mapId === 'map004' || mapConfig.mapId === 'map011';
         if (!skipMapDraw) {
             if(mapConfig.currentTheme) prepare25DTextures(mapConfig.currentTheme);
             else prepare25DTextures({ name: "Default", wall: mapConfig.theme.wall, wallInner: mapConfig.wallInner });
@@ -1573,7 +1576,7 @@ initMap003ZoomControls();
 
 export function removePlayerSprite(clientId) {
     const cfg = window.currentMapConfig;
-    if (cfg?.mapId === 'map004' && typeof cfg.removeRemotePlayer3D === 'function') {
+    if ((cfg?.mapId === 'map004' || cfg?.mapId === 'map011') && typeof cfg.removeRemotePlayer3D === 'function') {
         cfg.removeRemotePlayer3D(clientId);
     }
 }

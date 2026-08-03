@@ -2344,7 +2344,9 @@ function initBookSystem() {
                         overlay.classList.remove('active');
                         overlay.style.display = 'none';
                     }
-                    const floorLabel = dest.mapId === 'map004' ? '地下迷宮第 ' + dest.floor + ' 層' : dest.mapId;
+                    const floorLabel = (dest.mapId === 'map004' || dest.mapId === 'map011')
+                        ? '第 ' + dest.floor + ' 層'
+                        : dest.mapId;
                     alert('已傳送至 ' + floorLabel + '（' + dest.x + ', ' + dest.y + '）');
                 } catch (e) {
                     console.error('傳送失敗', e);
@@ -4340,24 +4342,36 @@ function initBookSystem() {
                 let formation = formationData.formation || {};
                 const pickable = (pets || []).filter(p => Number(p.hp || 0) > 0);
                 const petMap = new Map(pickable.map((p) => [String(p.pet_id), p]));
+                // 清走畫面睇唔到但 JSON 仲留住嘅無效／已銀行／已刪 ID
+                let clientPruned = false;
+                Object.keys(formation).forEach((slot) => {
+                    const pid = formation[slot];
+                    if (pid == null || pid === '') return;
+                    if (!petMap.has(String(pid))) {
+                        formation[slot] = null;
+                        clientPruned = true;
+                    }
+                });
                 const activePet = (pets || []).find((p) => Number(p.is_active) === 1) || null;
                 const activeId = activePet ? String(activePet.pet_id) : null;
+                const needPersist = clientPruned
+                    || (activeId && String(formation['3'] || '') !== activeId)
+                    || (!activeId && formation['3']);
                 if (activeId && String(formation['3'] || '') !== activeId) {
-                    const syncNext = Object.assign({}, formation, { '3': activePet.pet_id });
+                    formation = Object.assign({}, formation, { '3': activePet.pet_id });
+                } else if (!activeId && formation['3']) {
+                    formation = Object.assign({}, formation, { '3': null });
+                }
+                if (needPersist) {
                     try {
                         const syncRes = await fetch(this.API_BASE + '/save-pet-formation', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ charId, formation: syncNext }),
+                            body: JSON.stringify({ charId, formation }),
                         });
                         const syncData = await syncRes.json();
-                        if (syncData.success) formation = syncData.formation || syncNext;
-                        else formation = syncNext;
-                    } catch (_) {
-                        formation = syncNext;
-                    }
-                } else if (!activeId && formation['3']) {
-                    formation = Object.assign({}, formation, { '3': null });
+                        if (syncData.success) formation = syncData.formation || formation;
+                    } catch (_) { /* keep local prune */ }
                 }
 
                 const battleSlotMap = { 1: 10, 2: 9, 3: 8, 4: 7, 5: 6 };

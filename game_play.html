@@ -7,7 +7,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="pika-client-build" content="ver_31_7_2026_1">
+    <meta name="pika-client-build" content="ver_2_8_2026_3">
     <meta name="pika-api-base" content="https://molai.mycloudnas.com:3001">
     <title>Pika Online - 模組化 Mode 7 版本</title>
     <link rel="icon" href="favicon.ico">
@@ -301,9 +301,29 @@
             return null;
         }
 
+        function readApiBase() {
+            var m = document.querySelector('meta[name="pika-api-base"]');
+            var b = m && m.content && m.content.trim();
+            if (b && /^https?:\/\//i.test(b)) return b.replace(/\/$/, '');
+            return 'https://molai.mycloudnas.com:3001';
+        }
+
+        async function peekServerBuild() {
+            try {
+                var res = await fetch(readApiBase() + '/api/client-version?_=' + Date.now(), { cache: 'no-store' });
+                if (!res.ok) return null;
+                var data = await res.json();
+                return (data && data.build) ? String(data.build) : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
         var appBase = getAppBasePath();
         window.__PIKA_APP_BASE__ = appBase;
-        var cvImportV = readInlineBuild() || ('boot_' + Date.now());
+        // 先問 Node build，再用 timestamp 破 client_version.js 本身快取（唔靠舊 HTML meta）
+        var apiBuild = await peekServerBuild();
+        var cvImportV = (apiBuild || readInlineBuild() || 'boot') + '_' + Date.now();
         var cvMod = await import('./modules/client_version.js?v=' + encodeURIComponent(cvImportV));
         var v = await cvMod.runBootVersionGate(appBase);
         if (!v) return;
@@ -385,7 +405,7 @@
             var shopFiles = [
                 'weapon_shop.js', 'magic_shop.js', 'trade_shop_core.js', 'shop_ui_shared.js',
                 'shop_detail_helpers.js', 'shop_bg.js', 'shop_qty.js', 'trade_shop_mutex.js', 'consign_shared.js',
-                'hospital.js', 'adventure_shop.js', 'adventure_quest.js', 'player_commission.js',
+                'hospital.js', 'adventure_shop.js', 'adventure_quest.js', 'mystery_quest.js', 'witch_skill_shop.js', 'player_commission.js',
                 'item_shop.js', 'pet_consign.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js', 'well_shop.js', 'bank_shop.js',
                 'windmill_shop.js'
             ];
@@ -401,14 +421,16 @@
                 '../pet/pet_renderer.js': origin + base + '/pet/pet_renderer.js',
                 '../pet/pet_element_tint.js': origin + base + '/pet/pet_element_tint.js',
                 '../pet/pet_element_tint_v2.js': origin + base + '/pet/pet_element_tint_v2.js',
-                '../pet/pet_palette_tint_v3.js': origin + base + '/pet/pet_palette_tint_v3.js'
+                '../pet/pet_palette_tint_v3.js': origin + base + '/pet/pet_palette_tint_v3.js',
+                '../character/witch_sprite.js': origin + base + '/character/witch_sprite.js',
+                '../shop/witch_skill_shop.js': origin + shopDir + 'witch_skill_shop.js'
             };
             Object.keys(shopCross).forEach(function (key) {
                 shopScope[key] = shopCross[key] + versionQuery(key);
             });
             var mapsDir = base + '/maps/';
             var mapsScope = scopeWithVersion(mapsDir, [
-                'map003.js', 'map004.js', 'map004_portal.js', 'map004_deep.js'
+                'map003.js', 'map004.js', 'map004_portal.js', 'map004_deep.js', 'map011.js'
             ]);
             var mapsCross = {
                 '../modules/hud.js': origin + moduleDir + 'hud.js',
@@ -426,7 +448,9 @@
                 '../pet/pet_renderer.js': origin + base + '/pet/pet_renderer.js',
                 '../pet/pet_element_tint.js': origin + base + '/pet/pet_element_tint.js',
                 '../pet/pet_element_tint_v2.js': origin + base + '/pet/pet_element_tint_v2.js',
-                '../pet/pet_palette_tint_v3.js': origin + base + '/pet/pet_palette_tint_v3.js'
+                '../pet/pet_palette_tint_v3.js': origin + base + '/pet/pet_palette_tint_v3.js',
+                '../character/witch_sprite.js': origin + base + '/character/witch_sprite.js',
+                '../shop/witch_skill_shop.js': origin + shopDir + 'witch_skill_shop.js'
             };
             Object.keys(mapsCross).forEach(function (key) {
                 var file = key.split('/').pop();
@@ -434,6 +458,7 @@
             });
             moduleScope['../maps/map003.js'] = origin + base + '/maps/map003.js' + versionQuery('map003.js');
             moduleScope['../maps/map004.js'] = origin + base + '/maps/map004.js' + versionQuery('map004.js');
+            moduleScope['../maps/map011.js'] = origin + base + '/maps/map011.js' + versionQuery('map011.js');
             moduleScope['../model/player_move.js'] = origin + base + '/model/player_move.js' + versionQuery('player_move.js');
             moduleScope['../npc/npc_icon.js'] = origin + base + '/npc/npc_icon.js' + versionQuery('npc_icon.js');
             moduleScope['../shop/well_shop.js'] = origin + shopDir + 'well_shop.js' + versionQuery('well_shop.js');
@@ -471,6 +496,7 @@
         async function bootGameScripts() {
             var steps = [
                 ['script', 'item/item_database.js'],
+                ['script', 'item/accessory_labels.js'],
                 ['script', 'item/pet_command_patch.js'],
                 ['script', 'item/pet_refinement_from_commands.js'],
                 ['script', 'item/weapon_instance_stats.js'],

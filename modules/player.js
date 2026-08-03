@@ -92,7 +92,7 @@ function canMove(gx, gy) {
 }
 
 export function snapPlayerToGrid(gx, gy) {
-    const gs = window.currentMapConfig?.mapId === 'map004' ? 32 : GRID_SIZE;
+    const gs = (window.currentMapConfig?.mapId === 'map004' || window.currentMapConfig?.mapId === 'map011') ? 32 : GRID_SIZE;
     player.isMoving = false;
     player._fromPartyFollow = false;
     player._moveDuration = MOVE_DURATION;
@@ -331,7 +331,7 @@ export function checkEncounter() {
 
 export function interpolatePlayerPosition(timestamp) {
     if (!player.isMoving) return;
-    const currentGridSize = window.currentMapConfig.mapId === 'map004' ? 32 : GRID_SIZE;
+    const currentGridSize = (window.currentMapConfig.mapId === 'map004' || window.currentMapConfig.mapId === 'map011') ? 32 : GRID_SIZE;
 
     const moveDur = player._moveDuration || MOVE_DURATION;
     let prog = Math.min((timestamp - player.moveStartTime) / moveDur, 1);
