@@ -2344,7 +2344,11 @@ function initBookSystem() {
                         overlay.classList.remove('active');
                         overlay.style.display = 'none';
                     }
-                    const floorLabel = dest.mapId === 'map004' ? '地下迷宮第 ' + dest.floor + ' 層' : dest.mapId;
+                    const floorLabel = dest.mapId === 'map011'
+                        ? '神秘的女巫迷宮 第 ' + dest.floor + ' 層'
+                        : dest.mapId === 'map004'
+                        ? '地下迷宮 第 ' + dest.floor + ' 層'
+                        : dest.mapId;
                     alert('已傳送至 ' + floorLabel + '（' + dest.x + ', ' + dest.y + '）');
                 } catch (e) {
                     console.error('傳送失敗', e);

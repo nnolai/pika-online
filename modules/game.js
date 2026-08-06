@@ -10,6 +10,7 @@ import { initFriends } from './friends.js';
 import { initMode7Assets, map006Img } from './mode7.js';
 import { map003Config } from '../maps/map003.js';
 import { map004Config } from '../maps/map004.js';
+import { map011Config } from '../maps/map011.js';
 import { skinMap, GRID_SIZE, npcs } from './config.js';
 import { heroConfig as cfg } from '../model/player_move.js';
 import { GameController } from '../battle/main.js';
@@ -44,6 +45,7 @@ window.sendMove = sendMove;
 const mapConfigs = {
     "map003": map003Config,
     "map004": map004Config,
+    "map011": map011Config,
 };
 
 let battleTransitionFx = null;
@@ -390,6 +392,29 @@ function restoreMapBGM() {
     }
 }
 
+function handleMap011Click(px, py) {
+    if (!window.currentMapConfig || window.currentMapConfig.mapId !== 'map011') return;
+    if (window.isBattling) return;
+    const lvl = window.currentMapConfig.currentLevel ?? 1;
+    if (lvl < 5) {
+        checkEncounter();
+    } else {
+        const GRID = 32;
+        const W = window.innerWidth;
+        const H = window.innerHeight;
+        const gx = window.player?.gridX ?? 5;
+        const gy = window.player?.gridY ?? 5;
+        const ox = W / 2 - gx * GRID;
+        const oy = H / 2 - gy * GRID;
+        const witchX = ox + 50 * GRID;
+        const witchY = oy + 50 * GRID;
+        const dist = Math.sqrt((px - witchX) ** 2 + (py - witchY) ** 2);
+        if (dist < GRID * 1.5) {
+            window.currentMapConfig.tryWitchBattle?.();
+        }
+    }
+}
+
 window.playBGM = playBGM;
 window.playBattleBGM = playBattleBGM;
 window.restoreMapBGM = restoreMapBGM;
@@ -446,6 +471,35 @@ export async function executeMapTransition(targetMapId, targetX, targetY, option
 
         if (targetMapId === 'map004' && window.TutorialSystem?.onEvent) {
             window.TutorialSystem.onEvent('map004_entered');
+        }
+
+        if (targetMapId === 'map011') {
+            const targetLevel = Number(options.map011Level ?? 1);
+            if (gCanvas) {
+                gCanvas.style.display = 'none';
+                gCanvas.style.pointerEvents = 'none';
+            }
+            if (typeof newMapConfig.init === 'function') {
+                newMapConfig.init(targetLevel);
+            }
+            if (typeof newMapConfig.onEnter === 'function') {
+                const spawn = newMapConfig.onEnter(targetLevel);
+                if (spawn) {
+                    player.gridX = spawn.spawnX ?? targetX;
+                    player.gridY = spawn.spawnY ?? targetY;
+                    player.targetGridX = player.gridX;
+                    player.targetGridY = player.gridY;
+                    player.pixelX = player.gridX * GRID_SIZE + GRID_SIZE / 2;
+                    player.pixelY = player.gridY * GRID_SIZE + GRID_SIZE / 2;
+                    player.x = player.pixelX;
+                    player.y = player.pixelY;
+                }
+            }
+            player.isMoving = false;
+            player.currentMapId = 'map011';
+            // 設置 map011 點擊處理
+            const { setMap011ClickHandler } = await import('../maps/map011.js');
+            setMap011ClickHandler((px, py) => handleMap011Click(px, py));
         }
 
         if (targetMapId === 'map004') {
@@ -862,8 +916,26 @@ function gameLoop(timestamp) {
     window.joyStickInputActive = joyInput.isTouching; window.joyInputX = joyInput.x; window.joyInputY = joyInput.y;
 
     // 👑 最終撥亂反正：請返「數據總管」返嚟，各司其職！
-    if (window.currentMapConfig?.mapId !== 'map004') {
-        // 2D 地圖：由主循環全權負責
+    if (window.currentMapConfig?.mapId === 'map011') {
+        updatePlayerMovement(timestamp);
+        interpolatePlayerPosition(timestamp);
+        updatePartyFollow(timestamp);
+        updateRemotePlayers(timestamp);
+        // N 鍵：F1-4 遇敵 / F5 與女巫戰鬥
+        if (keys['KeyN'] && !window.isBattling) {
+            keys['KeyN'] = false;
+            const lvl = window.currentMapConfig?.currentLevel ?? 1;
+            if (lvl < 5) {
+                checkEncounter();
+            } else {
+                window.currentMapConfig?.tryWitchBattle?.();
+            }
+        }
+        if (typeof window.currentMapConfig.render === 'function') {
+            window.currentMapConfig.render(player.gridX, player.gridY);
+        }
+    } else if (window.currentMapConfig?.mapId !== 'map004') {
+        // 2D 地圖及 map011：由主循環全權負責
         updatePlayerMovement(timestamp);
         interpolatePlayerPosition(timestamp);
         updatePartyFollow(timestamp);

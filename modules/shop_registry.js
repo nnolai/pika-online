@@ -47,3 +47,6 @@ export const exitBankShop = (...args) => shopMod('bank_shop.js').exitBankShop(..
 export const initWindmillShop = (...args) => shopMod('windmill_shop.js').initWindmillShop(...args);
 export const startWindmillShopEntry = (...args) => shopMod('windmill_shop.js').startWindmillShopEntry(...args);
 export const exitWindmillShop = (...args) => shopMod('windmill_shop.js').exitWindmillShop(...args);
+
+export const initWitchShop = (...args) => shopMod('witch_skill_shop.js').initWitchShop(...args);
+export const exitWitchShop = (...args) => shopMod('witch_skill_shop.js').closeWitchShopExport?.(...args);

@@ -780,6 +780,7 @@ export class GameController {
         this.partyBattle = !!tierInfo?.partyBattle;
         this.pvpBattle = !!tierInfo?.pvpBattle;
         this.petLadder = !!tierInfo?.petLadder;
+        this.noDrops = !!tierInfo?.noDrops;
         this.partyLeaderId = null;
         this.controlledUnitId = null;
         this.partyMembers = [];
@@ -7476,6 +7477,7 @@ export class GameController {
     }
 
     async endBattle(win, isFled = false, skipSettlement = false) {
+        if (this.noDrops) skipSettlement = true;
         if (this.pvpBattle) skipSettlement = true;
         if (this.gameState.timerId) { clearInterval(this.gameState.timerId); this.gameState.timerId = null; }
         if (this.timerDisplayEl) this.timerDisplayEl.style.display = 'none';
@@ -7562,6 +7564,7 @@ export class GameController {
                             skillUses: this.buildSkillUsesPayload(),
                             equippedWeaponClass: resolveEquippedWeaponClass(),
                             hadPetDeployed,
+                            noDrops: !!this.noDrops,
                         })
                     });
                     const resData = await response.json();
@@ -7583,6 +7586,12 @@ export class GameController {
                         }
                         if (Array.isArray(resData.skillExpReport)) {
                             this.skillExpReport = resData.skillExpReport;
+                        }
+                        // 女巫 Boss 勝利：通知 client 解鎖女巫技能
+                        if (win && this.tierInfo?.bossKey === 'witch_mystery_boss') {
+                            if (typeof window.__onWitchBossVictory === 'function') {
+                                window.__onWitchBossVictory();
+                            }
                         }
                     }
                     if (heroExp > 0) {

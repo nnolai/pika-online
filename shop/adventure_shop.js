@@ -12,7 +12,7 @@ import {
 } from './shop_ui_shared.js';
 import { createShopDetailController } from './shop_detail_helpers.js';
 
-export const ADVENTURE_SHOP_REVISION = 3;
+export const ADVENTURE_SHOP_REVISION = 4;
 
 function questMod() {
     const mod = window.__PIKA_SHOP_REGISTRY?.['adventure_quest.js'];
@@ -23,6 +23,12 @@ function questMod() {
 function commissionMod() {
     const mod = window.__PIKA_SHOP_REGISTRY?.['player_commission.js'];
     if (!mod) throw new Error('[adventure_shop] player_commission not preloaded');
+    return mod;
+}
+
+function mysteryMod() {
+    const mod = window.__PIKA_SHOP_REGISTRY?.['mystery_quest.js'];
+    if (!mod) throw new Error('[adventure_shop] mystery_quest not preloaded');
     return mod;
 }
 
@@ -46,6 +52,7 @@ function getQuestViewTitle() {
 
 const VIEW = {
     MAIN: 'main', LEARN: 'learn', FORGET: 'forget', QUEST: 'quest',
+    MYSTERY: 'mystery',
     COMMISSION_BOARD: 'commission_board', COMMISSION_MANAGE: 'commission_manage',
 };
 
@@ -72,7 +79,7 @@ const FONT = {
 };
 
 const GOLD_BADGE = { x: 218, y: 8, w: 94, h: 28, r: 6 };
-const MAIN_PANEL = { x: 12, y: 8, w: 248, h: 172, r: 8 };
+const MAIN_PANEL = { x: 12, y: 8, w: 248, h: 198, r: 8 };
 const MAIN_ROW_H = 24;
 const MAIN_OPTS_START = 38;
 const BACK_BTN = { x: 16, y: 274, w: 88, h: 28 };
@@ -85,6 +92,7 @@ const CONFIRM_DIALOG = { x: 36, y: 58, w: 248, h: 152, r: 10 };
 
 const mainOptions = [
     { icon: '⚔️', label: '討伐任務', action: 'quest' },
+    { icon: '🔮', label: '神秘任務', action: 'mystery' },
     { icon: '📋', label: '玩家委託任務', action: 'commissionBoard' },
     { icon: '📦', label: '委託管理', action: 'commissionManage' },
     { icon: '📖', label: '學習技能', action: 'learn' },
@@ -602,7 +610,9 @@ function renderFrame() {
     if (currentView === VIEW.MAIN) drawMainView();
     else if (currentView === VIEW.LEARN || currentView === VIEW.FORGET) drawSkillView();
     else if (currentView === VIEW.QUEST) questMod().drawAdventureQuestView(ctx, shopBridge, W, H);
-    else if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
+    else if (currentView === VIEW.MYSTERY) {
+        mysteryMod().drawMysteryQuestView(ctx);
+    } else if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
         commissionMod().drawPlayerCommissionView(ctx, shopBridge, W, H);
     }
     drawBackButton();
@@ -812,6 +822,11 @@ function updateHover(px, py) {
         return;
     }
 
+    if (currentView === VIEW.MYSTERY) {
+        mysteryMod().updateMysteryHover(px, py);
+        return;
+    }
+
     if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
         commissionMod().updatePlayerCommissionHover(px, py, shopBridge, W, H);
         return;
@@ -888,6 +903,12 @@ function handleMainClick(index) {
         pendingForget = null;
         closeShopDetail();
         loadForgetCatalog();
+    } else if (opt.action === 'mystery') {
+        currentView = VIEW.MYSTERY;
+        hoverIndex = -1;
+        pendingLearn = null;
+        pendingForget = null;
+        closeShopDetail();
     }
 }
 
@@ -1040,6 +1061,14 @@ function onPointerDown(clientX, clientY) {
             hoverBtn = null;
             return;
         }
+        if (currentView === VIEW.MYSTERY) {
+            currentView = VIEW.MAIN;
+            pendingLearn = null;
+            pendingForget = null;
+            closeShopDetail();
+            hoverBtn = null;
+            return;
+        }
         if (questMod().isAdventureQuestRegisterPending()) {
             questMod().resetAdventureQuestState();
         }
@@ -1058,6 +1087,25 @@ function onPointerDown(clientX, clientY) {
 
     if (currentView === VIEW.COMMISSION_BOARD || currentView === VIEW.COMMISSION_MANAGE) {
         if (commissionMod().handlePlayerCommissionPointerDown(px, py, shopBridge, W, H)) return;
+        return;
+    }
+
+    if (currentView === VIEW.MYSTERY) {
+        const action = mysteryMod().handleMysteryClick(px, py);
+        if (action === 'back') {
+            currentView = VIEW.MAIN;
+            hoverIndex = -1;
+        } else if (action === 'exchange') {
+            mysteryMod().doMysteryExchange().then((data) => {
+                if (data.ok) {
+                    showToast('✅ 已獲得「神秘的女巫任務通行証」');
+                } else {
+                    showToast('❌ ' + (data.error || '兌換失敗'));
+                }
+            }).catch(() => {
+                showToast('❌ 網絡錯誤');
+            });
+        }
         return;
     }
 

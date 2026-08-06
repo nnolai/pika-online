@@ -2116,6 +2116,30 @@ export const MonsterDB = {
       }
     ]
   },
+  "witch_mystery_boss": {
+    "id": "099",
+    "name": "神秘的女巫",
+    "race": "人型",
+    "attributes": {
+      "wind": 5,
+      "fire": 5
+    },
+    "bp": {
+      "v": 180,
+      "s": 30,
+      "t": 35,
+      "q": 25,
+      "m": 40
+    },
+    "skillSlot": 8,
+    "drops": [
+      {
+        "itemId": 807,
+        "rate": 1,
+        "qty": 1
+      }
+    ]
+  },
   "boss_001": {
     "id": "011",
     "name": "第五層地下城守衛",

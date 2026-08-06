@@ -2,6 +2,7 @@ const SHOP_FILES = [
     'shop_bg.js', 'shop_qty.js', 'trade_shop_mutex.js',
     'shop_ui_shared.js', 'shop_detail_helpers.js', 'consign_shared.js', 'trade_shop_core.js',
     'hospital.js', 'weapon_shop.js', 'magic_shop.js', 'adventure_quest.js', 'player_commission.js', 'adventure_shop.js',
+    'mystery_quest.js', 'witch_skill_shop.js',
     'well_shop.js', 'item_shop.js', 'pet_consign.js', 'pet_shop.js', 'armor_shop.js', 'grocery_shop.js', 'bank_shop.js',
     'windmill_shop.js',
 ];
@@ -43,7 +44,7 @@ function validateShopRegistry(registry) {
     }
     const advShop = registry['adventure_shop.js'];
     const shopRev = advShop && advShop.ADVENTURE_SHOP_REVISION;
-    if (shopRev !== 3) {
+    if (shopRev !== 4) {
         bustModuleCache('adventure_shop.js outdated (rev=' + shopRev + ')');
         return false;
     }

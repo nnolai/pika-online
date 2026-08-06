@@ -56,6 +56,21 @@
         ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
     }
 
+    function drawStarShape(ctx, cx, cy, spikes, outerR, innerR) {
+        let rot = (Math.PI / 2) * 3;
+        const step = Math.PI / spikes;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - outerR);
+        for (let i = 0; i < spikes; i++) {
+            ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+            rot += step;
+            ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+            rot += step;
+        }
+        ctx.lineTo(cx, cy - outerR);
+        ctx.closePath();
+    }
+
     function drawFacet(ctx, points, fill, stroke) {
         ctx.beginPath();
         ctx.moveTo(points[0][0], points[0][1]);
@@ -639,6 +654,64 @@
         };
     }
 
+    // 神秘的女巫通行証 (scriptIconId 2320)
+    function drawWitchPass(ctx, size) {
+        paintDarkGrayBg(ctx, size);
+        const s = size / 48;
+        ctx.save();
+        ctx.scale(s, s);
+
+        // 尖帽剪影
+        ctx.fillStyle = '#1a0d3a';
+        ctx.beginPath();
+        ctx.moveTo(24, 4);
+        ctx.lineTo(32, 22);
+        ctx.lineTo(36, 22);
+        ctx.lineTo(40, 30);
+        ctx.lineTo(8, 30);
+        ctx.lineTo(12, 22);
+        ctx.lineTo(16, 22);
+        ctx.closePath();
+        ctx.fill();
+
+        // 帽子邊緣裝飾
+        ctx.strokeStyle = '#7b2fbe';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // 帽子星星
+        ctx.fillStyle = '#e0aaff';
+        drawStarShape(ctx, 24, 13, 5, 2.5, 1.2);
+        ctx.fill();
+
+        // 傳送門
+        ctx.beginPath();
+        ctx.arc(24, 38, 7, 0, Math.PI * 2);
+        ctx.fillStyle = '#4cc9f0';
+        ctx.globalAlpha = 0.3;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#4cc9f0';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // 門內符文
+        ctx.strokeStyle = 'rgba(76,201,240,0.8)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.arc(24, 38, 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(20, 38);
+        ctx.lineTo(28, 38);
+        ctx.moveTo(24, 34);
+        ctx.lineTo(24, 42);
+        ctx.stroke();
+
+        ctx.restore();
+        return true;
+    }
+
     function drawDungeonPass(ctx, itemId, info, size, sid) {
         const floor = resolveDungeonPassFloor(itemId, info, sid);
         const pal = passPalette(floor);
@@ -747,6 +820,8 @@
             ok = drawPetScalePotion(ctx, size, true);
         } else if (sid === 2407) {
             ok = drawPetScalePotion(ctx, size, false);
+        } else if (sid === 2320) {
+            ok = drawWitchPass(ctx, size);
         } else if (sid >= 2501 && sid <= 2556) {
             ok = drawPetBall(ctx, itemId, info, size);
             if (!ok) return null;

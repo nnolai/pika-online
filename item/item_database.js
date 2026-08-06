@@ -518,6 +518,20 @@ window.ITEM_DATABASE = {
         tradable: false,
         petScaleDelta: -0.5
     },
+    // 女巫通行証（一次性道具；用 item 11 20層通行証換取）
+    "807": {
+        name: "神秘的女巫任務通行証",
+        description: "神秘的女巫給予的通行証。使用後進入五層迷宮，挑戰神秘的女巫。一次性，不可交易。",
+        type: "token",
+        stackable: false,
+        maxStack: 1,
+        iconID: 0,
+        scriptIconId: 2320,
+        tradable: false,
+        price: 0,
+        consumeOnUse: true,
+        jumpTo: { mapId: 'map011', floor: 1, x: 5, y: 5 },
+    },
 };
 
 // 🌸 確保名稱雙重掛載

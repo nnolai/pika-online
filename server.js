@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_4_8_2026_3';
+const CLIENT_BUILD = 'ver_6_8_2026_3';
 
 const express = require('express');
 const https = require('https'); 
@@ -3137,7 +3137,7 @@ app.post('/rebirth', async (req, res) => {
 });
 
 app.post('/update-battle-result', async (req, res) => {
-    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses, equippedWeaponClass, hadPetDeployed } = req.body;
+    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses, equippedWeaponClass, hadPetDeployed, noDrops } = req.body;
     try {
         const result = await withTransaction(async ({ all, run }) => {
             const r = await all('SELECT id, level, exp, bp_points, bp_data FROM users WHERE username = ?', [username]);
@@ -3179,7 +3179,7 @@ app.post('/update-battle-result', async (req, res) => {
             );
 
             let lootGranted = [];
-            if (win && !fled) {
+            if (win && !fled && !req.body?.noDrops) {
                 const grants = buildSoloLootGrantList(kills, mdb, be);
                 if (grants.length) lootGranted = await grantStackableItems(username, grants, { all, run });
             }
@@ -5964,6 +5964,36 @@ app.post('/shop-exchange', async (req, res) => {
     } catch (err) {
         console.error('[API /shop-exchange]', err);
         res.status(500).json({ success: false, message: err.message || 'DB error' });
+    }
+});
+
+// --- 神秘的女巫任務換証 ---
+app.post('/api/mystery-quest-exchange', async (req, res) => {
+    const { charId } = req.body || {};
+    const cid = parseInt(charId, 10);
+    if (!cid) return res.status(400).json({ ok: false, error: '無效角色' });
+    try {
+        const result = await withTransaction(async ({ all, run }) => {
+            const userRows = await all('SELECT username FROM users WHERE id = ?', [cid]);
+            if (userRows.length === 0) return { ok: false, error: '找不到角色' };
+            const username = userRows[0].username;
+
+            const DUNGEON_PASS_ITEM = 11; // 20層通行証
+            const WITCH_PASS_ITEM = 807;   // 女巫通行証
+
+            const have = await countBagItemQty(all, username, DUNGEON_PASS_ITEM);
+            if (have < 1) return { ok: false, error: '需要至少一張「地下城20層通行証」' };
+
+            await lockBagItemRows(all, username, DUNGEON_PASS_ITEM);
+            await deductBagItemsQty(all, run, username, DUNGEON_PASS_ITEM, 1);
+            await addItemToBag(username, WITCH_PASS_ITEM, 1);
+
+            return { ok: true };
+        });
+        return res.json(result);
+    } catch (err) {
+        console.error('[mystery-quest-exchange]', err);
+        res.status(500).json({ ok: false, error: '伺服器錯誤' });
     }
 });
 

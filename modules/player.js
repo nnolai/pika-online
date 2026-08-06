@@ -285,7 +285,22 @@ export function updatePlayerMovement(timestamp) {
 // 🚀【第二階段】升級「觸發器」：一個能讀懂設計文檔的「情報官」
 export function checkEncounter() {
     const mapConfig = window.currentMapConfig;
-    if (!mapConfig || mapConfig.mapId !== 'map004' || !mapConfig.encounterTiers) return;
+    if (!mapConfig) return;
+
+    // map011：直接使用 map011Config.startBattle
+    if (mapConfig.mapId === 'map011' && typeof mapConfig.startBattle === 'function') {
+        const battleData = mapConfig.startBattle();
+        if (battleData?.enemies?.length) {
+            if (window.myCurrentParty?.leader && window.myCurrentParty.leader !== window.myId) return;
+            if (typeof window.startEncounterBattle === 'function') {
+                // startEncounterBattle(encounter, tierInfo) — 兩者都傳同樣結構
+                window.startEncounterBattle(battleData, battleData);
+            }
+        }
+        return;
+    }
+
+    if (mapConfig.mapId !== 'map004' || !mapConfig.encounterTiers) return;
 
     const level = mapConfig.currentLevel;
     let tierInfo = null;
