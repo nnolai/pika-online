@@ -7,7 +7,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="pika-client-build" content="ver_6_8_2026_3">
+    <meta name="pika-client-build" content="ver_8_8_2026_2">
     <meta name="pika-api-base" content="https://molai.mycloudnas.com:3001">
     <title>Pika Online - 模組化 Mode 7 版本</title>
     <link rel="icon" href="favicon.ico">
@@ -470,6 +470,7 @@
 
         async function bootGameScripts() {
             var steps = [
+                ['script', 'item/accessory_stats.js'],
                 ['script', 'item/item_database.js'],
                 ['script', 'item/pet_command_patch.js'],
                 ['script', 'item/pet_refinement_from_commands.js'],

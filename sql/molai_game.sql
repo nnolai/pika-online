@@ -42,7 +42,20 @@ CREATE TABLE `Player_Inventory` (
   `ext_tgh` int(11) DEFAULT 0,
   `ext_agi` int(11) DEFAULT 0,
   `ext_mag` int(11) DEFAULT 0,
-  `creator_name` varchar(255) DEFAULT 'System'
+  `creator_name` varchar(255) DEFAULT 'System',
+  `acc_quality` tinyint(4) DEFAULT 0,
+  `acc_level` tinyint(4) DEFAULT 1,
+  `crit_rate` int(11) DEFAULT 0,
+  `crit_dmg` int(11) DEFAULT 0,
+  `hit_rate` int(11) DEFAULT 0,
+  `evade_rate` int(11) DEFAULT 0,
+  `ctr_rate` int(11) DEFAULT 0,
+  `hp_regen` int(11) DEFAULT 0,
+  `bon_vit` int(11) DEFAULT 0,
+  `bon_str` int(11) DEFAULT 0,
+  `bon_tgh` int(11) DEFAULT 0,
+  `bon_agi` int(11) DEFAULT 0,
+  `bon_mag` int(11) DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 --

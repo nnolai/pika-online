@@ -677,6 +677,44 @@ function getEquippedHeadBattleBonus() {
     };
 }
 
+function getEquippedAccBattleBonus() {
+    const slots = ['acc1', 'acc2', 'acc3', 'acc4'];
+    const rows = [];
+    for (const key of slots) {
+        const eq = window.playerEquipment?.[key];
+        if (!eq) continue;
+        rows.push({
+            item_id: eq.id,
+            id: eq.id,
+            stats: eq.stats,
+            atk: eq.stats?.atk,
+            def: eq.stats?.def,
+            ext_agi: eq.stats?.agi,
+            ext_tgh: eq.stats?.hp,
+            ext_mag: eq.stats?.mp,
+            bon_vit: eq.stats?.vit,
+            bon_str: eq.stats?.str,
+            bon_tgh: eq.stats?.tgh,
+            bon_agi: eq.stats?.agi,
+            bon_mag: eq.stats?.mag,
+            hit_rate: eq.stats?.hit,
+            crit_rate: eq.stats?.crit,
+            ctr_rate: eq.stats?.ctr,
+            evade_rate: eq.stats?.evade,
+            crit_dmg: eq.stats?.critDmg,
+            hp_regen: eq.stats?.hpRegen,
+            acc_level: eq.accLevel ?? eq.stats?.accLevel,
+            acc_quality: eq.accQuality ?? eq.stats?.accQuality,
+        });
+    }
+    const w = window.WeaponInstanceStats;
+    if (w?.sumAccessoryBonuses) return w.sumAccessoryBonuses(rows);
+    if (window.AccessoryStats?.sumAccessoryBonusesFromRows) {
+        return window.AccessoryStats.sumAccessoryBonusesFromRows(rows);
+    }
+    return { atk: 0, def: 0, agi: 0, hp: 0, mp: 0, hit: 0, crit: 0, ctr: 0, evade: 0, critDmg: 0, hpRegen: 0 };
+}
+
 function applyWeaponBonusesToBattleUnit(unit, bonus) {
     if (!unit || !bonus) return unit;
     unit.atk = (Number(unit.atk) || 0) + (Number(bonus.atk) || 0);
@@ -711,6 +749,34 @@ function applyHeadBonusesToBattleUnit(unit, bonus) {
     unit.maxMp = (Number(unit.maxMp) || 0) + mpBonus;
     unit.mp = (Number(unit.mp) || 0) + mpBonus;
     unit.curMp = (Number(unit.curMp) || 0) + mpBonus;
+    return unit;
+}
+
+function applyAccessoryBonusesToBattleUnit(unit, bonus) {
+    const w = window.WeaponInstanceStats;
+    if (w?.applyAccessoryBonusesToUnit) return w.applyAccessoryBonusesToUnit(unit, bonus);
+    if (!unit || !bonus) return unit;
+    unit.atk = (Number(unit.atk) || 0) + (Number(bonus.atk) || 0);
+    unit.def = (Number(unit.def) || 0) + (Number(bonus.def) || 0);
+    unit.agi = (Number(unit.agi) || 0) + (Number(bonus.agi) || 0);
+    unit.hitBonus = (Number(unit.hitBonus) || 0) + (Number(bonus.hit) || 0);
+    unit.critBonus = (Number(unit.critBonus) || 0) + (Number(bonus.crit) || 0);
+    unit.ctrBonus = (Number(unit.ctrBonus) || 0) + (Number(bonus.ctr) || 0);
+    unit.evadeBonus = (Number(unit.evadeBonus) || 0) + (Number(bonus.evade) || 0);
+    unit.critDmgBonus = (Number(unit.critDmgBonus) || 0) + (Number(bonus.critDmg) || 0);
+    unit.hpRegen = (Number(unit.hpRegen) || 0) + (Number(bonus.hpRegen) || 0);
+    const hpBonus = Number(bonus.hp) || 0;
+    const mpBonus = Number(bonus.mp) || 0;
+    if (hpBonus) {
+        unit.maxHp = (Number(unit.maxHp) || 0) + hpBonus;
+        if (unit.curHp != null) unit.curHp = Math.min((Number(unit.curHp) || 0) + hpBonus, unit.maxHp);
+        else unit.hp = (Number(unit.hp) || 0) + hpBonus;
+    }
+    if (mpBonus) {
+        unit.maxMp = (Number(unit.maxMp) || 0) + mpBonus;
+        if (unit.curMp != null) unit.curMp = Math.min((Number(unit.curMp) || 0) + mpBonus, unit.maxMp);
+        else unit.mp = (Number(unit.mp) || 0) + mpBonus;
+    }
     return unit;
 }
 
@@ -1629,6 +1695,7 @@ export class GameController {
         const localArmorBonus = getEquippedArmorBattleBonus();
         const localFeetBonus = getEquippedFeetBattleBonus();
         const localHeadBonus = getEquippedHeadBattleBonus();
+        const localAccBonus = getEquippedAccBattleBonus();
 
         if (this.partyBattle && Array.isArray(this.tierInfo?.units) && this.tierInfo.units.length > 0) {
             this.tierInfo.units.forEach(ud => {
@@ -1698,6 +1765,7 @@ export class GameController {
                     applyArmorBonusesToBattleUnit(unit, localArmorBonus);
                     applyFeetBonusesToBattleUnit(unit, localFeetBonus);
                     applyHeadBonusesToBattleUnit(unit, localHeadBonus);
+                    applyAccessoryBonusesToBattleUnit(unit, localAccBonus);
                     unit.weaponClass = member?.equippedWeaponClass || member?.weaponClass || resolveEquippedWeaponClass();
                 } else if (member?.equippedWeaponClass || member?.weaponClass) {
                     unit.weaponClass = member.equippedWeaponClass || member.weaponClass;
@@ -1722,6 +1790,7 @@ export class GameController {
             applyArmorBonusesToBattleUnit(unit, localArmorBonus);
             applyFeetBonusesToBattleUnit(unit, localFeetBonus);
             applyHeadBonusesToBattleUnit(unit, localHeadBonus);
+            applyAccessoryBonusesToBattleUnit(unit, localAccBonus);
             unit.weaponClass = resolveEquippedWeaponClass();
             applyRefinementBonusesToUnit(unit, masterySkills);
             this.initUnitPos3D(unit, true);
@@ -2249,8 +2318,38 @@ export class GameController {
         this.units.forEach(u => { u.isDefending = false; u.isFleeing = false; });
         tickCounterStanceRound(this.units);
         tickDodgeStanceRound(this.units);
+        if (isNewTurn) this.applyAccessoryHpRegenForTurn();
         
         this.nextUnitDecision();
+    }
+
+    applyAccessoryHpRegenForTurn() {
+        for (const unit of this.units || []) {
+            if (!unit?.isHero || !unit.alive) continue;
+            const amount = Math.floor(Number(unit.hpRegen) || 0);
+            if (amount <= 0) continue;
+            const maxHp = Number(unit.maxHp) || 0;
+            const before = Number(unit.curHp ?? unit.hp) || 0;
+            if (before <= 0 || before >= maxHp) continue;
+            const after = Math.min(maxHp, before + amount);
+            const healed = after - before;
+            if (healed <= 0) continue;
+            unit.curHp = after;
+            if (unit.hp != null) unit.hp = after;
+            try {
+                if (this.fxManager?.damageTexts && typeof this.fxManager._createDamageText === 'function') {
+                    const x = unit.screenX ?? unit.x ?? 400;
+                    const y = (unit.screenY ?? unit.y ?? 300) - 40;
+                    const txt = this.fxManager._createDamageText(x, y, `+${healed}`);
+                    if (txt) {
+                        txt.color = '#33cc66';
+                        this.fxManager.damageTexts.push(txt);
+                    }
+                } else if (this.renderer?.showFloatingText) {
+                    this.renderer.showFloatingText(unit, `+${healed}`, '#33cc66');
+                }
+            } catch (_) { /* ignore VFX errors */ }
+        }
     }
 
     beginNewDecisionRound() {
@@ -7565,6 +7664,10 @@ export class GameController {
                             equippedWeaponClass: resolveEquippedWeaponClass(),
                             hadPetDeployed,
                             noDrops: !!this.noDrops,
+                            currentFloor: Number(this.tierInfo?.level)
+                                || Number(window.player?.map004Level)
+                                || Number(window.player?.floor)
+                                || 1,
                         })
                     });
                     const resData = await response.json();

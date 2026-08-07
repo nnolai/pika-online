@@ -44,6 +44,96 @@ export const MonsterDB = {
         "itemId": 201,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -89,6 +179,96 @@ export const MonsterDB = {
       {
         "itemId": 202,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -136,6 +316,96 @@ export const MonsterDB = {
         "itemId": 203,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -159,6 +429,96 @@ export const MonsterDB = {
       {
         "itemId": 204,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -184,6 +544,96 @@ export const MonsterDB = {
         "itemId": 205,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -206,6 +656,96 @@ export const MonsterDB = {
       {
         "itemId": 206,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -231,6 +771,96 @@ export const MonsterDB = {
         "itemId": 207,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -254,6 +884,96 @@ export const MonsterDB = {
       {
         "itemId": 208,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -279,6 +999,96 @@ export const MonsterDB = {
         "itemId": 209,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -302,6 +1112,96 @@ export const MonsterDB = {
       {
         "itemId": 210,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -327,6 +1227,96 @@ export const MonsterDB = {
         "itemId": 211,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -351,6 +1341,96 @@ export const MonsterDB = {
         "itemId": 212,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -373,6 +1453,96 @@ export const MonsterDB = {
       {
         "itemId": 213,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -398,6 +1568,96 @@ export const MonsterDB = {
         "itemId": 214,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -422,6 +1682,96 @@ export const MonsterDB = {
         "itemId": 215,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -445,6 +1795,96 @@ export const MonsterDB = {
       {
         "itemId": 216,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -492,6 +1932,96 @@ export const MonsterDB = {
         "itemId": 217,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -516,6 +2046,96 @@ export const MonsterDB = {
         "itemId": 218,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -539,6 +2159,96 @@ export const MonsterDB = {
       {
         "itemId": 219,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -585,6 +2295,96 @@ export const MonsterDB = {
         "itemId": 220,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -609,6 +2409,96 @@ export const MonsterDB = {
         "itemId": 221,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -631,6 +2521,96 @@ export const MonsterDB = {
       {
         "itemId": 222,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -656,6 +2636,96 @@ export const MonsterDB = {
         "itemId": 223,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -679,6 +2749,96 @@ export const MonsterDB = {
       {
         "itemId": 224,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -704,6 +2864,96 @@ export const MonsterDB = {
         "itemId": 225,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -727,6 +2977,96 @@ export const MonsterDB = {
       {
         "itemId": 226,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -752,6 +3092,96 @@ export const MonsterDB = {
         "itemId": 227,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -776,6 +3206,96 @@ export const MonsterDB = {
         "itemId": 228,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -798,6 +3318,96 @@ export const MonsterDB = {
       {
         "itemId": 229,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -823,6 +3433,96 @@ export const MonsterDB = {
         "itemId": 230,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -846,6 +3546,96 @@ export const MonsterDB = {
       {
         "itemId": 231,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -871,6 +3661,96 @@ export const MonsterDB = {
         "itemId": 232,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -893,6 +3773,96 @@ export const MonsterDB = {
       {
         "itemId": 233,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -918,6 +3888,96 @@ export const MonsterDB = {
         "itemId": 234,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -941,6 +4001,96 @@ export const MonsterDB = {
       {
         "itemId": 235,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -966,6 +4116,96 @@ export const MonsterDB = {
         "itemId": 236,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -989,6 +4229,96 @@ export const MonsterDB = {
       {
         "itemId": 237,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -1014,6 +4344,96 @@ export const MonsterDB = {
         "itemId": 238,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -1037,6 +4457,96 @@ export const MonsterDB = {
       {
         "itemId": 239,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -1062,6 +4572,96 @@ export const MonsterDB = {
         "itemId": 240,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -1084,6 +4684,96 @@ export const MonsterDB = {
       {
         "itemId": 241,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -1109,6 +4799,96 @@ export const MonsterDB = {
         "itemId": 242,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -1132,6 +4912,96 @@ export const MonsterDB = {
       {
         "itemId": 243,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -1157,6 +5027,96 @@ export const MonsterDB = {
         "itemId": 244,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -1180,6 +5140,96 @@ export const MonsterDB = {
       {
         "itemId": 245,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -1205,6 +5255,96 @@ export const MonsterDB = {
         "itemId": 246,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -1227,6 +5367,96 @@ export const MonsterDB = {
       {
         "itemId": 247,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -1251,6 +5481,96 @@ export const MonsterDB = {
         "itemId": 248,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -1273,6 +5593,96 @@ export const MonsterDB = {
       {
         "itemId": 249,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -1299,6 +5709,96 @@ export const MonsterDB = {
       {
         "itemId": 250,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -1346,6 +5846,96 @@ export const MonsterDB = {
         "itemId": 251,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -1369,6 +5959,96 @@ export const MonsterDB = {
       {
         "itemId": 252,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -1394,6 +6074,96 @@ export const MonsterDB = {
         "itemId": 253,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -1417,6 +6187,96 @@ export const MonsterDB = {
       {
         "itemId": 254,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -1442,6 +6302,96 @@ export const MonsterDB = {
         "itemId": 255,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
+        "qty": 1
       }
     ]
   },
@@ -1465,6 +6415,96 @@ export const MonsterDB = {
       {
         "itemId": 256,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.001667,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.016667,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.006667,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.001667,
         "qty": 1
       }
     ]
@@ -2116,30 +7156,6 @@ export const MonsterDB = {
       }
     ]
   },
-  "witch_mystery_boss": {
-    "id": "099",
-    "name": "神秘的女巫",
-    "race": "人型",
-    "attributes": {
-      "wind": 5,
-      "fire": 5
-    },
-    "bp": {
-      "v": 180,
-      "s": 30,
-      "t": 35,
-      "q": 25,
-      "m": 40
-    },
-    "skillSlot": 8,
-    "drops": [
-      {
-        "itemId": 807,
-        "rate": 1,
-        "qty": 1
-      }
-    ]
-  },
   "boss_001": {
     "id": "011",
     "name": "第五層地下城守衛",
@@ -2160,6 +7176,156 @@ export const MonsterDB = {
       {
         "itemId": 8,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
         "qty": 1
       }
     ]
@@ -2207,6 +7373,156 @@ export const MonsterDB = {
         "itemId": 9,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
+        "qty": 1
       }
     ]
   },
@@ -2230,6 +7546,156 @@ export const MonsterDB = {
       {
         "itemId": 10,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
         "qty": 1
       }
     ]
@@ -2277,6 +7743,156 @@ export const MonsterDB = {
         "itemId": 11,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
+        "qty": 1
       }
     ]
   },
@@ -2322,6 +7938,156 @@ export const MonsterDB = {
       {
         "itemId": 12,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
         "qty": 1
       }
     ]
@@ -2369,6 +8135,156 @@ export const MonsterDB = {
         "itemId": 13,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
+        "qty": 1
       }
     ]
   },
@@ -2393,6 +8309,156 @@ export const MonsterDB = {
       {
         "itemId": 14,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
         "qty": 1
       }
     ]
@@ -2419,6 +8485,156 @@ export const MonsterDB = {
         "itemId": 15,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
+        "qty": 1
       }
     ]
   },
@@ -2444,6 +8660,156 @@ export const MonsterDB = {
         "itemId": 16,
         "rate": 1,
         "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
+        "qty": 1
       }
     ]
   },
@@ -2467,6 +8833,156 @@ export const MonsterDB = {
       {
         "itemId": 17,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
         "qty": 1
       }
     ]
@@ -2492,6 +9008,156 @@ export const MonsterDB = {
       {
         "itemId": 18,
         "rate": 1,
+        "qty": 1
+      },
+      {
+        "itemId": 901,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 902,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 903,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 904,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 905,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 906,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 907,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 908,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 909,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 910,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 911,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 912,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 913,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 914,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 915,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 916,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 917,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 918,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 919,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 920,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 921,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 922,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 923,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 924,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 925,
+        "rate": 0.003333,
+        "qty": 1
+      },
+      {
+        "itemId": 926,
+        "rate": 0.033333,
+        "qty": 1
+      },
+      {
+        "itemId": 927,
+        "rate": 0.025,
+        "qty": 1
+      },
+      {
+        "itemId": 928,
+        "rate": 0.013333,
+        "qty": 1
+      },
+      {
+        "itemId": 929,
+        "rate": 0.008333,
+        "qty": 1
+      },
+      {
+        "itemId": 930,
+        "rate": 0.003333,
         "qty": 1
       }
     ]

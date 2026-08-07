@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_6_8_2026_3';
+const CLIENT_BUILD = 'ver_8_8_2026_2';
 
 const express = require('express');
 const https = require('https'); 
@@ -31,6 +31,7 @@ const {
     sumWeaponBonuses,
     applyWeaponBonusesToUnit,
 } = require('./item/weapon_instance_stats.js');
+const AccessoryStats = require('./item/accessory_stats.js');
 const craftCfg = require('./skill/weapon_craft_config.js');
 const armorCraftCfg = require('./skill/armor_craft_config.js');
 const potionCraftCfg = require('./skill/potion_craft_config.js');
@@ -155,19 +156,33 @@ async function resolveCharPersistentStats(charId, bp, storedHp, storedMp, txDb =
     });
 }
 
-/** 頭部 (21) + 飾品 (25–28) 的 HP/MP 加成（ext_tgh=HP, ext_mag=MP） */
+/** 頭部 (21) + 飾品 (25–28) 的 HP/MP 加成（ext_tgh/ext_mag 或飾物 bon_*） */
 async function loadEquippedHpMpBonuses(username, txDb = null) {
     if (!username) return { hp: 0, mp: 0 };
     const query = txDb?.all || dbAll;
     const rows = await query(
-        'SELECT ext_tgh, ext_mag FROM Player_Inventory WHERE username = ? AND slot_id IN (21, 25, 26, 27, 28)',
+        `SELECT item_id, ext_tgh, ext_mag, bon_vit, bon_str, bon_tgh, bon_agi, bon_mag
+         FROM Player_Inventory WHERE username = ? AND slot_id IN (21, 25, 26, 27, 28)`,
         [username]
     );
     let hp = 0;
     let mp = 0;
     for (const row of rows) {
-        hp += Number(row.ext_tgh) || 0;
-        mp += Number(row.ext_mag) || 0;
+        const itemId = Number(row.item_id);
+        if (AccessoryStats.isAccessoryLootId(itemId)) {
+            const flat = AccessoryStats.bpBonusesToCombatFlat({
+                vit: Number(row.bon_vit) || 0,
+                str: Number(row.bon_str) || 0,
+                tgh: Number(row.bon_tgh) || 0,
+                agi: Number(row.bon_agi) || 0,
+                mag: Number(row.bon_mag) || 0,
+            });
+            hp += flat.hp;
+            mp += flat.mp;
+        } else {
+            hp += Number(row.ext_tgh) || 0;
+            mp += Number(row.ext_mag) || 0;
+        }
     }
     return { hp, mp };
 }
@@ -1841,8 +1856,12 @@ async function deductBagItem(all, run, username, itemId, qty = 1) {
     return { success: true, instanceId: instId, quantity: qty };
 }
 
-function getItemSellPrice(itemId) {
+function getItemSellPrice(itemId, invRow = null) {
     const id = parseInt(itemId, 10);
+    if (AccessoryStats.isAccessoryLootId(id)) {
+        const level = Number(invRow?.acc_level) || 1;
+        return AccessoryStats.computeAccessorySellPrice(id, level);
+    }
     const meta = ITEM_STACK_META[id];
     if (meta?.price != null) return meta.price;
     const db = loadItemDatabase();
@@ -2078,8 +2097,84 @@ function mergeLootGrants(grantMap, drops) {
 function formatLootGranted(grantMap) {
     return Object.entries(grantMap).map(([itemId, qty]) => {
         const id = parseInt(itemId, 10);
-        return { itemId: id, qty, name: getItemDisplayName(id), iconID: getItemDisplayIconId(id) };
+        const def = getItemDef(id) || {};
+        const entry = {
+            itemId: id,
+            qty,
+            name: getItemDisplayName(id),
+            iconID: getItemDisplayIconId(id),
+        };
+        if (def.iconPath) entry.iconPath = def.iconPath;
+        return entry;
     });
+}
+
+function splitLootGrants(grants) {
+    const stackable = [];
+    const accessories = [];
+    for (const g of grants || []) {
+        if (!g?.itemId || g.qty <= 0) continue;
+        if (AccessoryStats.isAccessoryLootId(g.itemId)) {
+            for (let i = 0; i < g.qty; i++) accessories.push(g.itemId);
+        } else {
+            stackable.push(g);
+        }
+    }
+    return { stackable, accessories };
+}
+
+async function grantAccessoryInstance(username, rawItemId, floor, tx) {
+    const { all, run } = tx;
+    const slot = await findEmptyBagSlot(all, username);
+    if (slot == null) {
+        console.warn('[grantAccessoryInstance] inventory full:', username);
+        return null;
+    }
+    const clampedId = AccessoryStats.clampAccessoryItemId(rawItemId, floor);
+    const level = AccessoryStats.rollAccessoryLevel(floor);
+    const quality = AccessoryStats.getQualityIndexById(clampedId);
+    const stats = AccessoryStats.computeAccessoryStatsForItem(clampedId, level);
+    const cols = AccessoryStats.accessoryStatsToDbColumns(stats, quality, level);
+    const itemDef = getItemDef(clampedId);
+    const maxDur = itemDef?.durability ?? 80;
+    const ins = await run(
+        `INSERT INTO Player_Inventory (
+            username, item_id, slot_id, quantity, current_dur, max_dur,
+            atk, def, ext_mag, ext_str, ext_tgh, ext_agi, ext_vit,
+            acc_quality, acc_level, crit_rate, crit_dmg, hit_rate, evade_rate, ctr_rate, hp_regen,
+            bon_vit, bon_str, bon_tgh, bon_agi, bon_mag
+         ) VALUES (?, ?, ?, 1, ?, ?, 0, 0, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+            username, clampedId, slot, maxDur, maxDur,
+            cols.acc_quality, cols.acc_level, cols.crit_rate, cols.crit_dmg,
+            cols.hit_rate, cols.evade_rate, cols.ctr_rate, cols.hp_regen,
+            cols.bon_vit, cols.bon_str, cols.bon_tgh, cols.bon_agi, cols.bon_mag,
+        ]
+    );
+    return {
+        itemId: clampedId,
+        qty: 1,
+        name: AccessoryStats.accessoryDisplayName(clampedId, level),
+        iconID: itemDef?.iconID ?? 74,
+        iconPath: itemDef?.iconPath || AccessoryStats.accessoryIconPathForId(clampedId),
+        accLevel: level,
+        accQuality: quality,
+        instanceId: ins.lastID,
+        slotId: slot,
+    };
+}
+
+async function grantBattleLoot(username, grants, floor, tx) {
+    const { stackable, accessories } = splitLootGrants(grants);
+    let lootGranted = [];
+    if (stackable.length) {
+        lootGranted = await grantStackableItems(username, stackable, tx);
+    }
+    for (const itemId of accessories) {
+        const granted = await grantAccessoryInstance(username, itemId, floor, tx);
+        if (granted) lootGranted.push(granted);
+    }
+    return lootGranted;
 }
 
 async function grantStackableItems(username, grants, tx) {
@@ -2403,6 +2498,28 @@ async function initializeDatabase() {
         await dbPromise.query(`ALTER TABLE Player_Skills ADD INDEX IF NOT EXISTS idx_char_skill (char_id, skill_id)`);
 await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_user_slot (username, slot_id)`);
 await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_user_item (username, item_id)`);
+        const ACC_INV_COLS = [
+            ['acc_quality', 'TINYINT DEFAULT 0'],
+            ['acc_level', 'TINYINT DEFAULT 1'],
+            ['crit_rate', 'INT DEFAULT 0'],
+            ['crit_dmg', 'INT DEFAULT 0'],
+            ['hit_rate', 'INT DEFAULT 0'],
+            ['evade_rate', 'INT DEFAULT 0'],
+            ['ctr_rate', 'INT DEFAULT 0'],
+            ['hp_regen', 'INT DEFAULT 0'],
+            ['bon_vit', 'INT DEFAULT 0'],
+            ['bon_str', 'INT DEFAULT 0'],
+            ['bon_tgh', 'INT DEFAULT 0'],
+            ['bon_agi', 'INT DEFAULT 0'],
+            ['bon_mag', 'INT DEFAULT 0'],
+        ];
+        for (const [col, def] of ACC_INV_COLS) {
+            try {
+                await dbPromise.query(`ALTER TABLE Player_Inventory ADD COLUMN ${col} ${def}`);
+            } catch (err) {
+                if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+            }
+        }
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS scale DECIMAL(3,2) NOT NULL DEFAULT 1.00`);
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS skin VARCHAR(64) DEFAULT NULL`);
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS monster_attrs_json TEXT DEFAULT NULL`);
@@ -3137,7 +3254,7 @@ app.post('/rebirth', async (req, res) => {
 });
 
 app.post('/update-battle-result', async (req, res) => {
-    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses, equippedWeaponClass, hadPetDeployed, noDrops } = req.body;
+    const { username, expGained, currentHp, currentMp, fled, kills, win, skillUses, equippedWeaponClass, hadPetDeployed, noDrops, currentFloor } = req.body;
     try {
         const result = await withTransaction(async ({ all, run }) => {
             const r = await all('SELECT id, level, exp, bp_points, bp_data FROM users WHERE username = ?', [username]);
@@ -3181,7 +3298,8 @@ app.post('/update-battle-result', async (req, res) => {
             let lootGranted = [];
             if (win && !fled && !req.body?.noDrops) {
                 const grants = buildSoloLootGrantList(kills, mdb, be);
-                if (grants.length) lootGranted = await grantStackableItems(username, grants, { all, run });
+                const floor = Math.max(1, Number(currentFloor) || 1);
+                if (grants.length) lootGranted = await grantBattleLoot(username, grants, floor, { all, run });
             }
 
             let skillExpReport = [];
@@ -4376,7 +4494,7 @@ app.post('/shop-sell', async (req, res) => {
             const slot = Number(row.slot_id);
             if (slot < 0 || slot > 19) return { success: false, message: '請先卸下裝備再出售' };
             const itemId = Number(row.item_id);
-            const unitPrice = getItemSellPrice(itemId);
+            const unitPrice = getItemSellPrice(itemId, row);
             if (unitPrice == null) return { success: false, message: '此物品無法出售' };
             const have = Number(row.quantity) || 1;
             if (qty > have) return { success: false, message: '數量不足' };
@@ -8886,6 +9004,7 @@ async function startPartyEncounterBattle(leaderSocket, party, tierInfo) {
         battleId, partyId, recipients, partyUnits, tierInfo,
         enemies, unitState: units, kills: [], commands: {}, skillUses: {}, round: 1,
         timeoutId: null, finalizing: false,
+        currentFloor: Math.max(1, Number(tierInfo?.level) || 1),
     };
     startBattleAnimationPhase(session);
     partyBattleSessions.set(battleId, session);
@@ -10553,7 +10672,8 @@ async function settlePartyBattleExp(session, win) {
                                 itemId: parseInt(itemId, 10),
                                 qty,
                             }));
-                            lootItems = await grantStackableItems(username, grants, { all, run });
+                            const floor = Math.max(1, Number(session.currentFloor) || Number(session.floor) || 1);
+                            lootItems = await grantBattleLoot(username, grants, floor, { all, run });
                         }
                     }
 

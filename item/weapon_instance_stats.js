@@ -290,6 +290,50 @@ function applyHeadBonusesToUnit(unit, bonus) {
     return unit;
 }
 
+function sumAccessoryBonuses(accRowsOrStatsList) {
+    if (typeof require !== 'undefined') {
+        try {
+            const Acc = require('./accessory_stats.js');
+            const rows = Array.isArray(accRowsOrStatsList) ? accRowsOrStatsList : [];
+            return Acc.sumAccessoryBonusesFromRows(rows);
+        } catch (_) { /* browser */ }
+    }
+    if (typeof window !== 'undefined' && window.AccessoryStats) {
+        const rows = Array.isArray(accRowsOrStatsList) ? accRowsOrStatsList : [];
+        return window.AccessoryStats.sumAccessoryBonusesFromRows(rows);
+    }
+    return {
+        atk: 0, def: 0, agi: 0, hp: 0, mp: 0,
+        hit: 0, crit: 0, ctr: 0, evade: 0, critDmg: 0, hpRegen: 0,
+    };
+}
+
+function applyAccessoryBonusesToUnit(unit, bonus) {
+    if (!unit || !bonus) return unit;
+    unit.atk = (Number(unit.atk) || 0) + (Number(bonus.atk) || 0);
+    unit.def = (Number(unit.def) || 0) + (Number(bonus.def) || 0);
+    unit.agi = (Number(unit.agi) || 0) + (Number(bonus.agi) || 0);
+    unit.hitBonus = (Number(unit.hitBonus) || 0) + (Number(bonus.hit) || 0);
+    unit.critBonus = (Number(unit.critBonus) || 0) + (Number(bonus.crit) || 0);
+    unit.ctrBonus = (Number(unit.ctrBonus) || 0) + (Number(bonus.ctr) || 0);
+    unit.evadeBonus = (Number(unit.evadeBonus) || 0) + (Number(bonus.evade) || 0);
+    unit.critDmgBonus = (Number(unit.critDmgBonus) || 0) + (Number(bonus.critDmg) || 0);
+    unit.hpRegen = (Number(unit.hpRegen) || 0) + (Number(bonus.hpRegen) || 0);
+    const hpBonus = Number(bonus.hp) || 0;
+    const mpBonus = Number(bonus.mp) || 0;
+    if (hpBonus) {
+        unit.maxHp = (Number(unit.maxHp) || Number(unit.hp) || Number(unit.curHp) || 0) + hpBonus;
+        if (unit.hp != null) unit.hp = (Number(unit.hp) || 0) + hpBonus;
+        if (unit.curHp != null) unit.curHp = (Number(unit.curHp) || 0) + hpBonus;
+    }
+    if (mpBonus) {
+        unit.maxMp = (Number(unit.maxMp) || Number(unit.mp) || Number(unit.curMp) || 0) + mpBonus;
+        if (unit.mp != null) unit.mp = (Number(unit.mp) || 0) + mpBonus;
+        if (unit.curMp != null) unit.curMp = (Number(unit.curMp) || 0) + mpBonus;
+    }
+    return unit;
+}
+
 const api = {
     STAT_DB_MAP,
     WEAPON_ITEM_META,
@@ -304,10 +348,12 @@ const api = {
     sumArmorBonuses,
     sumFeetBonuses,
     sumHeadBonuses,
+    sumAccessoryBonuses,
     applyWeaponBonusesToUnit,
     applyArmorBonusesToUnit,
     applyFeetBonusesToUnit,
     applyHeadBonusesToUnit,
+    applyAccessoryBonusesToUnit,
     formatStatsRangePreview,
     formatRolledStats,
     truncateText,

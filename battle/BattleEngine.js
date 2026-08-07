@@ -890,12 +890,13 @@ export function computeDamage(attacker, target, isDefending, rng = Math.random, 
     return dmg;
 }
 
-/** 暴擊：ATK×1.5 後再走現有減防公式 */
+/** 暴擊：ATK×(1.5 + critDmgBonus%) 後再走現有減防公式 */
 export function computeDamageWithCrit(attacker, target, isDefending, rng = Math.random, forceCrit = false, dmgOptions = {}) {
     const effectiveAttacker = boostAttackerAtkForDamage(attacker, target, dmgOptions);
     const isCrit = forceCrit || rollCrit(attacker, rng);
+    const critMult = CRIT_ATK_MULT + (Number(attacker?.critDmgBonus) || 0) / 100;
     const boosted = isCrit
-        ? { ...effectiveAttacker, atk: Math.floor((effectiveAttacker.atk || 0) * CRIT_ATK_MULT) }
+        ? { ...effectiveAttacker, atk: Math.floor((effectiveAttacker.atk || 0) * critMult) }
         : effectiveAttacker;
     return { dmg: computeDamage(boosted, target, isDefending, rng, { ...dmgOptions, skipPhysicalElement: true }), isCrit };
 }

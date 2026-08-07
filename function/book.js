@@ -1114,7 +1114,39 @@ function initBookSystem() {
 
         getEquippedAccBonuses: function() {
             const slots = ['acc1', 'acc2', 'acc3', 'acc4'];
-            const out = { atk: 0, def: 0, agi: 0, hp: 0, mp: 0 };
+            const rows = [];
+            for (const key of slots) {
+                const eq = window.playerEquipment && window.playerEquipment[key];
+                if (!eq) continue;
+                rows.push({
+                    item_id: eq.id,
+                    id: eq.id,
+                    stats: eq.stats,
+                    atk: eq.stats && eq.stats.atk,
+                    def: eq.stats && eq.stats.def,
+                    ext_agi: eq.stats && eq.stats.agi,
+                    ext_tgh: eq.stats && eq.stats.hp,
+                    ext_mag: eq.stats && eq.stats.mp,
+                    bon_vit: eq.stats && eq.stats.vit,
+                    bon_str: eq.stats && eq.stats.str,
+                    bon_tgh: eq.stats && eq.stats.tgh,
+                    bon_agi: eq.stats && eq.stats.agi,
+                    bon_mag: eq.stats && eq.stats.mag,
+                    hit_rate: eq.stats && eq.stats.hit,
+                    crit_rate: eq.stats && eq.stats.crit,
+                    ctr_rate: eq.stats && eq.stats.ctr,
+                    evade_rate: eq.stats && eq.stats.evade,
+                    crit_dmg: eq.stats && eq.stats.critDmg,
+                    hp_regen: eq.stats && eq.stats.hpRegen,
+                });
+            }
+            if (window.WeaponInstanceStats && window.WeaponInstanceStats.sumAccessoryBonuses) {
+                return window.WeaponInstanceStats.sumAccessoryBonuses(rows);
+            }
+            if (window.AccessoryStats && window.AccessoryStats.sumAccessoryBonusesFromRows) {
+                return window.AccessoryStats.sumAccessoryBonusesFromRows(rows);
+            }
+            const out = { atk: 0, def: 0, agi: 0, hp: 0, mp: 0, hit: 0, crit: 0, ctr: 0, evade: 0, critDmg: 0, hpRegen: 0 };
             for (const key of slots) {
                 const eq = window.playerEquipment && window.playerEquipment[key];
                 if (!eq || !eq.stats) continue;
@@ -1174,10 +1206,10 @@ function initBookSystem() {
             const refAgi = 40;
             const hitRefBonus = this.getRefinementHitBonus();
             const evadeRefBonus = this.getRefinementEvadeBonus() + armor.evade;
-            const hitVsRef = this.calcPhysicalHitRate(agi, refAgi, 0, weapon.hit + hitRefBonus);
-            const beHitVsRef = this.calcPhysicalHitRate(refAgi, agi, evadeRefBonus, 0);
-            const critRate = this.computeBookCritRate({ critBonus: weapon.crit + this.getRefinementCritBonus() });
-            const counterRate = this.computeBookCounterRate({ ctrBonus: weapon.ctr + this.getRefinementCtrBonus() });
+            const hitVsRef = this.calcPhysicalHitRate(agi, refAgi, 0, weapon.hit + hitRefBonus + (acc.hit || 0));
+            const beHitVsRef = this.calcPhysicalHitRate(refAgi, agi, evadeRefBonus + (acc.evade || 0), 0);
+            const critRate = this.computeBookCritRate({ critBonus: weapon.crit + this.getRefinementCritBonus() + (acc.crit || 0) });
+            const counterRate = this.computeBookCounterRate({ ctrBonus: weapon.ctr + this.getRefinementCtrBonus() + (acc.ctr || 0) });
             return {
                 maxHp,
                 maxMp,
@@ -1194,6 +1226,7 @@ function initBookSystem() {
                 armorBonus: armor,
                 feetBonus: feet,
                 headBonus: head,
+                accBonus: acc,
             };
         },
 
@@ -1508,20 +1541,32 @@ function initBookSystem() {
                         ? window.WeaponInstanceStats.statsFromDbRow(item, itemDef)
                         : { atk: item.atk, def: item.def };
                     if (slot >= 25 && slot <= 28) {
-                        stats = {
-                            atk: Number(item.atk) || 0,
-                            def: Number(item.def) || 0,
-                            agi: Number(item.ext_agi) || 0,
-                            hp: Number(item.ext_tgh) || 0,
-                            mp: Number(item.ext_mag) || 0,
-                        };
+                        const Acc = window.AccessoryStats;
+                        if (Acc && Acc.isAccessoryLootId(item.item_id)) {
+                            const accStats = Acc.accessoryStatsFromDbRow(item);
+                            stats = {
+                                ...accStats,
+                                accLevel: accStats.accLevel,
+                                accQuality: accStats.accQuality,
+                            };
+                        } else {
+                            stats = {
+                                atk: Number(item.atk) || 0,
+                                def: Number(item.def) || 0,
+                                agi: Number(item.ext_agi) || 0,
+                                hp: Number(item.ext_tgh) || 0,
+                                mp: Number(item.ext_mag) || 0,
+                            };
+                        }
                     }
                     const itemData = {
                         id: item.item_id,
                         count: item.quantity,
                         instanceId: item.instance_id,
                         creatorName: item.creator_name || null,
-                        stats: stats
+                        stats: stats,
+                        accLevel: item.acc_level != null ? Number(item.acc_level) : (stats.accLevel || null),
+                        accQuality: item.acc_quality != null ? Number(item.acc_quality) : (stats.accQuality || null),
                     };
                     if (slot >= 0 && slot < 20) {
                         window.playerInventory[slot] = itemData;
@@ -2077,6 +2122,37 @@ function initBookSystem() {
             const dbData = db[String(item.id)];
             if (!dbData) return;
 
+            const Acc = window.AccessoryStats;
+            const isLootAcc = Acc && Acc.isAccessoryLootId(item.id);
+            const qualityIdx = isLootAcc
+                ? (item.accQuality != null ? Number(item.accQuality) : Acc.getQualityIndexById(item.id))
+                : (dbData.quality != null ? Number(dbData.quality) : -1);
+            const qualityColors = ['#ffffff', '#00ff00', '#0088ff', '#aa00ff', '#ff8800'];
+            if (qualityIdx >= 0 && qualityIdx <= 4) {
+                slot.style.background = '#6b6b6b';
+                slot.style.boxShadow = `inset 0 0 0 2px ${qualityColors[qualityIdx]}, 0 0 6px ${qualityColors[qualityIdx]}`;
+            }
+
+            if (dbData.iconPath) {
+                const img = document.createElement('img');
+                img.className = 'icon-img';
+                img.src = dbData.iconPath;
+                img.width = 41;
+                img.height = 40;
+                img.style.width = '41px';
+                img.style.height = '40px';
+                img.style.objectFit = 'contain';
+                img.style.imageRendering = 'auto';
+                slot.appendChild(img);
+                if (isInv && item.count > 1) {
+                    const qty = document.createElement('div');
+                    qty.className = 'item-qty';
+                    qty.innerText = item.count;
+                    slot.appendChild(qty);
+                }
+                return;
+            }
+
             let iconID = (dbData.iconID !== undefined) ? dbData.iconID : parseInt(item.id);
             const hasScript = !!(window.ScriptIcon?.getScriptIconId?.(item.id));
             const scriptSprite = hasScript ? window.ScriptIcon.getScriptIconSpriteInfo(item.id) : null;
@@ -2197,6 +2273,25 @@ function initBookSystem() {
         },
 
         formatItemStats: function(item, dbData) {
+            const Acc = window.AccessoryStats;
+            if (Acc && Acc.isAccessoryLootId(item.id) && item.stats) {
+                const s = item.stats;
+                const parts = [];
+                if (s.vit) parts.push('體力 +' + s.vit);
+                if (s.str) parts.push('力量 +' + s.str);
+                if (s.tgh) parts.push('強度 +' + s.tgh);
+                if (s.agi) parts.push('敏捷 +' + s.agi);
+                if (s.mag) parts.push('魔法 +' + s.mag);
+                if (s.hit) parts.push('命中 +' + s.hit + '%');
+                if (s.crit) parts.push('暴擊 +' + s.crit + '%');
+                if (s.ctr) parts.push('反擊 +' + s.ctr + '%');
+                if (s.evade) parts.push('閃避 +' + s.evade + '%');
+                if (s.critDmg) parts.push('暴傷 +' + s.critDmg + '%');
+                if (s.hpRegen) parts.push('回合回血 +' + s.hpRegen);
+                const lv = item.accLevel || s.accLevel;
+                if (lv) parts.unshift('LV' + lv);
+                return parts.join(' · ');
+            }
             if (window.WeaponInstanceStats && window.WeaponInstanceStats.formatRolledStats) {
                 return window.WeaponInstanceStats.formatRolledStats(item.stats, dbData);
             }
@@ -2249,6 +2344,12 @@ function initBookSystem() {
             const canUse = this.USABLE_TYPES.includes(dbData.type) || !!dbData.jumpTo;
             const canEquip = this.EQUIPPABLE_TYPES.includes(dbData.type);
             const isEquipped = ctx.source === 'eq';
+            const Acc = window.AccessoryStats;
+            let displayName = dbData.name || '未知物品';
+            if (Acc && Acc.isAccessoryLootId(item.id)) {
+                const lv = item.accLevel || (item.stats && item.stats.accLevel) || 1;
+                displayName = Acc.accessoryDisplayName(item.id, lv);
+            }
 
             let actionsHTML = '';
             if (canUse && !isEquipped) {
@@ -2264,7 +2365,7 @@ function initBookSystem() {
             panel.innerHTML =
                 '<div class="item-detail-header">' +
                     '<div class="item-detail-icon" id="item-detail-icon-box"></div>' +
-                    '<div><div class="item-detail-name">' + (dbData.name || '未知物品') + '</div>' +
+                    '<div><div class="item-detail-name">' + displayName + '</div>' +
                     (item.count > 1 ? '<div style="font-size:10px;color:#6b5344;">數量：' + item.count + '</div>' : '') +
                     '</div>' +
                 '</div>' +

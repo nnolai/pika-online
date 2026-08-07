@@ -534,6 +534,57 @@ window.ITEM_DATABASE = {
     },
 };
 
+// 飾物打寶 901–930（6種×5品質；LV 寫在實例 acc_level）
+(function registerLootAccessories() {
+    function buildDefs() {
+        if (typeof window !== 'undefined' && window.AccessoryStats && window.AccessoryStats.buildAccessoryItemDefs) {
+            return window.AccessoryStats.buildAccessoryItemDefs();
+        }
+        // Fallback if accessory_stats.js not loaded yet (server vm loads this file alone)
+        var QUALITY_NAMES = ['普通', '優秀', '精良', '史詩', '傳說'];
+        var QUALITY_KEYS = ['common', 'rare', 'fine', 'epic', 'legendary'];
+        var TYPES = [
+            { key: 'necklace', name: '項鏈', primary: 'mag', secondary: 'critDmg', basePrice: 50, idStart: 901 },
+            { key: 'pendant', name: '吊墜', primary: 'str', secondary: 'hit', basePrice: 50, idStart: 906 },
+            { key: 'anklet', name: '腳鏈', primary: 'agi', secondary: 'evade', basePrice: 45, idStart: 911 },
+            { key: 'ring', name: '戒指', primary: 'agi', secondary: 'crit', basePrice: 40, idStart: 916 },
+            { key: 'bracelet', name: '手鏈', primary: 'vit', secondary: 'hpRegen', basePrice: 40, idStart: 921 },
+            { key: 'bangle', name: '手鐲', primary: 'tgh', secondary: 'ctr', basePrice: 40, idStart: 926 },
+        ];
+        var defs = {};
+        for (var ti = 0; ti < TYPES.length; ti++) {
+            var type = TYPES[ti];
+            for (var q = 0; q < 5; q++) {
+                var id = type.idStart + q;
+                defs[String(id)] = {
+                    name: QUALITY_NAMES[q] + type.name,
+                    description: QUALITY_NAMES[q] + type.name + '。主屬 ' + type.primary + '、副屬 ' + type.secondary + '；實際數值依掉落 LV 決定。',
+                    type: 'acc',
+                    subType: type.key,
+                    accType: type.key,
+                    quality: q,
+                    qualityKey: QUALITY_KEYS[q],
+                    stackable: false,
+                    maxStack: 1,
+                    durability: 80,
+                    tradable: true,
+                    buyable: false,
+                    price: type.basePrice,
+                    iconID: 74,
+                    iconPath: 'item/webp/accessory/' + type.key + '_' + QUALITY_KEYS[q] + '.webp',
+                    primaryStat: type.primary,
+                    secondaryStat: type.secondary,
+                };
+            }
+        }
+        return defs;
+    }
+    var accDefs = buildDefs();
+    Object.keys(accDefs).forEach(function (k) {
+        window.ITEM_DATABASE[k] = accDefs[k];
+    });
+})();
+
 // 🌸 確保名稱雙重掛載
 var ITEM_DATABASE = window.ITEM_DATABASE;
 
