@@ -932,7 +932,8 @@ export function initChat() {
 
 function openBookFromChat() {
     if (window.isInTrade) {
-        alert('交易中無法開啟手冊');
+        if (typeof window.toast === 'function') window.toast('交易中無法開啟手冊');
+        else alert('交易中無法開啟手冊');
         return;
     }
     if (window.isBattling && window.TutorialSystem?.getStep?.() === 'battle_win') {

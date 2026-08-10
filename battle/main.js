@@ -4,6 +4,7 @@
 // 🌟 萬能拍檔粒子特效聯調版：點擊攻擊鍵播 7 幕選敵鏡頭，出手時衝到敵人正前方並在 3D 坐標觸發 2D 粒子與跳字！
 
 import { BattleRenderer3D, BATTLE_VISUAL_SCALE } from './BattleRenderer3D.js';
+import { toast as battleToast } from '../modules/ui_feedback.js';
 import { injectTutorialAllies, pushTutorialGuideHealCommand } from '../modules/tutorial/tutorial_battle.js';
 import { getV2MagicImpactMs, getV2MagicStrikeMs } from './skill_v2_effects.js';
 import { MonsterDB } from './MonsterDB.js';
@@ -118,14 +119,17 @@ const FLOOR_MAGIC_POOL = [
     'ml_v2_magic_earth', 'ml_v2_magic_fire', 'ml_v2_magic_water', 'ml_v2_magic_wind',
 ];
 const FLOOR_BOSS_BOOST = {
-    boss_004: { comboLevel: 2, refinementCount: 4, refinementLevel: 2 },
-    boss_005: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
-    boss_006: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
-    boss_007: { mode: 'split50', skillLevel: 4, refinementLevel: 4 },
-    boss_008: { mode: 'split50', skillLevel: 4, refinementLevel: 4 },
-    boss_009: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
-    boss_010: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
-    boss_011: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
+    boss_001: { comboLevel: 1, refinementCount: 1, refinementLevel: 1 },
+    boss_002: { comboLevel: 1, refinementCount: 3, refinementLevel: 1 },
+    boss_003: { comboLevel: 2, refinementCount: 3, refinementLevel: 2 },
+    boss_004: { comboLevel: 3, refinementCount: 4, refinementLevel: 2 },
+    boss_005: { comboLevel: 3, refinementCount: 5, refinementLevel: 3 },
+    boss_006: { comboLevel: 4, refinementCount: 5, refinementLevel: 3 },
+    boss_007: { mode: 'split50', skillLevel: 5, refinementLevel: 4 },
+    boss_008: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
+    boss_009: { mode: 'split50', skillLevel: 6, refinementLevel: 5 },
+    boss_010: { mode: 'split50', skillLevel: 6, refinementLevel: 5 },
+    boss_011: { mode: 'split50', skillLevel: 6, refinementLevel: 6 },
 };
 const SPECIAL_GROUP_MAGIC_OVERRIDES = {
     monster_015: { skillKey: 'ml_v2_group_magic_earth', groupLevel: 3 },
@@ -371,8 +375,59 @@ function applyEnemySizeStats(unit, absoluteBP, calcStatsFn) {
     return unit;
 }
 
-function resolveSpawnEnemyBoost(monsterKey, floorLevel) {
-    return buildFloorBossBoost(monsterKey) || buildFloorEnemyBoost(floorLevel, monsterKey);
+function resolveSpawnEnemyBoost(monsterKey, floorLevel, tierInfo = null) {
+    const base = buildFloorBossBoost(monsterKey) || buildFloorEnemyBoost(floorLevel, monsterKey);
+    if (!base) return null;
+    // 守衛戰：對 boss 以外嘅跟寵額外加 +1 技能／精修 LV（上限 6）
+    if (tierInfo && isFloorGuardBattle(tierInfo) && !buildFloorBossBoost(monsterKey)) {
+        return bumpFloorBoostLevels(base, 1);
+    }
+    return base;
+}
+
+function isFloorGuardBattle(tierInfo) {
+    if (!tierInfo) return false;
+    return Boolean(
+        tierInfo.floor5GuardBattle || tierInfo.floor10GuardBattle || tierInfo.floor15GuardBattle
+        || tierInfo.floor20GuardBattle || tierInfo.floor25GuardBattle || tierInfo.floor30GuardBattle
+        || tierInfo.floor35GuardBattle || tierInfo.floor40GuardBattle || tierInfo.floor45GuardBattle
+        || tierInfo.floor50GuardBattle || tierInfo.floor55GuardBattle
+    );
+}
+
+function bumpFloorBoostLevels(boost, delta) {
+    if (!boost) return boost;
+    const next = { ...boost };
+    if (Array.isArray(next.aiCommands)) {
+        next.aiCommands = next.aiCommands.map((cmd) => {
+            if (!cmd) return cmd;
+            const c = { ...cmd };
+            if (typeof c.level === 'number') {
+                c.level = Math.min(6, c.level + delta);
+            }
+            if (c.skillLevel != null && typeof c.skillLevel === 'number') {
+                c.skillLevel = Math.min(6, c.skillLevel + delta);
+            }
+            if (c.refinementLevel != null && typeof c.refinementLevel === 'number') {
+                c.refinementLevel = Math.min(6, c.refinementLevel + delta);
+            }
+            return c;
+        });
+    }
+    if (next.combatTrait?.actionWeights) {
+        next.combatTrait = {
+            ...next.combatTrait,
+            actionWeights: next.combatTrait.actionWeights.map((w) => {
+                if (!w) return w;
+                const ww = { ...w };
+                if (typeof ww.level === 'number') {
+                    ww.level = Math.min(6, ww.level + delta);
+                }
+                return ww;
+            }),
+        };
+    }
+    return next;
 }
 
 const compareBattleActionOrder = typeof compareBattleActionOrderFromBe === 'function'
@@ -833,6 +888,19 @@ function resolveLootDisplayName(itemId, fallbackName) {
     return `物品${id}`;
 }
 
+
+function battleAlert(msg, tone) {
+    if (typeof battleToast === 'function') {
+        battleToast(String(msg ?? ''), tone ? { tone } : undefined);
+        return;
+    }
+    if (typeof window.toast === 'function') {
+        window.toast(String(msg ?? ''), tone ? { tone } : undefined);
+        return;
+    }
+    alert(msg);
+}
+
 export class GameController {
     constructor(canvasId = 'battleCanvas', tierInfo) {
         this.engine = new BattleEngine();
@@ -860,6 +928,7 @@ export class GameController {
         this.lootGrantedFromServer = null;
         this._heroLeveledUp = false;
         this._petLeveledUp = false;
+        this.capturedPetsThisBattle = [];
         this.partyBattleEnded = false;
         this.pendingBattleEnd = false;
         this.endPayload = null;
@@ -1673,6 +1742,7 @@ export class GameController {
         this._heroLeveledUp = false;
         this._petLeveledUp = false;
         this._petSettlementResults = [];
+        this.capturedPetsThisBattle = [];
         this.partyBattle = !!this.tierInfo?.partyBattle;
         this.pvpBattle = !!this.tierInfo?.pvpBattle;
         this.petLadder = !!(this.tierInfo?.petLadder);
@@ -1897,7 +1967,7 @@ export class GameController {
                     bp: absoluteBP,
                 };
                 if (!this.tierInfo?.gatherBattle) {
-                    const boost = resolveSpawnEnemyBoost(mIdString, monsterLevel);
+                    const boost = resolveSpawnEnemyBoost(mIdString, monsterLevel, this.tierInfo);
                     if (boost) {
                         applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, getSkillMeta, (bp) => this.engine.calcStats(bp));
                     } else {
@@ -1937,7 +2007,7 @@ export class GameController {
                     bp: absoluteBP,
                 };
                 if (!this.tierInfo?.gatherBattle) {
-                    const boost = resolveSpawnEnemyBoost(mIdString, monsterLevel);
+                    const boost = resolveSpawnEnemyBoost(mIdString, monsterLevel, this.tierInfo);
                     if (boost) {
                         applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, getSkillMeta, (bp) => this.engine.calcStats(bp));
                     } else {
@@ -2693,10 +2763,10 @@ export class GameController {
                 `<span class="btn-text">${sk.name} Lv${sk.level}<br>${mp} MP</span>`,
                 '<span class="battle-skill-block-reason">裝備武器不能用</span>',
             ].join('');
-            btn.onclick = () => { playBattleSfx('ui_click'); alert('裝備武器時不能使用氣功彈，請先卸除武器'); };
+            btn.onclick = () => { playBattleSfx('ui_click'); battleAlert('裝備武器時不能使用氣功彈，請先卸除武器', 'error'); };
         } else if (curMp < mp) {
             btn.style.opacity = '0.45';
-            btn.onclick = () => { playBattleSfx('ui_click'); alert(`MP 不足（需要 ${mp}）`); };
+            btn.onclick = () => { playBattleSfx('ui_click'); battleAlert(`MP 不足（需要 ${mp}）`, 'error'); };
         } else {
             btn.onclick = () => { playBattleSfx('ui_click'); this.selectSkill(sk, curUnit); };
         }
@@ -2730,7 +2800,7 @@ export class GameController {
         const SKILLS_PER_PAGE = 7;
         const skills = this.getBattleSkills();
         if (!skills.length) {
-            alert('尚未學習戰鬥技能，請到武器店或魔術店學習（200G）');
+            battleAlert('尚未學習戰鬥技能，請到武器店或魔術店學習（200G）', 'error');
             return;
         }
         const totalPages = Math.ceil(skills.length / SKILLS_PER_PAGE);
@@ -2762,7 +2832,7 @@ export class GameController {
     selectSkill(skill, curUnit) {
         const meta = getSkillMeta(skill.skillKey) || skill.meta || {};
         if (isSkillBlockedByWeapon(meta, curUnit)) {
-            alert('裝備武器時不能使用氣功彈，請先卸除武器');
+            battleAlert('裝備武器時不能使用氣功彈，請先卸除武器', 'error');
             return;
         }
         const isHealSkill = meta.isHeal || isHealAnyTargetSkill(meta);
@@ -2851,26 +2921,26 @@ export class GameController {
         if (!curUnit) return;
         const meta = getSkillMeta(this.pendingSkill.skillKey) || {};
         if (isSkillBlockedByWeapon(meta, curUnit)) {
-            alert('裝備武器時不能使用氣功彈，請先卸除武器');
+            battleAlert('裝備武器時不能使用氣功彈，請先卸除武器', 'error');
             return;
         }
         const healAny = isHealAnyTargetSkill(meta);
         if (healAny) {
             if (!clickedTarget.alive) {
-                alert('請選擇存活目標');
+                battleAlert('請選擇存活目標');
                 return;
             }
         } else if (meta.isHeal) {
             if (clickedTarget.side !== curUnit.side || !clickedTarget.alive) {
-                alert('請選擇友方目標');
+                battleAlert('請選擇友方目標');
                 return;
             }
         } else if (!clickedTarget.alive) {
-            alert('請選擇存活目標');
+            battleAlert('請選擇存活目標');
             return;
         }
         if (!skillBypassesFrontBlock(meta) && this.isTargetBlocked(clickedTarget, curUnit)) {
-            alert(`🛡️ 前排保護：[${clickedTarget.name}] 正受到前方隊友掩護！`);
+            battleAlert(`🛡️ 前排保護：[${clickedTarget.name}] 正受到前方隊友掩護！`);
             return;
         }
         const mpCost = this.pendingSkill.computedStats?.mpCost
@@ -2992,7 +3062,7 @@ export class GameController {
         const ITEMS_PER_PAGE = 7;
         const items = this.getBattleUsableItems();
         if (!items.length) {
-            alert('背包中沒有可在戰鬥使用的道具');
+            battleAlert('背包中沒有可在戰鬥使用的道具');
             return;
         }
         const totalPages = Math.ceil(items.length / ITEMS_PER_PAGE);
@@ -3044,25 +3114,25 @@ export class GameController {
             this.pendingItem.targetSide,
         );
         if (!clickedTarget || !clickedTarget.alive) {
-            alert('請選擇存活目標');
+            battleAlert('請選擇存活目標');
             return;
         }
         if (this.pendingItem.targetSide === 'blue' && clickedTarget.side !== curUnit.side) {
-            alert('此道具只能對我方使用');
+            battleAlert('此道具只能對我方使用', 'error');
             return;
         }
         if (this.pendingItem.targetSide === 'red' && clickedTarget.side === curUnit.side) {
-            alert('封印球只能對敵方使用');
+            battleAlert('封印球只能對敵方使用', 'error');
             return;
         }
         if (this.pendingItem.itemKind === 'capture') {
             if (getSealTargetTier(clickedTarget.monsterKey) == null) {
-                alert('此魔物暫未能封印');
+                battleAlert('此魔物暫未能封印', 'error');
                 return;
             }
         }
         if (this.pendingItem.targetSide === 'red' && this.isTargetBlocked(clickedTarget, curUnit)) {
-            alert(`🛡️ 前排保護：[${clickedTarget.name}] 正受到前方隊友掩護！`);
+            battleAlert(`🛡️ 前排保護：[${clickedTarget.name}] 正受到前方隊友掩護！`);
             return;
         }
         const itemCmd = {
@@ -3179,13 +3249,13 @@ export class GameController {
         const allowed = this.tierInfo?.allowedMenus;
         if (allowed && !allowed.includes(menuKeys[cmdIndex])) {
             if (this.tierInfo?.tutorialBattle) {
-                alert('教學中,不能點擊');
+                battleAlert('教學中,不能點擊');
             }
             return;
         }
         if (this.tierInfo?.disableFlee && cmdIndex === 5) {
             if (this.tierInfo?.tutorialBattle) {
-                alert('教學中,不能點擊');
+                battleAlert('教學中,不能點擊');
             }
             return;
         }
@@ -3501,11 +3571,11 @@ export class GameController {
         if (!clickedTarget) return;
 
         if (!clickedTarget.alive) {
-            alert('請選擇存活目標');
+            battleAlert('請選擇存活目標');
             return;
         }
         if (this.isTargetBlocked(clickedTarget, curUnit)) {
-            alert(`🛡️ 前排保護：[${clickedTarget.name}] 正受到前方隊友掩護！`);
+            battleAlert(`🛡️ 前排保護：[${clickedTarget.name}] 正受到前方隊友掩護！`);
             return;
         }
 
@@ -3667,6 +3737,7 @@ export class GameController {
                 skillExpReport: [],
                 pvpBattle: true,
                 petLadder: true,
+                capturedPets: [],
                 goldAwarded: mine?.goldAwarded ?? result.goldAwarded ?? 0,
                 defensePending: mine?.defensePending ?? result.defensePending ?? 0,
                 ranksChanged: !!(mine?.ranksChanged ?? result.ranksChanged),
@@ -3687,6 +3758,7 @@ export class GameController {
                 lootItems: [],
                 skillExpReport: [],
                 pvpBattle: true,
+                capturedPets: [],
             };
         }
 
@@ -3718,6 +3790,7 @@ export class GameController {
                 lootItems: this.formatBattleLootItems(mine?.lootItems || []),
                 skillExpReport: mine?.skillExpReport || [],
                 hasPet: !!(activePet?.pet_id || mine?.petId),
+                capturedPets: Array.isArray(this.capturedPetsThisBattle) ? this.capturedPetsThisBattle : [],
             };
         }
 
@@ -3781,6 +3854,7 @@ export class GameController {
                 this.lootGrantedFromServer || this.battleLoot
             ),
             skillExpReport: this.skillExpReport || [],
+            capturedPets: Array.isArray(this.capturedPetsThisBattle) ? this.capturedPetsThisBattle : [],
         };
     }
 
@@ -3905,8 +3979,16 @@ export class GameController {
 
         const lootSection = this._buildLootResultHtml(summary.lootItems, summary.win);
         const skillSection = this._buildSkillExpResultHtml(summary.skillExpReport);
+        const captureSection = this._buildCaptureResultHtml(summary.capturedPets);
 
-        return [unitsHtml, lootSection, skillSection].filter(Boolean).join('');
+        return [unitsHtml, captureSection, lootSection, skillSection].filter(Boolean).join('');
+    }
+
+    _buildCaptureResultHtml(capturedPets) {
+        const list = Array.isArray(capturedPets) ? capturedPets : [];
+        if (!list.length) return '';
+        const text = list.map((p) => (p.name || p.monsterKey || '寵物').replace(/</g, '&lt;')).join('、');
+        return `<div class="br-section"><div class="br-section-title">封印成功</div><div class="br-loot-text">${text}</div></div>`;
     }
 
     _buildSkillExpResultHtml(skillExpReport) {
@@ -4835,7 +4917,7 @@ export class GameController {
             });
             const data = await res.json();
             if (!data.success) {
-                alert(data.message || '採集失敗');
+                battleAlert(data.message || '採集失敗', 'error');
                 this._gatherSettling = false;
                 this.endBattle(false, true);
                 return;
@@ -4868,11 +4950,11 @@ export class GameController {
                 const { addSystemChatMessage } = await import('../modules/chat.js');
                 addSystemChatMessage(toast);
             } catch (_) {
-                alert(toast);
+                battleAlert(toast, 'ok');
             }
 
             if ((data.mp ?? 0) < mpCost) {
-                alert('MP 不足，自動結束採集');
+                battleAlert('MP 不足，自動結束採集', 'error');
                 this._gatherSettling = false;
                 this.endBattle(false, true);
                 return;
@@ -6437,6 +6519,11 @@ export class GameController {
                 target.alive = false;
                 target._captureVisualScale = 0;
                 this.renderer.trigger3DLabelText(targetPos3D, 'successful', '#7CFF7C', 38);
+                if (!Array.isArray(this.capturedPetsThisBattle)) this.capturedPetsThisBattle = [];
+                this.capturedPetsThisBattle.push({
+                    name: target.name || target.monsterKey || '寵物',
+                    monsterKey: target.monsterKey || '',
+                });
                 const persistLocal = !this.partyBattle
                     && (cmd.captureSuccess == null || this.tierInfo?.tutorialBattle);
                 if (persistLocal) {

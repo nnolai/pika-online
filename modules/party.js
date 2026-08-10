@@ -279,8 +279,10 @@ export function initParty() {
         });
 
         onPartyError((msg) => {
-            alert(msg);
-            window.isJoinMode = false;
+            if (typeof window.toast === 'function') window.toast(msg, { tone: 'error' });
+            else alert(msg);
+            if (typeof window.setJoinMode === 'function') window.setJoinMode(false);
+            else window.isJoinMode = false;
         });
 
         onPartyMapSync((payload) => {
@@ -322,7 +324,7 @@ async function handleCanvasPointer(clientX, clientY) {
         const { pickPlayerAtCanvas } = await import('./rendering.js');
         const targetId = pickPlayerAtCanvas(clientX, clientY);
         if (!targetId) {
-            alert('請點擊附近的其他玩家');
+            if (typeof window.toast === 'function') window.toast('請點擊附近的其他玩家');
             return;
         }
         if (window.setPvpMode) window.setPvpMode(false);
@@ -336,7 +338,7 @@ async function handleCanvasPointer(clientX, clientY) {
         const { pickPlayerAtCanvas } = await import('./rendering.js');
         const targetId = pickPlayerAtCanvas(clientX, clientY);
         if (!targetId) {
-            alert('請點擊附近的其他玩家');
+            if (typeof window.toast === 'function') window.toast('請點擊附近的其他玩家');
             return;
         }
         if (window.setTradeMode) window.setTradeMode(false);
@@ -350,7 +352,7 @@ async function handleCanvasPointer(clientX, clientY) {
         const { pickPlayerAtCanvas } = await import('./rendering.js');
         const targetId = pickPlayerAtCanvas(clientX, clientY);
         if (!targetId) {
-            alert('請點擊附近的其他玩家');
+            if (typeof window.toast === 'function') window.toast('請點擊附近的其他玩家');
             return;
         }
         const { handleFriendModeClick } = await import('./friends.js');
@@ -362,12 +364,15 @@ async function handleCanvasPointer(clientX, clientY) {
         const { pickPlayerAtCanvas } = await import('./rendering.js');
         const targetId = pickPlayerAtCanvas(clientX, clientY);
         if (!targetId) {
-            alert('請點擊附近的其他玩家');
+            if (typeof window.toast === 'function') window.toast('請點擊附近的其他玩家');
             return;
         }
-        window.isJoinMode = false;
-        const canvas = document.getElementById('gCanvas');
-        if (canvas) canvas.style.cursor = 'default';
+        if (typeof window.setJoinMode === 'function') window.setJoinMode(false);
+        else {
+            window.isJoinMode = false;
+            const canvas = document.getElementById('gCanvas');
+            if (canvas) canvas.style.cursor = 'default';
+        }
         if (targetId === TUTORIAL_GUIDE_ID && window.TutorialSystem?.getStep?.() === 'click_guide') {
             window.myCurrentParty = {
                 leader: TUTORIAL_GUIDE_ID,
@@ -400,39 +405,56 @@ async function handleCanvasPointer(clientX, clientY) {
 
 window.setJoinMode = setJoinMode;
 
+function syncModeUi() {
+    if (typeof window.syncInteractionModeBanner === 'function') {
+        window.syncInteractionModeBanner();
+    }
+}
+
 export function setJoinMode(enabled) {
     window.isJoinMode = !!enabled;
     if (enabled && window.TutorialSystem?.onEvent) {
         window.TutorialSystem.onEvent('join_mode');
     }
-    if (enabled && window.setGatherTargetMode) window.setGatherTargetMode(false);
-    if (enabled && window.setFriendMode) window.setFriendMode(false);
-    if (enabled && window.setTradeMode) window.setTradeMode(false);
-    if (enabled && window.setPvpMode) window.setPvpMode(false);
+    if (enabled) {
+        if (window.setGatherTargetMode) window.setGatherTargetMode(false);
+        if (window.setFriendMode) window.setFriendMode(false);
+        if (window.setTradeMode) window.setTradeMode(false);
+        if (window.setPvpMode) window.setPvpMode(false);
+    }
     const canvas = document.getElementById('gCanvas');
-    if (canvas) canvas.style.cursor = enabled ? 'crosshair' : 'default';
+    if (canvas) canvas.style.cursor = (enabled || window.isFriendMode || window.isTradeMode || window.isPvpMode || window.isGatherTargetMode) ? 'crosshair' : 'default';
+    syncModeUi();
 }
 
 export function setPvpMode(enabled) {
     window.isPvpMode = !!enabled;
-    if (enabled && window.setFriendMode) window.setFriendMode(false);
-    if (enabled && window.setTradeMode) window.setTradeMode(false);
-    if (enabled && window.setJoinMode) window.setJoinMode(false);
+    if (enabled) {
+        if (window.setFriendMode) window.setFriendMode(false);
+        if (window.setTradeMode) window.setTradeMode(false);
+        if (window.setJoinMode) window.setJoinMode(false);
+        if (window.setGatherTargetMode) window.setGatherTargetMode(false);
+    }
     const canvas = document.getElementById('gCanvas');
-    if (canvas) canvas.style.cursor = enabled ? 'crosshair' : 'default';
+    if (canvas) canvas.style.cursor = (enabled || window.isJoinMode || window.isFriendMode || window.isTradeMode || window.isGatherTargetMode) ? 'crosshair' : 'default';
+    syncModeUi();
 }
 
 export function setTradeMode(enabled) {
     window.isTradeMode = !!enabled;
-    if (enabled && window.setFriendMode) window.setFriendMode(false);
-    if (enabled && window.setJoinMode) window.setJoinMode(false);
-    if (enabled && window.setPvpMode) window.setPvpMode(false);
+    if (enabled) {
+        if (window.setFriendMode) window.setFriendMode(false);
+        if (window.setJoinMode) window.setJoinMode(false);
+        if (window.setPvpMode) window.setPvpMode(false);
+        if (window.setGatherTargetMode) window.setGatherTargetMode(false);
+    }
     if (!enabled) {
         const hint = document.getElementById('trade-mode-hint');
         if (hint) hint.style.display = 'none';
     }
     const canvas = document.getElementById('gCanvas');
-    if (canvas) canvas.style.cursor = enabled ? 'crosshair' : 'default';
+    if (canvas) canvas.style.cursor = (enabled || window.isJoinMode || window.isFriendMode || window.isPvpMode || window.isGatherTargetMode) ? 'crosshair' : 'default';
+    syncModeUi();
 }
 
 window.setTradeMode = setTradeMode;

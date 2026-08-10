@@ -17,6 +17,11 @@ async function notifySystemChat(message) {
     addSystemChatMessage(message);
 }
 
+function notifyToast(msg, tone) {
+    if (typeof window.toast === 'function') window.toast(msg, tone ? { tone } : undefined);
+    else alert(msg);
+}
+
 export function setFriendMode(enabled) {
     window.isFriendMode = !!enabled;
     if (enabled) {
@@ -24,15 +29,22 @@ export function setFriendMode(enabled) {
         if (typeof window.setJoinMode === 'function') window.setJoinMode(false);
         if (typeof window.setTradeMode === 'function') window.setTradeMode(false);
         if (typeof window.setPvpMode === 'function') window.setPvpMode(false);
+        if (typeof window.setGatherTargetMode === 'function') window.setGatherTargetMode(false);
     }
     const canvas = document.getElementById('gCanvas');
-    if (canvas) canvas.style.cursor = enabled ? 'crosshair' : 'default';
+    if (canvas) {
+        const anyMode = enabled || window.isJoinMode || window.isTradeMode || window.isPvpMode || window.isGatherTargetMode;
+        canvas.style.cursor = anyMode ? 'crosshair' : 'default';
+    }
+    if (typeof window.syncInteractionModeBanner === 'function') {
+        window.syncInteractionModeBanner();
+    }
 }
 
 export async function addFriendByCharId(targetCharId, targetName) {
     const charId = getMyCharId();
     if (!charId) {
-        alert('請先登入');
+        notifyToast('請先登入', 'error');
         return { success: false };
     }
     try {
@@ -45,12 +57,13 @@ export async function addFriendByCharId(targetCharId, targetName) {
         if (data.success) {
             const name = data.targetName || targetName || '對方';
             await notifySystemChat(`已成功將【${name}】加為好友`);
+            notifyToast(`已將【${name}】加為好友`, 'ok');
         } else {
-            alert(data.message || '加好友失敗');
+            notifyToast(data.message || '加好友失敗', 'error');
         }
         return data;
     } catch (err) {
-        alert('加好友失敗：' + err.message);
+        notifyToast('加好友失敗：' + err.message, 'error');
         return { success: false };
     }
 }
@@ -58,12 +71,12 @@ export async function addFriendByCharId(targetCharId, targetName) {
 export async function handleFriendModeClick(targetId) {
     const p = allPlayers[targetId];
     if (!p || !p.char_id) {
-        alert('無法取得對方角色資料，請點擊其他玩家');
+        notifyToast('無法取得對方角色資料，請點擊其他玩家');
         return;
     }
     const myCharId = getMyCharId();
     if (p.char_id === myCharId) {
-        alert('無法加自己為好友');
+        notifyToast('無法加自己為好友', 'error');
         return;
     }
     setFriendMode(false);

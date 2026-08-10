@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_8_8_2026_2';
+const CLIENT_BUILD = 'ver_8_8_2026_5';
 
 const express = require('express');
 const https = require('https'); 
@@ -8882,13 +8882,55 @@ async function buildEnemyUnits(tierInfo) {
         return SLOT_RED_START;
     }
 
-    function resolveSpawnEnemyBoost(monsterKey, floorLevel) {
-        return buildFloorBossBoost(monsterKey) || buildFloorEnemyBoost(floorLevel, monsterKey);
+    function resolveSpawnEnemyBoost(monsterKey, floorLevel, tierInfo = null) {
+        const base = buildFloorBossBoost(monsterKey) || buildFloorEnemyBoost(floorLevel, monsterKey);
+        if (!base) return null;
+        if (tierInfo && isFloorGuardBattle(tierInfo) && !buildFloorBossBoost(monsterKey)) {
+            return bumpFloorBoostLevels(base, 1);
+        }
+        return base;
+    }
+
+    function isFloorGuardBattle(ti) {
+        if (!ti) return false;
+        return Boolean(
+            ti.floor5GuardBattle || ti.floor10GuardBattle || ti.floor15GuardBattle
+            || ti.floor20GuardBattle || ti.floor25GuardBattle || ti.floor30GuardBattle
+            || ti.floor35GuardBattle || ti.floor40GuardBattle || ti.floor45GuardBattle
+            || ti.floor50GuardBattle || ti.floor55GuardBattle
+        );
+    }
+
+    function bumpFloorBoostLevels(boost, delta) {
+        if (!boost) return boost;
+        const next = { ...boost };
+        if (Array.isArray(next.aiCommands)) {
+            next.aiCommands = next.aiCommands.map((cmd) => {
+                if (!cmd) return cmd;
+                const c = { ...cmd };
+                if (typeof c.level === 'number') c.level = Math.min(6, c.level + delta);
+                if (c.skillLevel != null && typeof c.skillLevel === 'number') c.skillLevel = Math.min(6, c.skillLevel + delta);
+                if (c.refinementLevel != null && typeof c.refinementLevel === 'number') c.refinementLevel = Math.min(6, c.refinementLevel + delta);
+                return c;
+            });
+        }
+        if (next.combatTrait?.actionWeights) {
+            next.combatTrait = {
+                ...next.combatTrait,
+                actionWeights: next.combatTrait.actionWeights.map((w) => {
+                    if (!w) return w;
+                    const ww = { ...w };
+                    if (typeof ww.level === 'number') ww.level = Math.min(6, ww.level + delta);
+                    return ww;
+                }),
+            };
+        }
+        return next;
     }
 
     function finalizeEnemyUnit(unit, absoluteBP, monsterKey, level) {
         if (tierInfo?.gatherBattle) return unit;
-        const boost = resolveSpawnEnemyBoost(monsterKey, level);
+        const boost = resolveSpawnEnemyBoost(monsterKey, level, tierInfo);
         if (boost) {
             applyFloorBoostToEnemyUnit(unit, absoluteBP, boost, skillMetaResolver, (bp) => engine.calcStats(bp));
         }

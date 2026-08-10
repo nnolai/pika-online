@@ -152,11 +152,21 @@ function initActionSystem() {
                 window.BookSystem.close();
             }
             if (window.setTradeMode) window.setTradeMode(false);
+            if (typeof window.hideModeBanner === 'function') window.UiFeedback?.hideModeBanner?.();
             hideTradeModeHint();
         }
     }
 
+    function notifyToast(msg, tone) {
+        if (typeof window.toast === 'function') window.toast(msg, tone ? { tone } : undefined);
+        else alert(msg);
+    }
+
     function showTradeModeHint() {
+        if (typeof window.syncInteractionModeBanner === 'function') {
+            window.syncInteractionModeBanner();
+            return;
+        }
         let hint = document.getElementById('trade-mode-hint');
         if (!hint) {
             hint = document.createElement('div');
@@ -244,29 +254,31 @@ function initActionSystem() {
                 '<div class="action-menu-item" style="text-align:center; margin-top:8px; font-size:11px;" onclick="ActionSystem.close()">[ 關閉 ]</div>';
         },
 
-        action: function(type) {
+        action: async function(type) {
             if (type === '加入隊伍') {
                 if (window.setJoinMode) window.setJoinMode(true);
                 else window.isJoinMode = true;
                 if (window.setFriendMode) window.setFriendMode(false);
                 if (window.setTradeMode) window.setTradeMode(false);
                 if (window.setPvpMode) window.setPvpMode(false);
-                alert('【加入模式】請在遊戲畫面上點擊其他玩家加入隊伍');
                 this.close();
             } else if (type === '離開隊伍') {
                 const currentParty = window.myCurrentParty;
                 if (currentParty) {
-                    if (currentParty.leader === window.myId) {
-                        if (confirm('確定要解散隊伍嗎？')) {
+                    const isLeader = currentParty.leader === window.myId;
+                    const msg = isLeader ? '確定要解散隊伍嗎？' : '確定要離開隊伍嗎？';
+                    const ok = typeof window.confirmParchment === 'function'
+                        ? await window.confirmParchment(msg)
+                        : confirm(msg);
+                    if (ok) {
+                        if (isLeader) {
                             if (window.disbandParty) window.disbandParty();
-                        }
-                    } else {
-                        if (confirm('確定要離開隊伍嗎？')) {
-                            if (window.leaveParty) window.leaveParty();
+                        } else if (window.leaveParty) {
+                            window.leaveParty();
                         }
                     }
                 } else {
-                    alert('你不在隊伍中');
+                    notifyToast('你不在隊伍中');
                 }
                 this.close();
             } else if (type === '加入好友') {
@@ -275,7 +287,6 @@ function initActionSystem() {
                 if (window.setTradeMode) window.setTradeMode(false);
                 if (window.setJoinMode) window.setJoinMode(false);
                 if (window.setPvpMode) window.setPvpMode(false);
-                alert('【加好友模式】請在遊戲畫面上點擊其他玩家');
                 this.close();
             } else if (type === '提出交易') {
                 if (window.isInTrade) return;
@@ -290,7 +301,7 @@ function initActionSystem() {
                 if (window.isBattling || window.isInTrade) return;
                 const party = window.myCurrentParty;
                 if (party && party.leader && party.leader !== window.myId) {
-                    alert('只有隊長可以發起切磋');
+                    notifyToast('只有隊長可以發起切磋', 'error');
                     return;
                 }
                 if (window.setPvpMode) window.setPvpMode(true);
@@ -298,10 +309,6 @@ function initActionSystem() {
                 if (window.setFriendMode) window.setFriendMode(false);
                 if (window.setTradeMode) window.setTradeMode(false);
                 if (window.setJoinMode) window.setJoinMode(false);
-                const teamHint = party && party.members && party.members.length > 0
-                    ? '（你的隊伍將全員參戰）'
-                    : '';
-                alert(`【切磋模式】請點擊其他玩家發起切磋${teamHint}。若對方在隊伍中，對方全隊也會參戰（不結算 HP/MP/EXP）`);
                 this.close();
             } else if (type === 'Discord') {
                 window.open('https://discord.com/channels/1528956831001481440/1528956831823827196', '_blank', 'noopener,noreferrer');
@@ -317,7 +324,7 @@ function initActionSystem() {
         startPvp: function(targetSocketId) {
             if (this._pvpStarting || window.isBattling || window.isInTrade) return;
             if (!targetSocketId || targetSocketId === window.myId) {
-                alert('無法與自己切磋');
+                notifyToast('無法與自己切磋', 'error');
                 return;
             }
             this._pvpStarting = true;
@@ -326,14 +333,14 @@ function initActionSystem() {
                 window.sendPvpStart(targetSocketId);
             } else {
                 this._pvpStarting = false;
-                alert('連線未就緒，請稍後再試');
+                notifyToast('連線未就緒，請稍後再試', 'error');
             }
         },
 
         onPvpError: async function(message) {
             this._pvpStarting = false;
             const msg = message || '切磋發起失敗';
-            alert(msg);
+            notifyToast(msg, 'error');
             try {
                 const { addSystemChatMessage } = await import('../modules/chat.js');
                 addSystemChatMessage(msg);
@@ -349,7 +356,7 @@ function initActionSystem() {
                 window.sendTradeStart(targetSocketId, targetCharId);
             } else {
                 this._tradeStarting = false;
-                alert('連線未就緒，請稍後再試');
+                notifyToast('連線未就緒，請稍後再試', 'error');
             }
         },
 
@@ -408,12 +415,12 @@ function initActionSystem() {
         },
 
         onTradeComplete: function(data) {
-            alert(data?.message || '交易成功！');
+            notifyToast(data?.message || '交易成功！', 'ok');
             this.closeTrade();
         },
 
         onTradeCancel: function(data) {
-            if (data?.reason) alert(data.reason);
+            if (data?.reason) notifyToast(data.reason);
             this.closeTrade();
         },
 
@@ -429,7 +436,7 @@ function initActionSystem() {
             if (this._lastTradeError === msg && now - (this._lastTradeErrorAt || 0) < 800) return;
             this._lastTradeError = msg;
             this._lastTradeErrorAt = now;
-            alert(msg);
+            notifyToast(msg, 'error');
         },
 
         getItemDbInfo: function(itemId) {
@@ -645,12 +652,15 @@ function initActionSystem() {
             }
         },
 
-        toggleBagSlot: function(slotIndex) {
+        toggleBagSlot: async function(slotIndex) {
             if (!this.tradeData || this.tradeData.locked) return;
             const item = this.tradeData.bag[slotIndex];
             if (!item) return;
             const info = window.getItemInfo?.(item.id);
-            if (info?.tradable === false) return alert('此物品不可交易');
+            if (info?.tradable === false) {
+                notifyToast('此物品不可交易', 'error');
+                return;
+            }
             const idx = this.tradeData.offer.items.findIndex(i => Number(i.instanceId) === Number(item.instanceId));
             if (idx >= 0) {
                 this.tradeData.offer.items.splice(idx, 1);
@@ -661,13 +671,25 @@ function initActionSystem() {
 
             let qty = item.count || 1;
             if (this.isItemStackable(item.id, item.count)) {
-                const input = prompt('請輸入交易數量（1 ~ ' + item.count + '）', '1');
-                if (input === null) return;
-                qty = parseInt(input, 10);
-                if (!qty || qty < 1 || qty > item.count) {
-                    alert('數量無效');
-                    return;
-                }
+                const qtyResult = typeof window.promptNumberParchment === 'function'
+                    ? await window.promptNumberParchment({
+                        message: '請輸入交易數量（1 ~ ' + item.count + '）',
+                        min: 1,
+                        max: item.count,
+                        value: 1,
+                    })
+                    : (() => {
+                        const input = prompt('請輸入交易數量（1 ~ ' + item.count + '）', '1');
+                        if (input === null) return null;
+                        const n = parseInt(input, 10);
+                        if (!n || n < 1 || n > item.count) {
+                            notifyToast('數量無效', 'error');
+                            return null;
+                        }
+                        return n;
+                    })();
+                if (qtyResult == null) return;
+                qty = qtyResult;
             }
 
             this.tradeData.offer.items.push({
@@ -769,8 +791,11 @@ function initActionSystem() {
             if (window.sendTradeConfirm) window.sendTradeConfirm();
         },
 
-        cancelTrade: function() {
-            if (confirm('確定要取消交易嗎？')) {
+        cancelTrade: async function() {
+            const ok = typeof window.confirmParchment === 'function'
+                ? await window.confirmParchment('確定要取消交易嗎？')
+                : confirm('確定要取消交易嗎？');
+            if (ok) {
                 if (window.sendTradeCancel) window.sendTradeCancel();
             }
         },

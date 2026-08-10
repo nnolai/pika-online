@@ -235,14 +235,17 @@ const FLOOR_MAGIC_POOL = [
 ];
 
 const FLOOR_BOSS_BOOST = {
-    boss_004: { comboLevel: 2, refinementCount: 4, refinementLevel: 2 },
-    boss_005: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
-    boss_006: { comboLevel: 3, refinementCount: 4, refinementLevel: 3 },
-    boss_007: { mode: 'split50', skillLevel: 4, refinementLevel: 4 },
-    boss_008: { mode: 'split50', skillLevel: 4, refinementLevel: 4 },
-    boss_009: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
-    boss_010: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
-    boss_011: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
+    boss_001: { comboLevel: 1, refinementCount: 1, refinementLevel: 1 },
+    boss_002: { comboLevel: 1, refinementCount: 3, refinementLevel: 1 },
+    boss_003: { comboLevel: 2, refinementCount: 3, refinementLevel: 2 },
+    boss_004: { comboLevel: 3, refinementCount: 4, refinementLevel: 2 },
+    boss_005: { comboLevel: 3, refinementCount: 5, refinementLevel: 3 },
+    boss_006: { comboLevel: 4, refinementCount: 5, refinementLevel: 3 },
+    boss_007: { mode: 'split50', skillLevel: 5, refinementLevel: 4 },
+    boss_008: { mode: 'split50', skillLevel: 5, refinementLevel: 5 },
+    boss_009: { mode: 'split50', skillLevel: 6, refinementLevel: 5 },
+    boss_010: { mode: 'split50', skillLevel: 6, refinementLevel: 5 },
+    boss_011: { mode: 'split50', skillLevel: 6, refinementLevel: 6 },
 };
 
 /** 鬥技槽內 30% 改三連魔法（跟主要元素） */

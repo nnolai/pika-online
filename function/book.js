@@ -12,6 +12,28 @@ function initBookSystem() {
     
     if (document.getElementById('book-overlay')) return;
 
+    const nativeAlert = window.alert.bind(window);
+    const nativeConfirm = window.confirm.bind(window);
+    function alert(msg) {
+        if (typeof window.toast === 'function') {
+            const s = String(msg ?? '');
+            const tone = /失敗|無法|不足|錯誤|連線|不能|沒有|滿了|請先|請到|僅能|尚未|需要|不可|未載入|整理|超過|空白/.test(s)
+                ? 'error'
+                : /成功|已|獲得|使用了|傳送至|變為|改為|更新/.test(s)
+                    ? 'ok'
+                    : undefined;
+            window.toast(s, tone ? { tone } : undefined);
+            return;
+        }
+        nativeAlert(msg);
+    }
+    async function confirmAsync(msg) {
+        if (typeof window.confirmParchment === 'function') {
+            return window.confirmParchment(msg);
+        }
+        return nativeConfirm(msg);
+    }
+
     const style = document.createElement('style');
     style.innerHTML = `
         @keyframes parchmentPopIn {
@@ -3873,8 +3895,8 @@ function initBookSystem() {
             }
         },
 
-        confirmReleasePet: function(pet) {
-            const confirmation = confirm(`您確定要放生 "${pet.pet_name}" (Lv.${pet.level}) 嗎？\n這個操作無法復原！`);
+        confirmReleasePet: async function(pet) {
+            const confirmation = await confirmAsync(`您確定要放生 "${pet.pet_name}" (Lv.${pet.level}) 嗎？\n這個操作無法復原！`);
             if (confirmation) {
                 this.handleRelease(pet.pet_id);
             }
@@ -4332,10 +4354,8 @@ function initBookSystem() {
                 return alert('請前往地下城第' + floorList + '（依技能 LV' + skillLv + '）');
             }
 
-            const meta = this.GATHER_MODE_LABEL[skillKey] || { emoji: '⛏️', name: '採集' };
             if (typeof window.setGatherTargetMode !== 'function') return alert('連線未就緒');
             window.setGatherTargetMode(true, skillKey);
-            alert(meta.emoji + '【' + meta.name + '模式】請點擊附近的採集目標');
             const overlay = document.getElementById('book-overlay');
             if (overlay) overlay.style.display = 'none';
         },
@@ -4497,7 +4517,7 @@ function initBookSystem() {
                     if (unlockedSlot && !isMain) {
                         onclick = ' onclick="BookSystem.pickBeastKingSlot(' + charId + ',' + slot + ')"';
                     } else if (isMain && unlockedSlot) {
-                        onclick = ' onclick="alert(\'請到「我的寵物」切換出戰寵物\')"';
+                        onclick = ' onclick="(window.toast||alert)(\'請到「我的寵物」切換出戰寵物\')"';
                     }
                     if (pet && unlockedSlot) {
                         inner = '<canvas class="pet-canvas" data-monster-id="' + (pet.monster_id || '') + '" width="40" height="40"></canvas>';
@@ -4526,7 +4546,7 @@ function initBookSystem() {
             const ctx = this._beastKingCtx;
             if (!ctx || !ctx.unlocked || !ctx.unlocked.has(String(slot))) return alert('此槽位尚未解鎖');
             if (Number(slot) === 2 && Number(ctx.beastKingLv || 0) >= 2) {
-                if (!confirm('槽2 對應戰場 9 號位。\n若需 7 號位請用槽4（主寵右邊綠框）。\n仍要配置槽2？')) return;
+                if (!(await confirmAsync('槽2 對應戰場 9 號位。\n若需 7 號位請用槽4（主寵右邊綠框）。\n仍要配置槽2？'))) return;
             }
             const menu = document.getElementById('parchment-menu');
             if (!menu) return;
@@ -4642,7 +4662,7 @@ function initBookSystem() {
             if (Number(tokenHave) < TOKEN_COST) return alert(`印記不足，需要 ${TOKEN_COST} 個（目前 ${tokenHave || 0} 個）`);
             const mdb = window.MonsterDB || {};
             const petName = displayName || mdb[monsterKey]?.name || '此寵物';
-            if (!confirm(`確定要消耗 20 MP 與 20 個印記召喚「${petName}」嗎？`)) return;
+            if (!(await confirmAsync(`確定要消耗 20 MP 與 20 個印記召喚「${petName}」嗎？`))) return;
             try {
                 const res = await fetch(this.API_BASE + '/use-life-skill', {
                     method: 'POST',
@@ -5051,7 +5071,7 @@ function initBookSystem() {
         removeFriend: async function(friendCharId) {
             const friend = (this._friendsList || []).find(f => f.char_id === friendCharId);
             const friendName = friend?.char_name || '好友';
-            if (!confirm('確定刪除好友「' + friendName + '」？')) return;
+            if (!(await confirmAsync('確定刪除好友「' + friendName + '」？'))) return;
             const charId = this._getCharId();
             try {
                 const res = await fetch(this.API_BASE + '/friends/remove', {

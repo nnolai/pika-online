@@ -17,7 +17,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="pika-client-build" content="ver_8_8_2026_2">
+    <meta name="pika-client-build" content="ver_8_8_2026_5">
     <meta name="pika-api-base" content="https://molai.mycloudnas.com:3001">
     <title>Pika Online - English Edition</title>
     <script src="English/content.js"></script>
@@ -365,9 +365,10 @@
                 'MonsterDB.js', 'attack_effects.js', 'main.js', 'battle_transition_effects.js'
             ];
             var battleScope = scopeWithVersion(battleDir, battleFiles);
+            battleScope['../modules/ui_feedback.js'] = origin + moduleDir + 'ui_feedback.js' + versionQuery('ui_feedback.js');
             var moduleFiles = [
                 'game.js', 'shop_registry.js', 'battle_launcher.js', 'network.js', 'rendering.js', 'player.js',
-                'chat.js', 'party.js', 'gather.js', 'friends.js', 'mode7.js', 'config.js',
+                'chat.js', 'party.js', 'gather.js', 'friends.js', 'ui_feedback.js', 'mode7.js', 'config.js',
                 'guard_quest.js', 'adventure_rank.js', 'relogin.js', 'jumpto.js', 'hud.js',
                 'party_trail.js', 'party_train_visual.js', 'sky.js'
             ];

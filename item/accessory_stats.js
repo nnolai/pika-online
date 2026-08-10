@@ -322,10 +322,12 @@ function buildAccessoryItemDefs() {
 
 /** Drop rates for MonsterDB: qualityRate / 6 per type */
 function buildNormalAccessoryDrops() {
+    // 原設計 ÷2，並加入少量史詩：普通5% / 優秀2% / 精良0.5% / 史詩0.25%
     const rates = [
-        { q: 0, rate: 0.10 / 6 },
-        { q: 1, rate: 0.04 / 6 },
-        { q: 2, rate: 0.01 / 6 },
+        { q: 0, rate: 0.05 / 6 },
+        { q: 1, rate: 0.02 / 6 },
+        { q: 2, rate: 0.005 / 6 },
+        { q: 3, rate: 0.0025 / 6 },
     ];
     const out = [];
     for (const type of ACC_TYPES) {

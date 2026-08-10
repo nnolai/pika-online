@@ -1,6 +1,21 @@
 // craft_ui.js — 武器／防具製作拖放介面（內嵌 WeaponCraftConfig / ArmorCraftConfig，與 skill/*_craft_config.js 同步）
 
 (function () {
+    const nativeAlert = window.alert.bind(window);
+    function alert(msg) {
+        if (typeof window.toast === 'function') {
+            const s = String(msg ?? '');
+            const tone = /失敗|無法|不足|錯誤|連線|不能|沒有|請先|需要|未知|未載入/.test(s)
+                ? 'error'
+                : /成功|完成|獲得/.test(s)
+                    ? 'ok'
+                    : undefined;
+            window.toast(s, tone ? { tone } : undefined);
+            return;
+        }
+        nativeAlert(msg);
+    }
+
     // 內嵌鍛造配方（避免 NAS 未上傳 skill/ 子目錄時客戶端缺設定）
     function buildEmbeddedWeaponCraftConfig() {
         const CRAFT_BASE = { sword: 400, axe: 410, spear: 420, bow: 430 };

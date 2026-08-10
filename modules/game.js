@@ -3,6 +3,7 @@ import * as network from './network.js';
 import { renderLoop, captureBattleBackground, isSnapshotMostlyBlank, onPlayerListUpdate, removePlayerSprite, setMap003CloudCanvasVisible } from './rendering.js';
 import { initPlayer, player, setMapTransitionCallback, updatePlayerMovement, interpolatePlayerPosition, initInput, checkEncounter, joyInput } from './player.js';
 import { initChat, addChatMessage, addVoiceChatMessage, applyChatBubble, applyVoiceChatBubble, resolveVoiceUrl } from './chat.js';
+import { initUiFeedback } from './ui_feedback.js';
 import { initParty, updatePartyFollow } from './party.js';
 import { initGather, resolveBattleBubbleEmoji, setBattleBubbleEmoji, clearBattleBubbleEmoji } from './gather.js';
 import { initCraftMode } from './craft_mode.js';
@@ -653,7 +654,7 @@ async function initGame() {
                 }
             } catch (error) { console.error('Failed to fetch player data:', error); }
         }
-        initInput(); initChat(); initParty(); initGather(); initCraftMode(); initFriends(); loadAllSkinAssets(); await initMode7Assets();
+        initUiFeedback(); initInput(); initChat(); initParty(); initGather(); initCraftMode(); initFriends(); loadAllSkinAssets(); await initMode7Assets();
         initHospital();
         window.startHospitalEntry = startHospitalEntry;
         window.exitHospital = exitHospital;

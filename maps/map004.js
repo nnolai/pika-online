@@ -430,14 +430,26 @@ function assignNextLevelPortal(grid, level, width, height, originX = 3, originY 
 
 const FLOOR5_GUARD_ENEMIES = [
     { battleData: { monsterKey: 'monster_051' }, slotNumber: 36 },
-    { battleData: { monsterKey: 'monster_002' }, slotNumber: 37 },
+    { battleData: { monsterKey: 'monster_003' }, slotNumber: 37 },
     { battleData: { monsterKey: 'boss_001' }, slotNumber: 38 },
     { battleData: { monsterKey: 'monster_017' }, slotNumber: 39 },
     { battleData: { monsterKey: 'monster_020' }, slotNumber: 40 },
 ];
 
+const FLOOR10_GUARD_POOL = ['monster_001', 'monster_003', 'monster_019', 'monster_021'];
+const FLOOR15_GUARD_POOL = ['monster_019', 'monster_021', 'monster_008', 'monster_012'];
+const FLOOR20_GUARD_POOL = ['monster_008', 'monster_012', 'monster_039', 'monster_052'];
+const FLOOR25_GUARD_POOL = ['monster_008', 'monster_012', 'monster_039', 'monster_052', 'monster_053'];
+const FLOOR30_GUARD_POOL = ['monster_012', 'monster_039', 'monster_008', 'monster_052', 'monster_026', 'monster_048'];
+const FLOOR35_GUARD_POOL = ['monster_012', 'monster_039', 'monster_008', 'monster_052', 'monster_026', 'monster_048'];
+const FLOOR40_GUARD_POOL = ['monster_012', 'monster_048', 'monster_026', 'monster_039', 'monster_008', 'monster_034'];
+const FLOOR45_GUARD_POOL = ['monster_048', 'monster_034', 'monster_047', 'monster_012', 'monster_026'];
+const FLOOR50_GUARD_POOL = ['monster_026', 'monster_013', 'monster_036', 'monster_046',
+    'monster_048', 'monster_034', 'monster_047', 'monster_053', 'monster_040'];
+const FLOOR55_GUARD_POOL = ['monster_012', 'monster_039', 'monster_008', 'monster_052', 'monster_048', 'monster_034'];
+
 function buildFloor10GuardEnemies(encounterTiers) {
-    return buildFloorGuardEnemies(encounterTiers, '10', 'boss_002');
+    return buildFloorGuardEnemies(encounterTiers, '10', 'boss_002', 5, { monsterPool: FLOOR10_GUARD_POOL });
 }
 
 function buildFloorGuardEnemies(encounterTiers, floorKey, guardMonsterKey, minionCount = 4, options = {}) {
@@ -1876,7 +1888,9 @@ export const map004Config = {
             window.sendPlayerState(window.player);
         }
         if (!silent) {
-            alert(`成功進入【${this.currentTheme.name}】第 ${this.currentLevel} 層！`);
+            if (typeof window.toast === 'function') {
+                window.toast(`成功進入【${this.currentTheme.name}】第 ${this.currentLevel} 層！`, { tone: 'ok' });
+            }
         }
     },
 
@@ -2204,6 +2218,20 @@ export const map004Config = {
                 }
             }
             remote.sprite.position.set(tx, 0.02, tz);
+            if (remote.pickRing) {
+                remote.pickRing.position.set(tx, 0.04, tz);
+                const pickMode = !!(window.isJoinMode || window.isFriendMode || window.isTradeMode || window.isPvpMode);
+                remote.pickRing.visible = pickMode && !p.isBattling;
+                if (pickMode && remote.pickRing.material) {
+                    const col = (typeof window.getInteractionHighlightColor === 'function'
+                        && window.getInteractionHighlightColor()?.hex) || 0xffd246;
+                    remote.pickRing.material.color.setHex(col);
+                    const pulse = 0.65 + 0.2 * Math.sin(now / 180);
+                    remote.pickRing.material.opacity = pulse;
+                    const s = 0.95 + 0.08 * Math.sin(now / 180);
+                    remote.pickRing.scale.set(s, 1, s);
+                }
+            }
             const vOffset = new THREE.Vector3(0, MAP004_NAME_HEAD_OFFSET, 0);
             vOffset.applyQuaternion(this.three.camera.quaternion);
             const headPos = (new THREE.Vector3(tx, 0, tz)).add(vOffset);
@@ -2252,9 +2280,26 @@ export const map004Config = {
         sprite.userData.playerId = p.id || null;
         billboard.userData.playerId = p.id || null;
 
+        const ringGeo = new THREE.RingGeometry(0.55, 0.85, 32);
+        ringGeo.rotateX(-Math.PI / 2);
+        const ringMat = new THREE.MeshBasicMaterial({
+            color: 0xffd246,
+            transparent: true,
+            opacity: 0.75,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        const pickRing = new THREE.Mesh(ringGeo, ringMat);
+        pickRing.position.y = 0.04;
+        pickRing.visible = false;
+        pickRing.renderOrder = 900;
+        pickRing.userData.playerId = p.id || null;
+        this.three.scene.add(pickRing);
+
         return {
             sprite,
             billboard,
+            pickRing,
             texture,
             canvas,
             nameCanvas,
@@ -2316,6 +2361,11 @@ export const map004Config = {
         if (remote) {
             this.three.scene.remove(remote.sprite);
             this.three.scene.remove(remote.billboard);
+            if (remote.pickRing) {
+                this.three.scene.remove(remote.pickRing);
+                remote.pickRing.geometry?.dispose();
+                remote.pickRing.material?.dispose();
+            }
             if (remote.chatBillboard) this.three.scene.remove(remote.chatBillboard);
             if (remote.petSprite) this.three.scene.remove(remote.petSprite);
             remote.texture?.dispose();
@@ -2590,7 +2640,7 @@ export const map004Config = {
             lastPickTime = Date.now();
             pickBusy = true;
             try {
-            if (!window.isBattling && !window.isTradeMode && !window.isFriendMode && !window.isJoinMode && !window.isGatherTargetMode) {
+            if (!window.isBattling && !window.isTradeMode && !window.isFriendMode && !window.isJoinMode && !window.isPvpMode && !window.isGatherTargetMode) {
                 const npcHit = this.pickFloorNpcFromPointer(clientX, clientY);
                 if (npcHit?.action === 'floor5_guard_battle') {
                     this.startFloor5GuardBattle();
@@ -2644,7 +2694,7 @@ export const map004Config = {
             if (window.isGatherTargetMode && !window.isBattling) {
                 const npcHit = this.pickFloorNpcFromPointer(clientX, clientY);
                 if (!npcHit) {
-                    alert('請點擊附近的採集目標');
+                    if (typeof window.toast === 'function') window.toast('請點擊附近的採集目標');
                     return;
                 }
                 const expectedSkill = GATHER_SKILL_BY_ACTION[npcHit.action];
@@ -2653,13 +2703,25 @@ export const map004Config = {
                     this.startGatherBattle(expectedSkill, npcHit);
                     return;
                 }
-                alert('請點擊正確的採集目標');
+                if (typeof window.toast === 'function') window.toast('請點擊正確的採集目標', { tone: 'error' });
+                return;
+            }
+            if (window.isPvpMode && !window.isBattling && !window.isInTrade) {
+                const targetId = this.pickPartyTargetFromPointer(clientX, clientY);
+                if (!targetId) {
+                    if (typeof window.toast === 'function') window.toast('請點擊附近的其他玩家');
+                    return;
+                }
+                if (typeof window.setPvpMode === 'function') window.setPvpMode(false);
+                if (window.ActionSystem && typeof window.ActionSystem.startPvp === 'function') {
+                    window.ActionSystem.startPvp(targetId);
+                }
                 return;
             }
             if (window.isTradeMode && !window.isBattling && !window.isInTrade) {
                 const targetId = this.pickPartyTargetFromPointer(clientX, clientY);
                 if (!targetId) {
-                    alert('請點擊附近的其他玩家');
+                    if (typeof window.toast === 'function') window.toast('請點擊附近的其他玩家');
                     return;
                 }
                 if (typeof window.setTradeMode === 'function') window.setTradeMode(false);
@@ -2671,7 +2733,7 @@ export const map004Config = {
             if (window.isFriendMode && !window.isBattling) {
                 const targetId = this.pickPartyTargetFromPointer(clientX, clientY);
                 if (!targetId) {
-                    alert('請點擊附近的其他玩家');
+                    if (typeof window.toast === 'function') window.toast('請點擊附近的其他玩家');
                     return;
                 }
                 const { handleFriendModeClick } = await import('../modules/friends.js');
@@ -2681,7 +2743,7 @@ export const map004Config = {
             if (!window.isJoinMode || window.isBattling) return;
             const targetId = this.pickPartyTargetFromPointer(clientX, clientY);
             if (!targetId) {
-                alert('請點擊附近的其他玩家');
+                if (typeof window.toast === 'function') window.toast('請點擊附近的其他玩家');
                 return;
             }
             if (typeof window.setJoinMode === 'function') window.setJoinMode(false);
@@ -2787,23 +2849,27 @@ export const map004Config = {
 
     startGatherBattle: function(skillKey, npcCfg) {
         if (window.isBattling) return;
+        const toast = (msg, tone) => {
+            if (typeof window.toast === 'function') window.toast(msg, tone ? { tone } : undefined);
+            else alert(msg);
+        };
         if (window.myCurrentParty) {
-            alert('採集只能單人進行');
+            toast('採集只能單人進行', 'error');
             return;
         }
         if ((window.player?.mp ?? 0) < 5) {
-            alert('MP 不足，需要 5');
+            toast('MP 不足，需要 5', 'error');
             return;
         }
         const tierInfo = this.getGatherTierInfo(skillKey, npcCfg);
         if (!tierInfo) {
-            alert('採集配置錯誤');
+            toast('採集配置錯誤', 'error');
             return;
         }
         const currentSkillLv = this.getPlayerSkillLevel(skillKey);
         const requiredLevel = tierInfo.gatherRequiredSkillLevel || 1;
         if (currentSkillLv < requiredLevel) {
-            alert(`技能等級不足，需要 ${requiredLevel} 級`);
+            toast(`技能等級不足，需要 ${requiredLevel} 級`, 'error');
             return;
         }
         this.three.isMovingState = false;
@@ -2895,7 +2961,7 @@ export const map004Config = {
         if (this.floor10BossCleared) return;
         this.floor10BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第十層地下城！進入第 11 層！');
+        if (typeof window.toast === 'function') window.toast('🎉 恭喜征服第十層地下城！進入第 11 層！', { tone: 'ok' });
         this.ascendToFloor(11, { silent: true });
     },
 
@@ -2905,7 +2971,7 @@ export const map004Config = {
             rate: 0,
             floor15GuardBattle: true,
             guaranteedPassItemId: 10,
-            enemies: buildFloorGuardEnemies(this.encounterTiers, '15', 'boss_003').map(e => ({ ...e })),
+            enemies: buildFloorGuardEnemies(this.encounterTiers, '15', 'boss_003', 5, { monsterPool: FLOOR15_GUARD_POOL }).map(e => ({ ...e })),
         };
     },
 
@@ -2930,7 +2996,7 @@ export const map004Config = {
         if (this.floor15BossCleared) return;
         this.floor15BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第十五層地下城！進入第 16 層！');
+        if (typeof window.toast === 'function') window.toast('🎉 恭喜征服第十五層地下城！進入第 16 層！', { tone: 'ok' });
         this.ascendToFloor(16, { silent: true });
     },
 
@@ -2940,7 +3006,7 @@ export const map004Config = {
             rate: 0,
             floor20GuardBattle: true,
             guaranteedPassItemId: 11,
-            enemies: buildFloorGuardEnemies(this.encounterTiers, '20', 'boss_004').map(e => ({ ...e })),
+            enemies: buildFloorGuardEnemies(this.encounterTiers, '20', 'boss_004', 5, { monsterPool: FLOOR20_GUARD_POOL }).map(e => ({ ...e })),
         };
     },
 
@@ -2965,7 +3031,7 @@ export const map004Config = {
         if (this.floor20BossCleared) return;
         this.floor20BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第二十層地下城！進入第 21 層！');
+        if (typeof window.toast === 'function') window.toast('🎉 恭喜征服第二十層地下城！進入第 21 層！', { tone: 'ok' });
         this.ascendToFloor(21, { silent: true });
     },
 
@@ -2975,7 +3041,7 @@ export const map004Config = {
             rate: 0,
             floor25GuardBattle: true,
             guaranteedPassItemId: 12,
-            enemies: buildFloorGuardEnemies(this.encounterTiers, '25', 'boss_005', 7).map(e => ({ ...e })),
+            enemies: buildFloorGuardEnemies(this.encounterTiers, '25', 'boss_005', 7, { monsterPool: FLOOR25_GUARD_POOL }).map(e => ({ ...e })),
         };
     },
 
@@ -3000,7 +3066,7 @@ export const map004Config = {
         if (this.floor25BossCleared) return;
         this.floor25BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第二十五層地下城！進入第 26 層！');
+        if (typeof window.toast === 'function') window.toast('🎉 恭喜征服第二十五層地下城！進入第 26 層！', { tone: 'ok' });
         this.ascendToFloor(26, { silent: true });
     },
 
@@ -3010,7 +3076,7 @@ export const map004Config = {
             rate: 0,
             floor30GuardBattle: true,
             guaranteedPassItemId: 13,
-            enemies: buildFloorGuardEnemies(this.encounterTiers, '30', 'boss_006', 7).map(e => ({ ...e })),
+            enemies: buildFloorGuardEnemies(this.encounterTiers, '30', 'boss_006', 8, { monsterPool: FLOOR30_GUARD_POOL }).map(e => ({ ...e })),
         };
     },
 
@@ -3035,7 +3101,7 @@ export const map004Config = {
         if (this.floor30BossCleared) return;
         this.floor30BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第三十層地下城！進入第 31 層！');
+        if (typeof window.toast === 'function') window.toast('🎉 恭喜征服第三十層地下城！進入第 31 層！', { tone: 'ok' });
         this.ascendToFloor(31, { silent: true });
     },
 
@@ -3045,7 +3111,7 @@ export const map004Config = {
             rate: 0,
             floor35GuardBattle: true,
             guaranteedPassItemId: 14,
-            enemies: buildFloorGuardEnemies(this.encounterTiers, '35', 'boss_007', 7).map(e => ({ ...e })),
+            enemies: buildFloorGuardEnemies(this.encounterTiers, '35', 'boss_007', 8, { monsterPool: FLOOR35_GUARD_POOL }).map(e => ({ ...e })),
         };
     },
     startFloor35GuardBattle: function() {
@@ -3066,7 +3132,7 @@ export const map004Config = {
         if (this.floor35BossCleared) return;
         this.floor35BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第三十五層地下城！進入第 36 層！');
+        if (typeof window.toast === 'function') window.toast('🎉 恭喜征服第三十五層地下城！進入第 36 層！', { tone: 'ok' });
         this.ascendToFloor(36, { silent: true });
     },
 
@@ -3076,7 +3142,7 @@ export const map004Config = {
             rate: 0,
             floor40GuardBattle: true,
             guaranteedPassItemId: 15,
-            enemies: buildFloorGuardEnemies(this.encounterTiers, '40', 'boss_008', 7).map(e => ({ ...e })),
+            enemies: buildFloorGuardEnemies(this.encounterTiers, '40', 'boss_008', 8, { monsterPool: FLOOR40_GUARD_POOL }).map(e => ({ ...e })),
         };
     },
     startFloor40GuardBattle: function() {
@@ -3097,7 +3163,7 @@ export const map004Config = {
         if (this.floor40BossCleared) return;
         this.floor40BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第四十層地下城！進入第 41 層！');
+        if (typeof window.toast === 'function') window.toast('🎉 恭喜征服第四十層地下城！進入第 41 層！', { tone: 'ok' });
         this.ascendToFloor(41, { silent: true });
     },
 
@@ -3108,7 +3174,7 @@ export const map004Config = {
             floor45GuardBattle: true,
             guaranteedPassItemId: 16,
             enemies: buildFloorGuardEnemies(this.encounterTiers, '45', 'boss_009', 9, {
-                monsterPool: ['monster_026', 'monster_013', 'monster_036', 'monster_046'],
+                monsterPool: FLOOR45_GUARD_POOL,
             }).map(e => ({ ...e })),
         };
     },
@@ -3130,7 +3196,7 @@ export const map004Config = {
         if (this.floor45BossCleared) return;
         this.floor45BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第四十五層地下城！進入第 46 層！');
+        if (typeof window.toast === 'function') window.toast('🎉 恭喜征服第四十五層地下城！進入第 46 層！', { tone: 'ok' });
         this.ascendToFloor(46, { silent: true });
     },
 
@@ -3141,10 +3207,7 @@ export const map004Config = {
             floor50GuardBattle: true,
             guaranteedPassItemId: 17,
             enemies: buildFloorGuardEnemies(this.encounterTiers, '50', 'boss_010', 9, {
-                monsterPool: [
-                    'monster_026', 'monster_013', 'monster_036', 'monster_046',
-                    'monster_048', 'monster_034', 'monster_047', 'monster_053', 'monster_040',
-                ],
+                monsterPool: FLOOR50_GUARD_POOL,
                 spriteMonsterKey: 'monster_004',
             }).map(e => ({ ...e })),
         };
@@ -3167,7 +3230,7 @@ export const map004Config = {
         if (this.floor50BossCleared) return;
         this.floor50BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第五十層地下城！進入第 51 層！');
+        if (typeof window.toast === 'function') window.toast('🎉 恭喜征服第五十層地下城！進入第 51 層！', { tone: 'ok' });
         this.ascendToFloor(51, { silent: true });
     },
 
@@ -3178,7 +3241,7 @@ export const map004Config = {
             floor55GuardBattle: true,
             guaranteedPassItemId: 18,
             enemies: buildFloorGuardEnemies(this.encounterTiers, '55', 'boss_011', 9, {
-                monsterPool: ['monster_012', 'monster_039', 'monster_008', 'monster_052'],
+                monsterPool: FLOOR55_GUARD_POOL,
             }).map(e => ({ ...e })),
         };
     },
@@ -3200,7 +3263,7 @@ export const map004Config = {
         if (this.floor55BossCleared) return;
         this.floor55BossCleared = true;
         this.disposeFloorNpcs();
-        alert('🎉 恭喜征服第五十五層地下城！進入第 56 層！');
+        if (typeof window.toast === 'function') window.toast('🎉 恭喜征服第五十五層地下城！進入第 56 層！', { tone: 'ok' });
         this.ascendToFloor(56, { silent: true });
     },
 
@@ -3313,6 +3376,11 @@ export const map004Config = {
                 this.three.scene?.remove(npc.bubble);
                 npc.bubble.material?.map?.dispose();
                 npc.bubble.material?.dispose();
+            }
+            if (npc.pickRing) {
+                this.three.scene?.remove(npc.pickRing);
+                npc.pickRing.geometry?.dispose();
+                npc.pickRing.material?.dispose();
             }
             if (npc._dialogueTimers) npc._dialogueTimers.forEach((t) => clearTimeout(t));
         }
@@ -3483,11 +3551,28 @@ export const map004Config = {
         this.three.scene.add(sprite);
         this.three.scene.add(billboard);
         this.three.scene.add(bubble);
+
+        const ringGeo = new THREE.RingGeometry(0.7, 1.05, 32);
+        ringGeo.rotateX(-Math.PI / 2);
+        const ringMat = new THREE.MeshBasicMaterial({
+            color: 0x50b45a,
+            transparent: true,
+            opacity: 0.8,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        const pickRing = new THREE.Mesh(ringGeo, ringMat);
+        pickRing.position.set(x, 0.05, z);
+        pickRing.visible = false;
+        pickRing.renderOrder = 45;
+        this.three.scene.add(pickRing);
+
         this.three.floorNpcSprites.push({
             cfg,
             sprite,
             billboard,
             bubble,
+            pickRing,
             bodyCanvas,
             bodyTexture,
             bubbleCanvas,
@@ -3510,6 +3595,18 @@ export const map004Config = {
             map004PetRenderer.draw(ctx, npc.cfg.petId, 'IDLE', drawScale, false);
             ctx.restore();
             npc.bodyTexture.needsUpdate = true;
+
+            if (npc.pickRing) {
+                const expected = GATHER_SKILL_BY_ACTION[npc.cfg?.action];
+                const show = !!(window.isGatherTargetMode && expected && window.gatherSkillKey === expected);
+                npc.pickRing.visible = show;
+                if (show) {
+                    const pulse = 0.65 + 0.2 * Math.sin(now / 180);
+                    npc.pickRing.material.opacity = pulse;
+                    const s = 0.95 + 0.1 * Math.sin(now / 180);
+                    npc.pickRing.scale.set(s, 1, s);
+                }
+            }
 
             const bubbleActive = !!(npc.bubbleMsg && npc.bubbleMsgTime && now - npc.bubbleMsgTime <= 4000);
             if (npc.bubble) {

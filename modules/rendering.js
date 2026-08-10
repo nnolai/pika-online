@@ -388,6 +388,24 @@ function map003WorldToScreen(worldX, worldY) {
 
 export { map003WorldToScreen };
 
+function drawInteractionPickHalo(drawCtx, pulseT = 0) {
+    if (typeof window.isInteractionPickMode !== 'function' || !window.isInteractionPickMode()) return;
+    if (window.isGatherTargetMode) return; // gather targets are NPCs, not players
+    const colors = (typeof window.getInteractionHighlightColor === 'function'
+        && window.getInteractionHighlightColor())
+        || { stroke: 'rgba(255,210,70,0.95)', fill: 'rgba(255,210,70,0.22)' };
+    const pulse = 0.85 + 0.15 * Math.sin((pulseT || performance.now()) / 180);
+    drawCtx.save();
+    drawCtx.beginPath();
+    drawCtx.ellipse(0, -6, 28 * pulse, 10 * pulse, 0, 0, Math.PI * 2);
+    drawCtx.fillStyle = colors.fill;
+    drawCtx.fill();
+    drawCtx.strokeStyle = colors.stroke;
+    drawCtx.lineWidth = 2.5;
+    drawCtx.stroke();
+    drawCtx.restore();
+}
+
 function getMap003PlayerSpriteH() {
     return 128 * HERO_SCALE * 2.1;
 }
@@ -1285,6 +1303,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
                 const advTitle = getAdvTitleLabel(ent.p) || ent.p.adv_title || ent.p.adv_title_label || '';
                 const craftMode = ent.isMe ? !!window.isCraftMode : !!ent.p.isCraftMode;
                 const craftEmoji = ent.isMe ? (window.craftBubbleEmoji || '🔨') : (ent.p.craftBubbleEmoji || '🔨');
+                if (!ent.isMe) drawInteractionPickHalo(drawCtx, now);
                 drawP(
                     drawCtx,
                     trainView ? trainView.face : ent.p.face,
@@ -1467,6 +1486,7 @@ export function renderLoop(timestamp, renderOptions = {}) {
                     const trainView = !ent.isMe ? getTrainVisualDrawView(ent.p) : null;
                     const craftMode = ent.isMe ? !!window.isCraftMode : !!ent.p.isCraftMode;
                     const craftEmoji = ent.isMe ? (window.craftBubbleEmoji || '🔨') : (ent.p.craftBubbleEmoji || '🔨');
+                    if (!ent.isMe) drawInteractionPickHalo(drawCtx, now);
                     drawP(
                         drawCtx,
                         trainView ? trainView.face : ent.p.face,

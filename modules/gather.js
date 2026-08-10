@@ -39,6 +39,14 @@ export function setGatherTargetMode(enabled, skillKey = null) {
         if (typeof window.setTradeMode === 'function') window.setTradeMode(false);
         if (typeof window.setPvpMode === 'function') window.setPvpMode(false);
     }
+    const canvas = document.getElementById('gCanvas');
+    if (canvas) {
+        const anyMode = enabled || window.isJoinMode || window.isFriendMode || window.isTradeMode || window.isPvpMode;
+        canvas.style.cursor = anyMode ? 'crosshair' : 'default';
+    }
+    if (typeof window.syncInteractionModeBanner === 'function') {
+        window.syncInteractionModeBanner();
+    }
 }
 
 export function initGather() {
