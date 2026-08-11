@@ -1559,36 +1559,66 @@ function initBookSystem() {
                     const itemDef = typeof window.getItemInfo === 'function'
                         ? window.getItemInfo(String(item.item_id))
                         : null;
-                    let stats = window.WeaponInstanceStats
-                        ? window.WeaponInstanceStats.statsFromDbRow(item, itemDef)
-                        : { atk: item.atk, def: item.def };
-                    if (slot >= 25 && slot <= 28) {
-                        const Acc = window.AccessoryStats;
-                        if (Acc && Acc.isAccessoryLootId(item.item_id)) {
-                            const accStats = Acc.accessoryStatsFromDbRow(item);
-                            stats = {
-                                ...accStats,
-                                accLevel: accStats.accLevel,
-                                accQuality: accStats.accQuality,
-                            };
-                        } else {
-                            stats = {
-                                atk: Number(item.atk) || 0,
-                                def: Number(item.def) || 0,
-                                agi: Number(item.ext_agi) || 0,
-                                hp: Number(item.ext_tgh) || 0,
-                                mp: Number(item.ext_mag) || 0,
-                            };
-                        }
+                    const Acc = window.AccessoryStats;
+                    const isAccessory = Acc && Acc.isAccessoryLootId(item.item_id);
+
+                    let stats;
+                    if (isAccessory && slot >= 25 && slot <= 28) {
+                        // 裝備中飾物：完整解析
+                        const accStats = Acc.accessoryStatsFromDbRow(item);
+                        stats = {
+                            ...accStats,
+                            accLevel: accStats.accLevel,
+                            accQuality: accStats.accQuality,
+                        };
+                    } else if (isAccessory) {
+                        // 背包中飾物：保留 acc_level/acc_quality 嘅 LV 訊息，但唔重算 stats（DB 已經存咗 bon_* 喺 row 入面）
+                        stats = {
+                            vit: Number(item.bon_vit) || 0,
+                            str: Number(item.bon_str) || 0,
+                            tgh: Number(item.bon_tgh) || 0,
+                            agi: Number(item.bon_agi) || 0,
+                            mag: Number(item.bon_mag) || 0,
+                            hit: Number(item.hit_rate) || 0,
+                            crit: Number(item.crit_rate) || 0,
+                            ctr: Number(item.ctr_rate) || 0,
+                            evade: Number(item.evade_rate) || 0,
+                            critDmg: Number(item.crit_dmg) || 0,
+                            hpRegen: Number(item.hp_regen) || 0,
+                            accLevel: Number(item.acc_level) || 1,
+                            accQuality: Number(item.acc_quality) || 0,
+                        };
+                    } else {
+                        stats = window.WeaponInstanceStats
+                            ? window.WeaponInstanceStats.statsFromDbRow(item, itemDef)
+                            : { atk: item.atk, def: item.def };
                     }
+
+                    if (!isAccessory && slot >= 25 && slot <= 28) {
+                        // 裝備中非飾物（如頭盔/靴）
+                        stats = {
+                            atk: Number(item.atk) || 0,
+                            def: Number(item.def) || 0,
+                            agi: Number(item.ext_agi) || 0,
+                            hp: Number(item.ext_tgh) || 0,
+                            mp: Number(item.ext_mag) || 0,
+                        };
+                    }
+
+                    // 統一從 DB row 拎 acc_level/acc_quality（如果 row 冇，用 stats 內嘅）
+                    const accLevelRaw = item.acc_level != null ? Number(item.acc_level)
+                        : (stats.accLevel != null ? Number(stats.accLevel) : null);
+                    const accQualityRaw = item.acc_quality != null ? Number(item.acc_quality)
+                        : (stats.accQuality != null ? Number(stats.accQuality) : null);
+
                     const itemData = {
                         id: item.item_id,
                         count: item.quantity,
                         instanceId: item.instance_id,
                         creatorName: item.creator_name || null,
                         stats: stats,
-                        accLevel: item.acc_level != null ? Number(item.acc_level) : (stats.accLevel || null),
-                        accQuality: item.acc_quality != null ? Number(item.acc_quality) : (stats.accQuality || null),
+                        accLevel: accLevelRaw,
+                        accQuality: accQualityRaw,
                     };
                     if (slot >= 0 && slot < 20) {
                         window.playerInventory[slot] = itemData;
@@ -2107,6 +2137,16 @@ function initBookSystem() {
                 const result = await response.json();
                 if (result.success) {
                     console.log(`✅ [美子筆記] 位置 ${from} 與 ${to} 存檔成功！`);
+                    // 關鍵：swap 後重新讀 DB 一次，確保飾物嘅 acc_level/accQuality 唔會因為
+                    // 之前任何路徑（守衛任務 syncInventoryCache / 舊 data）污染咗 client state。
+                    await this.reloadInventoryAndDraw();
+                } else {
+                    // 伺服器拒絕：本地 swap 還原
+                    const revert = window.playerInventory[from];
+                    window.playerInventory[from] = window.playerInventory[to];
+                    window.playerInventory[to] = revert;
+                    this.drawIcons();
+                    alert(result.message || '交換失敗');
                 }
             } catch (err) {
                 console.error("嗚...同步失敗：", err);
@@ -2310,8 +2350,9 @@ function initBookSystem() {
                 if (s.evade) parts.push('閃避 +' + s.evade + '%');
                 if (s.critDmg) parts.push('暴傷 +' + s.critDmg + '%');
                 if (s.hpRegen) parts.push('回合回血 +' + s.hpRegen);
-                const lv = item.accLevel || s.accLevel;
-                if (lv) parts.unshift('LV' + lv);
+                const lv = item.accLevel != null ? Number(item.accLevel)
+                    : (s.accLevel != null ? Number(s.accLevel) : null);
+                if (lv != null) parts.unshift('LV' + lv);
                 return parts.join(' · ');
             }
             if (window.WeaponInstanceStats && window.WeaponInstanceStats.formatRolledStats) {
@@ -2369,8 +2410,18 @@ function initBookSystem() {
             const Acc = window.AccessoryStats;
             let displayName = dbData.name || '未知物品';
             if (Acc && Acc.isAccessoryLootId(item.id)) {
-                const lv = item.accLevel || (item.stats && item.stats.accLevel) || 1;
-                displayName = Acc.accessoryDisplayName(item.id, lv);
+                const lv = item.accLevel != null ? Number(item.accLevel)
+                    : (item.stats && item.stats.accLevel != null ? Number(item.stats.accLevel) : null);
+                // Debug log：幫助追蹤「搬動後變 LV1」問題
+                if (window.__ACC_LV_DEBUG__) {
+                    console.log('[acc-detail]', item.id, 'instanceId=', item.instanceId,
+                        'item.accLevel=', item.accLevel,
+                        'stats.accLevel=', item.stats && item.stats.accLevel,
+                        'resolved lv=', lv);
+                }
+                if (lv != null) {
+                    displayName = Acc.accessoryDisplayName(item.id, lv);
+                }
             }
 
             let actionsHTML = '';

@@ -207,13 +207,34 @@ async function syncInventoryCache(username) {
         dbItems.forEach((item) => {
             const slot = parseInt(item.slot_id, 10);
             if (slot < 0 || slot >= 20) return;
-            const stats = window.WeaponInstanceStats?.statsFromDbRow
-                ? window.WeaponInstanceStats.statsFromDbRow(item)
-                : { atk: item.atk, def: item.def };
+            const isAcc = window.AccessoryStats && window.AccessoryStats.isAccessoryLootId(item.item_id);
+            const stats = isAcc
+                ? {
+                    vit: Number(item.bon_vit) || 0,
+                    str: Number(item.bon_str) || 0,
+                    tgh: Number(item.bon_tgh) || 0,
+                    agi: Number(item.bon_agi) || 0,
+                    mag: Number(item.bon_mag) || 0,
+                    hit: Number(item.hit_rate) || 0,
+                    crit: Number(item.crit_rate) || 0,
+                    ctr: Number(item.ctr_rate) || 0,
+                    evade: Number(item.evade_rate) || 0,
+                    critDmg: Number(item.crit_dmg) || 0,
+                    hpRegen: Number(item.hp_regen) || 0,
+                    accLevel: Number(item.acc_level) || 1,
+                    accQuality: Number(item.acc_quality) || 0,
+                }
+                : (window.WeaponInstanceStats?.statsFromDbRow
+                    ? window.WeaponInstanceStats.statsFromDbRow(item)
+                    : { atk: item.atk, def: item.def });
             window.playerInventory[slot] = {
                 id: item.item_id,
                 count: item.quantity,
                 instanceId: item.instance_id,
+                accLevel: item.acc_level != null ? Number(item.acc_level)
+                    : (stats.accLevel != null ? Number(stats.accLevel) : null),
+                accQuality: item.acc_quality != null ? Number(item.acc_quality)
+                    : (stats.accQuality != null ? Number(stats.accQuality) : null),
                 stats,
             };
         });

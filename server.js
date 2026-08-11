@@ -2520,6 +2520,18 @@ await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_
                 if (err.code !== 'ER_DUP_FIELDNAME') throw err;
             }
         }
+        // Backfill：舊飾物 row 可能 acc_level/acc_quality 為 NULL。MySQL 加欄時 default
+        // 唔一定 backfill 到現有 row。確保 901-930 嘅飾物有合理 default，避免 client 顯示成 LV 1 / LV ?。
+        try {
+            await dbPromise.query(
+                `UPDATE Player_Inventory SET acc_level = 1 WHERE item_id BETWEEN 901 AND 930 AND (acc_level IS NULL OR acc_level < 1 OR acc_level > 10)`
+            );
+            await dbPromise.query(
+                `UPDATE Player_Inventory SET acc_quality = 0 WHERE item_id BETWEEN 901 AND 930 AND acc_quality IS NULL`
+            );
+        } catch (err) {
+            console.warn('[acc-inv backfill]', err.message);
+        }
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS scale DECIMAL(3,2) NOT NULL DEFAULT 1.00`);
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS skin VARCHAR(64) DEFAULT NULL`);
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS monster_attrs_json TEXT DEFAULT NULL`);
@@ -7567,6 +7579,8 @@ app.post('/split-inventory-stack', async (req, res) => {
                 'UPDATE Player_Inventory SET quantity = ? WHERE instance_id = ? AND username = ?',
                 [remaining, sourceRow.instance_id, username]
             );
+            // 新 row 保留完整欄位（acc_level, current_dur, max_dur 等 default），
+            // 避免將來 load 時 client 誤判飾物 LV。SQLite/MySQL 嘅 column default 會自動套用。
             await run(
                 'INSERT INTO Player_Inventory (username, item_id, slot_id, quantity) VALUES (?, ?, ?, ?)',
                 [username, itemId, to, qty]
