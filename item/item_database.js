@@ -110,7 +110,7 @@ window.ITEM_DATABASE = {
         type: "capture_ball",
         stackable: true,
         maxStack: 20,
-        price: 1600,
+        price: 800,
         captureBallLevel: 4
     },
     "38": {
@@ -120,7 +120,7 @@ window.ITEM_DATABASE = {
         type: "capture_ball",
         stackable: true,
         maxStack: 20,
-        price: 3200,
+        price: 800,
         captureBallLevel: 5
     },
     "39": {
@@ -130,7 +130,7 @@ window.ITEM_DATABASE = {
         type: "capture_ball",
         stackable: true,
         maxStack: 20,
-        price: 6400,
+        price: 800,
         captureBallLevel: 6
     },
     "40": {
@@ -140,7 +140,7 @@ window.ITEM_DATABASE = {
         type: "capture_ball",
         stackable: true,
         maxStack: 20,
-        price: 12800,
+        price: 800,
         captureBallLevel: 7
     },
     "41": {
@@ -150,7 +150,7 @@ window.ITEM_DATABASE = {
         type: "capture_ball",
         stackable: true,
         maxStack: 20,
-        price: 25600,
+        price: 800,
         captureBallLevel: 8
     },
     "42": {
@@ -160,7 +160,7 @@ window.ITEM_DATABASE = {
         type: "capture_ball",
         stackable: true,
         maxStack: 20,
-        price: 51200,
+        price: 800,
         captureBallLevel: 9
     },
     "43": {
@@ -170,7 +170,7 @@ window.ITEM_DATABASE = {
         type: "capture_ball",
         stackable: true,
         maxStack: 20,
-        price: 102400,
+        price: 800,
         captureBallLevel: 10
     },
     // 防具店新手防具 44–47（見習 LV1 數值 × 1/2）

@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_8_8_2026_5';
+const CLIENT_BUILD = 'ver_18_8_2026_1';
 
 const express = require('express');
 const https = require('https'); 
@@ -1156,8 +1156,10 @@ function formatBankItemRow(row) {
         ext_tgh: Number(row.ext_tgh) || 0,
         ext_agi: Number(row.ext_agi) || 0,
         ext_vit: Number(row.ext_vit) || 0,
+        acc_level: Number(row.acc_level) || 1,
+        acc_quality: Number(row.acc_quality) || 0,
         creator_name: row.creator_name || null,
-        name: getItemDisplayName(row.item_id),
+        name: getItemDisplayName(row.item_id, Number(row.acc_level) || 1),
         iconId: getItemDisplayIconId(row.item_id),
     };
 }
@@ -1417,8 +1419,9 @@ async function grantInventorySnapshot(username, snap, tx) {
         `INSERT INTO Player_Inventory (
             username, item_id, slot_id, quantity,
             current_dur, max_dur, atk, def,
-            ext_mag, ext_str, ext_tgh, ext_agi, ext_vit, creator_name
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ext_mag, ext_str, ext_tgh, ext_agi, ext_vit,
+            acc_level, acc_quality, creator_name
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
             username,
             itemId,
@@ -1433,14 +1436,19 @@ async function grantInventorySnapshot(username, snap, tx) {
             snap.ext_tgh ?? 0,
             snap.ext_agi ?? 0,
             snap.ext_vit ?? 0,
+            snap.acc_level ?? 1,
+            snap.acc_quality ?? 0,
             snap.creator_name || null,
         ]
     );
     return { itemId, slotId: slot, quantity: 1 };
 }
 
-function getItemDisplayName(itemId) {
+function getItemDisplayName(itemId, accLevel = null) {
     const id = parseInt(itemId, 10);
+    if (accLevel != null && AccessoryStats.isAccessoryLootId(id)) {
+        return AccessoryStats.accessoryDisplayName(id, accLevel);
+    }
     const db = loadItemDatabase();
     const fromDb = db[String(id)]?.name || db[id]?.name;
     if (fromDb) return fromDb;
@@ -2565,6 +2573,8 @@ await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_
                 ext_tgh INT DEFAULT 0,
                 ext_agi INT DEFAULT 0,
                 ext_vit INT DEFAULT 0,
+                acc_level INT DEFAULT 1,
+                acc_quality INT DEFAULT 0,
                 creator_name VARCHAR(64) DEFAULT NULL,
                 deposited_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (id),
@@ -2572,6 +2582,16 @@ await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_
                 KEY idx_bank_user (username)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         `);
+        try {
+            await dbPromise.query(
+                `ALTER TABLE Player_Bank_Items ADD COLUMN IF NOT EXISTS acc_level INT DEFAULT 1`
+            );
+            await dbPromise.query(
+                `ALTER TABLE Player_Bank_Items ADD COLUMN IF NOT EXISTS acc_quality INT DEFAULT 0`
+            );
+        } catch (err) {
+            if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+        }
         await dbPromise.query(`
             CREATE TABLE IF NOT EXISTS Player_Commissions (
                 id INT NOT NULL AUTO_INCREMENT,
@@ -5332,8 +5352,9 @@ app.post('/bank/deposit-item', async (req, res) => {
                 `INSERT INTO Player_Bank_Items (
                     username, slot_id, item_id, quantity,
                     current_dur, max_dur, atk, def,
-                    ext_mag, ext_str, ext_tgh, ext_agi, ext_vit, creator_name
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    ext_mag, ext_str, ext_tgh, ext_agi, ext_vit,
+                    acc_level, acc_quality, creator_name
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     username,
                     bankSlot,
@@ -5348,6 +5369,8 @@ app.post('/bank/deposit-item', async (req, res) => {
                     inv.ext_tgh ?? 0,
                     inv.ext_agi ?? 0,
                     inv.ext_vit ?? 0,
+                    inv.acc_level ?? 1,
+                    inv.acc_quality ?? 0,
                     inv.creator_name || null,
                 ]
             );
@@ -5403,8 +5426,10 @@ app.post('/bank/withdraw-item', async (req, res) => {
             return {
                 success: true,
                 itemId: Number(row.item_id),
-                itemName: getItemDisplayName(row.item_id),
+                itemName: getItemDisplayName(row.item_id, Number(row.acc_level) || 1),
                 quantity: Math.max(1, Number(row.quantity) || 1),
+                acc_level: Number(row.acc_level) || 1,
+                acc_quality: Number(row.acc_quality) || 0,
             };
         });
         if (!result.success) return res.status(400).json(result);
