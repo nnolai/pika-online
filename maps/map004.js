@@ -2434,13 +2434,27 @@ export const map004Config = {
         const directionRows3D = { UP: { row: 0, flip: false }, back: { row: 0, flip: false }, DOWN_RIGHT: { row: 1, flip: false }, "down-right": { row: 1, flip: false }, DOWN_LEFT: { row: 1, flip: true }, "down-left": { row: 1, flip: true }, DOWN: { row: 2, flip: false }, front: { row: 2, flip: false }, UP_RIGHT: { row: 3, flip: false }, "up-right": { row: 3, flip: false }, UP_LEFT: { row: 3, flip: true }, "up-left": { row: 3, flip: true }, RIGHT: { row: 4, flip: false }, side: { row: 4, flip: drawFace === -1 }, LEFT: { row: 4, flip: true } };
         let dirConfig = directionRows3D[curV] || directionRows3D.DOWN;
         let f = Math.floor(Date.now() / (useWalkAnim ? 150 : 333)) % 6;
+        const isRemoteGhost = Number(p.is_ghost) === 1 && Number(p.ghost_floor) > 0;
         bCtx.save();
+        if (isRemoteGhost) bCtx.globalAlpha = 0.55;
         if (dirConfig.flip) {
             bCtx.translate(64, 64);
             bCtx.scale(-1, 1);
             bCtx.drawImage(img, f * 128, useWalkAnim ? dirConfig.row * 128 : 0, 128, 128, -64, -64, 128, 128);
         } else {
             bCtx.drawImage(img, f * 128, useWalkAnim ? dirConfig.row * 128 : 0, 128, 128, 0, 0, 128, 128);
+        }
+        if (isRemoteGhost) {
+            // 金色光環
+            bCtx.globalAlpha = 0.7;
+            const grad = bCtx.createRadialGradient(64, 32, 4, 64, 32, 28);
+            grad.addColorStop(0, 'rgba(255, 215, 0, 0.9)');
+            grad.addColorStop(0.6, 'rgba(255, 215, 0, 0.3)');
+            grad.addColorStop(1, 'rgba(255, 215, 0, 0)');
+            bCtx.fillStyle = grad;
+            bCtx.beginPath();
+            bCtx.arc(64, 32, 28, 0, Math.PI * 2);
+            bCtx.fill();
         }
         bCtx.restore();
         remote.texture.needsUpdate = true;
@@ -4110,13 +4124,26 @@ export const map004Config = {
         let dir = directionRows3D[curV] || directionRows3D.DOWN;
         let f = Math.floor(now / (isWalking ? 150 : 333)) % 6;
 
+        const isLocalGhost = Number(window.player?.is_ghost) === 1 && Number(window.player?.ghost_floor) > 0;
         bCtx.save();
+        if (isLocalGhost) bCtx.globalAlpha = 0.55;
         if (dir.flip) {
             bCtx.translate(64, 64);
             bCtx.scale(-1, 1);
             bCtx.drawImage(img, f * 128, isWalking ? dir.row * 128 : 0, 128, 128, -64, -64, 128, 128);
         } else {
             bCtx.drawImage(img, f * 128, isWalking ? dir.row * 128 : 0, 128, 128, 0, 0, 128, 128);
+        }
+        if (isLocalGhost) {
+            bCtx.globalAlpha = 0.7;
+            const grad = bCtx.createRadialGradient(64, 32, 4, 64, 32, 28);
+            grad.addColorStop(0, 'rgba(255, 215, 0, 0.9)');
+            grad.addColorStop(0.6, 'rgba(255, 215, 0, 0.3)');
+            grad.addColorStop(1, 'rgba(255, 215, 0, 0)');
+            bCtx.fillStyle = grad;
+            bCtx.beginPath();
+            bCtx.arc(64, 32, 28, 0, Math.PI * 2);
+            bCtx.fill();
         }
         bCtx.restore();
         this.three.bodyTexture.needsUpdate = true;

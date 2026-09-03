@@ -20,10 +20,10 @@ export let player = {
     name: "Hero",
     gridX: 25,
     gridY: 25,
-    pixelX: 25 * GRID_SIZE + (GRID_SIZE / 2), 
-    pixelY: 25 * GRID_SIZE + (GRID_SIZE / 2), 
-    x: 25 * GRID_SIZE + (GRID_SIZE / 2),      
-    y: 25 * GRID_SIZE + (GRID_SIZE / 2),      
+    pixelX: 25 * GRID_SIZE + (GRID_SIZE / 2),
+    pixelY: 25 * GRID_SIZE + (GRID_SIZE / 2),
+    x: 25 * GRID_SIZE + (GRID_SIZE / 2),
+    y: 25 * GRID_SIZE + (GRID_SIZE / 2),
     targetGridX: 25,
     targetGridY: 25,
     isMoving: false,
@@ -36,6 +36,10 @@ export let player = {
     msgTime: 0,
     active_pet: null, // ✨ NEW: Add active_pet property for data consistency
     positionHistory: [], // 寵物跟隨的路徑
+    // 亡靈系統欄位
+    is_ghost: 0,
+    ghost_floor: 0,
+    ghost_expire_at: null,
 };
 
 export const keys = {};

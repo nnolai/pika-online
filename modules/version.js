@@ -2,4 +2,4 @@
  * 僅供開發者參考；權威版本請改 server.js 頂部 CLIENT_BUILD。
  * 玩家端以 client-version.json（或 /api/client-version）為準。
  */
-export const CLIENT_BUILD_REF = 'ver_8_8_2026_5';
+export const CLIENT_BUILD_REF = 'ver_3_9_2026_1';

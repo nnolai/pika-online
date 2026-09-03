@@ -340,6 +340,15 @@ ALTER TABLE `Player_Pets`
 ALTER TABLE `Player_Skills`
   ADD CONSTRAINT `fk_ps_char` FOREIGN KEY (`char_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   ADD CONSTRAINT `fk_ps_skill` FOREIGN KEY (`skill_id`) REFERENCES `Skill_Definitions` (`skill_id`);
+-- --------------------------------------------------------
+--
+-- 亡靈系統欄位 (Ghost Mode)
+--
+ALTER TABLE `users` ADD COLUMN `is_ghost` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否為亡靈';
+ALTER TABLE `users` ADD COLUMN `ghost_floor` INT NOT NULL DEFAULT 0 COMMENT '亡靈所在層數 (map004)';
+ALTER TABLE `users` ADD COLUMN `ghost_expire_at` DATETIME DEFAULT NULL COMMENT '亡靈狀態到期時間';
+ALTER TABLE `users` ADD COLUMN `ghost_ai_enabled` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '亡靈AI托管是否啟用';
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

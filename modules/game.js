@@ -655,6 +655,8 @@ async function initGame() {
             } catch (error) { console.error('Failed to fetch player data:', error); }
         }
         initUiFeedback(); initInput(); initChat(); initParty(); initGather(); initCraftMode(); initFriends(); loadAllSkinAssets(); await initMode7Assets();
+        // 亡靈系統: 初始化 HUD 和事件處理
+        try { const { initGhostClient } = await import('./ghost_client.js'); initGhostClient(); } catch (e) { console.error('initGhostClient', e); }
         initHospital();
         window.startHospitalEntry = startHospitalEntry;
         window.exitHospital = exitHospital;

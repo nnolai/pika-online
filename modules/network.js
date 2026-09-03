@@ -96,6 +96,7 @@ const SOCKET_EVENTS = [
     'social_invite', 'social_invite_result', 'social_invite_expired',
     'trade_invite_accepted', 'pvp_invite_accepted',
     'friend_message', 'friend_added', 'disconnect', 'error',
+    'ghost_status_changed',
 ];
 
 function getRemoteMoveDuration(p, fromX, fromY, toX, toY) {
@@ -470,6 +471,30 @@ function attachSocketHandlers(sock) {
         if (onPartyBattleEndCb && data && data.payload) {
             onPartyBattleEndCb(data.payload);
         }
+    });
+
+    sock.on('ghost_status_changed', (data) => {
+        if (!data) return;
+        try {
+            if (window.player) {
+                if (data.is_ghost != null) window.player.is_ghost = data.is_ghost;
+                if (data.ghost_floor != null) window.player.ghost_floor = data.ghost_floor;
+                if (data.ghost_expire_at !== undefined) window.player.ghost_expire_at = data.ghost_expire_at;
+            }
+            if (typeof window.applyGhostStatus === 'function') {
+                window.applyGhostStatus(data);
+            }
+            if (data.teleportTo === 'map003' && typeof window.gotoMap === 'function') {
+                try { window.gotoMap('map003'); } catch (_) {}
+            }
+            if (typeof window.toast === 'function') {
+                if (data.is_ghost === 1) {
+                    window.toast(`你已成為亡靈, 將留在第 ${data.ghost_floor} 層等待 7 天。`, { tone: 'warn' });
+                } else if (data.is_ghost === 0 && data.ghost_floor === 0) {
+                    window.toast('亡靈狀態已解除', { tone: 'ok' });
+                }
+            }
+        } catch (e) { /* ignore */ }
     });
 
     sock.on('pvp_battle_start', (data) => {
@@ -1057,6 +1082,12 @@ export function sendPartyEncounter(tierInfo) {
 export function sendLifeDarkRitual(tierInfo) {
     if (socket && socket.connected) {
         socket.emit('life_dark_ritual', { tierInfo });
+    }
+}
+
+export function sendRegisterGhost(charId) {
+    if (socket && socket.connected) {
+        socket.emit('register_ghost', { char_id: charId });
     }
 }
 

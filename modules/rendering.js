@@ -1043,7 +1043,12 @@ function drawBattleStatusBubble(targetCtx, dH, advTitle = '', label = '⚔️') 
 
 function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, sId, dW, dH, isOtherPlayer = false, advTitle = '', isBattling = false, battleBubbleEmoji = '⚔️', isCraftMode = false, craftBubbleEmoji = '🔨', playerRef = null) {
     let now = Date.now();
-    
+
+    // 亡靈視覺: 半透明 + 金色光環
+    const isGhost = isOtherPlayer && playerRef && Number(playerRef.is_ghost) === 1 && Number(playerRef.ghost_floor) > 0;
+    const myIsGhost = !isOtherPlayer && typeof window !== 'undefined' && window.player && Number(window.player.is_ghost) === 1 && Number(window.player.ghost_floor) > 0;
+    const showGhost = isGhost || myIsGhost;
+
     let isWalking;
     if (isOtherPlayer && playerRef) {
         isWalking = resolveRemoteWalkAnim(playerRef, moving);
@@ -1058,22 +1063,25 @@ function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, 
     let dirConfig = directionRows[curV];
 
     let modelIdx = Math.min(Math.max(parseInt(sId) || 0, 0), 9);
-    
-    const img = isWalking ? playerMoveImages[modelIdx] : playerIdleImages[modelIdx];
-    if (!img || !img.complete) return; 
 
-    let frameDuration = isWalking ? 150 : 333; 
-    let f = Math.floor(now / frameDuration) % 6; 
-    
+    const img = isWalking ? playerMoveImages[modelIdx] : playerIdleImages[modelIdx];
+    if (!img || !img.complete) return;
+
+    let frameDuration = isWalking ? 150 : 333;
+    let f = Math.floor(now / frameDuration) % 6;
+
     let sx = f * 128;
     let sy = isWalking ? (dirConfig.row * 128) : 0;
 
     targetCtx.save();
-    
+
     let isFlip = dirConfig.flip;
     if (face === -1 && !dirConfig.flip) isFlip = true;
     else if (face === 1 && dirConfig.flip) isFlip = false;
 
+    if (showGhost) {
+        targetCtx.globalAlpha = 0.55;
+    }
     if (isFlip) {
         targetCtx.scale(-1, 1);
         targetCtx.drawImage(img, sx, sy, 128, 128, -dW / 2, -dH, dW, dH);
@@ -1081,6 +1089,22 @@ function drawP(targetCtx, face, view, lastMoveTime, name, moving, col, msg, mt, 
         targetCtx.drawImage(img, sx, sy, 128, 128, -dW / 2, -dH, dW, dH);
     }
     targetCtx.restore();
+
+    if (showGhost) {
+        // 金色光環
+        targetCtx.save();
+        targetCtx.globalAlpha = 0.7;
+        const haloY = -dH / 2;
+        const grad = targetCtx.createRadialGradient(0, haloY, 4, 0, haloY, 26);
+        grad.addColorStop(0, 'rgba(255, 215, 0, 0.9)');
+        grad.addColorStop(0.6, 'rgba(255, 215, 0, 0.3)');
+        grad.addColorStop(1, 'rgba(255, 215, 0, 0)');
+        targetCtx.fillStyle = grad;
+        targetCtx.beginPath();
+        targetCtx.arc(0, haloY, 26, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.restore();
+    }
 
     if (name) {
         const nameY = -dH - 10;

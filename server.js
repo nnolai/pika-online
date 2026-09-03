@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_18_8_2026_1';
+const CLIENT_BUILD = 'ver_3_9_2026_1';
 
 const express = require('express');
 const https = require('https'); 
@@ -8378,6 +8378,285 @@ const pvpActiveBattles = new Map();
 const BATTLE_DECISION_MS = 25000;
 const BATTLE_ANIMATION_GRACE_MS = 30000;
 
+// ============ 亡靈系統 ============
+const GHOST_DURATION_DAYS = 7;
+const GHOST_DURATION_MS = GHOST_DURATION_DAYS * 24 * 60 * 60 * 1000;
+
+// 亡靈排隊: floor -> { online: [charId, ...], queued: [charId, ...], inBattle: [charId, ...] }
+const ghostQueue = new Map();
+
+function getOrCreateGhostQueue(floor) {
+    const key = String(floor);
+    if (!ghostQueue.has(key)) {
+        ghostQueue.set(key, { online: [], queued: [], inBattle: [] });
+    }
+    return ghostQueue.get(key);
+}
+
+function addGhostToQueue(charId, floor) {
+    const queue = getOrCreateGhostQueue(floor);
+    const cid = Number(charId);
+    if (!queue.online.includes(cid)) queue.online.push(cid);
+    queue.queued = queue.queued.filter(id => id !== cid);
+    queue.inBattle = queue.inBattle.filter(id => id !== cid);
+}
+
+function removeGhostFromQueue(charId, floor) {
+    const queue = ghostQueue.get(String(floor));
+    if (!queue) return;
+    const cid = Number(charId);
+    queue.online = queue.online.filter(id => id !== cid);
+    queue.queued = queue.queued.filter(id => id !== cid);
+    queue.inBattle = queue.inBattle.filter(id => id !== cid);
+}
+
+function getGhostsForBattle(floor, count) {
+    const queue = ghostQueue.get(String(floor));
+    if (!queue) return [];
+    const available = [
+        ...queue.online.filter(id => !queue.inBattle.includes(id)),
+        ...queue.queued.filter(id => !queue.inBattle.includes(id)),
+    ];
+    return available.slice(0, Math.max(0, count));
+}
+
+function addGhostToBattle(charId, floor) {
+    const queue = getOrCreateGhostQueue(floor);
+    const cid = Number(charId);
+    if (!queue.inBattle.includes(cid)) queue.inBattle.push(cid);
+}
+
+function removeGhostFromBattle(charId, floor) {
+    const queue = ghostQueue.get(String(floor));
+    if (!queue) return;
+    const cid = Number(charId);
+    queue.inBattle = queue.inBattle.filter(id => id !== cid);
+}
+
+function onGhostPlayerDisconnect(charId, floor) {
+    const queue = ghostQueue.get(String(floor));
+    if (!queue) return;
+    const cid = Number(charId);
+    queue.online = queue.online.filter(id => id !== cid);
+    if (!queue.queued.includes(cid)) queue.queued.push(cid);
+    queue.inBattle = queue.inBattle.filter(id => id !== cid);
+}
+
+function onGhostPlayerReconnect(charId, floor) {
+    const queue = ghostQueue.get(String(floor));
+    if (!queue) return;
+    const cid = Number(charId);
+    queue.queued = queue.queued.filter(id => id !== cid);
+    if (!queue.online.includes(cid)) queue.online.push(cid);
+}
+
+// 亡靈輔助函數
+async function isPlayerGhost(charId) {
+    if (!charId) return false;
+    try {
+        const rows = await dbAll(
+            'SELECT is_ghost, ghost_expire_at FROM users WHERE id = ?',
+            [charId]
+        );
+        if (!rows.length) return false;
+        const row = rows[0];
+        if (!row.is_ghost) return false;
+        if (row.ghost_expire_at && new Date(row.ghost_expire_at).getTime() < Date.now()) {
+            await clearPlayerGhost(charId);
+            return false;
+        }
+        return true;
+    } catch (e) {
+        console.error('[ghost] isPlayerGhost error:', e.message);
+        return false;
+    }
+}
+
+async function getGhostFloor(charId) {
+    if (!charId) return 0;
+    try {
+        const rows = await dbAll(
+            'SELECT ghost_floor FROM users WHERE id = ? AND is_ghost = 1',
+            [charId]
+        );
+        if (!rows.length) return 0;
+        return Number(rows[0].ghost_floor) || 0;
+    } catch (e) {
+        return 0;
+    }
+}
+
+async function setPlayerGhost(charId, floor) {
+    if (!charId) return;
+    const expireAt = new Date(Date.now() + GHOST_DURATION_MS);
+    try {
+        await dbRun(
+            `UPDATE users SET is_ghost = 1, ghost_floor = ?, ghost_expire_at = ?, ghost_ai_enabled = 0 WHERE id = ?`,
+            [Number(floor) || 0, expireAt, charId]
+        );
+    } catch (e) {
+        console.error('[ghost] setPlayerGhost error:', e.message);
+    }
+}
+
+async function clearPlayerGhost(charId) {
+    if (!charId) return;
+    try {
+        await dbRun(
+            `UPDATE users SET is_ghost = 0, ghost_floor = 0, ghost_expire_at = NULL, ghost_ai_enabled = 0 WHERE id = ?`,
+            [charId]
+        );
+    } catch (e) {
+        console.error('[ghost] clearPlayerGhost error:', e.message);
+    }
+}
+
+async function queryExpiredGhosts() {
+    try {
+        return await dbAll(
+            `SELECT id AS char_id, ghost_floor, ghost_expire_at FROM users WHERE is_ghost = 1 AND ghost_expire_at IS NOT NULL AND ghost_expire_at < NOW()`
+        );
+    } catch (e) {
+        console.error('[ghost] queryExpiredGhosts error:', e.message);
+        return [];
+    }
+}
+
+async function loadGhostsFromDb() {
+    try {
+        const ghosts = await dbAll(
+            `SELECT id AS char_id, ghost_floor, ghost_expire_at FROM users WHERE is_ghost = 1`
+        );
+        let loaded = 0;
+        for (const g of ghosts) {
+            const expireAt = g.ghost_expire_at ? new Date(g.ghost_expire_at).getTime() : 0;
+            if (expireAt && expireAt < Date.now()) {
+                await clearPlayerGhost(g.char_id);
+                continue;
+            }
+            addGhostToQueue(g.char_id, g.ghost_floor);
+            loaded++;
+        }
+        console.log(`[ghost] 已從 DB 載入 ${loaded} 個亡靈，分散於 ${ghostQueue.size} 個層數`);
+    } catch (e) {
+        console.error('[ghost] loadGhostsFromDb error:', e.message);
+    }
+}
+
+async function checkExpiredGhosts() {
+    const expired = await queryExpiredGhosts();
+    for (const g of expired) {
+        await clearPlayerGhost(g.char_id);
+        removeGhostFromQueue(g.char_id, g.ghost_floor);
+        // 通知所有匹配的 socket
+        for (const [, sock] of io.sockets.sockets) {
+            if (sock.data?.char_id === g.char_id) {
+                sock.emit('ghost_status_changed', {
+                    is_ghost: 0,
+                    ghost_floor: 0,
+                    ghost_expire_at: null,
+                });
+                if (sock.data) {
+                    sock.data.is_ghost = 0;
+                    sock.data.ghost_floor = 0;
+                }
+            }
+        }
+    }
+    return expired.length;
+}
+
+// ============ 層數遇敵機制 (server 版本) ============
+// 注意: 這裡只包含 quantity 和 level, 怪物選擇仍由 client 的 map004.js 處理
+const ENCOUNTER_TIERS_QUANTITY = {
+    1: [1, 3], 2: [1, 3], 3: [1, 4], 4: [1, 4], 5: [1, 4],
+    6: [1, 4], 7: [1, 4], 8: [1, 4], 9: [1, 4], 10: [1, 4],
+    11: [2, 5], 12: [2, 5], 13: [2, 5], 14: [2, 5], 15: [3, 5],
+    16: [2, 6], 17: [2, 6], 18: [2, 6], 19: [2, 6], 20: [3, 6],
+    21: [3, 10], 22: [3, 8], 23: [3, 8], 24: [3, 8], 25: [3, 8],
+    26: [3, 8], 27: [3, 8], 28: [3, 10], 29: [3, 8], 30: [3, 8],
+    31: [3, 10], 32: [3, 8], 33: [3, 8], 34: [3, 8], 35: [3, 8],
+    36: [3, 8], 37: [3, 8], 38: [3, 10], 39: [3, 8], 40: [3, 8],
+    41: [3, 10], 42: [3, 8], 43: [3, 8], 44: [3, 8], 45: [3, 8],
+    46: [3, 10], 47: [3, 8], 48: [3, 8], 49: [3, 8], 50: [3, 8],
+    51: [3, 10], 52: [3, 8], 53: [3, 8], 54: [3, 8], 55: [3, 8], 56: [3, 8],
+};
+
+function getFloorQuantity(floor) {
+    const f = Number(floor) || 1;
+    if (ENCOUNTER_TIERS_QUANTITY[f]) return ENCOUNTER_TIERS_QUANTITY[f];
+    if (f > 56) return ENCOUNTER_TIERS_QUANTITY[56];
+    if (f < 1) return ENCOUNTER_TIERS_QUANTITY[1];
+    return ENCOUNTER_TIERS_QUANTITY[f];
+}
+
+function rollEncounterCount(floor) {
+    const [min, max] = getFloorQuantity(floor);
+    return min + Math.floor(Math.random() * (max - min + 1));
+}
+
+// ============ 亡靈系統結束 ============
+
+// ============ 亡靈戰鬥單元建構 ============
+const GHOST_RED_SLOTS = [28, 27, 29, 26, 30, 25, 31, 24, 32, 23];
+
+/**
+ * 從玩家 DB 資料建構亡靈戰鬥單元 (ghost as enemy)
+ * 亡靈使用怪物屬性, 但 BP/HP/MP 來自玩家死亡時的等級
+ */
+async function buildGhostEnemyUnit(ghostCharId, slotIndex, be, engine) {
+    try {
+        const rows = await dbAll(
+            `SELECT id, char_name, level, bp_data, ele_data, skin_id, battle_pos, skills_json
+             FROM users WHERE id = ? AND is_ghost = 1`,
+            [ghostCharId]
+        );
+        if (!rows.length) return null;
+        const u = rows[0];
+        const bp = parseJsonField(u.bp_data, { vit: 8, str: 8, tgh: 8, agi: 8, mag: 5 });
+        const ele = parseJsonField(u.ele_data, {});
+        const stats = engine.calcStats(bp);
+        const slotNumber = GHOST_RED_SLOTS[slotIndex] || (28 + (slotIndex % 10));
+        const ghostSocket = findSocketByCharId(ghostCharId);
+        const isOnline = !!ghostSocket;
+        return {
+            unitId: `ghost-${ghostCharId}-${slotIndex}`,
+            name: `${u.char_name}的亡靈`,
+            agi: stats.agi,
+            atk: stats.atk,
+            def: stats.def,
+            maxHp: stats.hp,
+            curHp: stats.hp,
+            type: 'ghost',
+            slotIndex: slotNumber - 23,
+            slotNumber,
+            monsterKey: null,
+            level: Number(u.level) || 1,
+            attributes: be.normalizeElementAttributes ? be.normalizeElementAttributes(ele) : (ele || null),
+            petMonsterId: null,
+            battleData: { level: Number(u.level) || 1, ghostCharId, isGhost: true },
+            bp,
+            isGhost: true,
+            ghostCharId,
+            isAI: !isOnline,
+            alive: true,
+            skin: Number(u.skin_id) || 0,
+            renderScale: 1.0,
+        };
+    } catch (e) {
+        console.error('[ghost] buildGhostEnemyUnit error:', e.message);
+        return null;
+    }
+}
+
+function findSocketByCharId(charId) {
+    if (!charId) return null;
+    for (const [, sock] of io.sockets.sockets) {
+        if (Number(sock.data?.char_id) === Number(charId)) return sock;
+    }
+    return null;
+}
+
 const PET_LADDER_BLUE_SLOTS = [8, 7, 9, 6, 10];
 const PET_LADDER_RED_SLOTS = [28, 27, 29, 26, 30];
 
@@ -9072,12 +9351,50 @@ async function startPartyEncounterBattle(leaderSocket, party, tierInfo) {
     await enrichPartyUnitsWeaponStats(partyUnits);
 
     const battleId = `party-${partyId}-${Date.now()}`;
-    const enemies = await buildEnemyUnits(tierInfo);
     const be = await loadBattleEngine();
+    const currentFloor = Math.max(1, Number(tierInfo?.level) || 1);
+
+    // 亡靈系統: 在地底迷宮遇敵時, 優先尋找該層的亡靈作為敵人
+    let enemies = [];
+    let ghostParticipants = [];
+    let isGhostBattle = false;
+    const isFloorGuard = !!(tierInfo?.floor5GuardBattle || tierInfo?.floor10GuardBattle
+        || tierInfo?.floor15GuardBattle || tierInfo?.floor20GuardBattle
+        || tierInfo?.floor25GuardBattle || tierInfo?.floor30GuardBattle
+        || tierInfo?.floor35GuardBattle || tierInfo?.floor40GuardBattle
+        || tierInfo?.floor45GuardBattle || tierInfo?.floor50GuardBattle
+        || tierInfo?.floor55GuardBattle);
+    if (!isFloorGuard && !tierInfo?.gatherBattle && currentFloor >= 1) {
+        const wantCount = rollEncounterCount(currentFloor);
+        const ghostIds = getGhostsForBattle(currentFloor, wantCount);
+        if (ghostIds.length > 0) {
+            const { BattleEngine } = be;
+            const engine = new BattleEngine();
+            for (let i = 0; i < ghostIds.length; i++) {
+                const cid = ghostIds[i];
+                const unit = await buildGhostEnemyUnit(cid, i, be, engine);
+                if (unit) {
+                    enemies.push(unit);
+                    ghostParticipants.push(Number(cid));
+                    addGhostToBattle(cid, currentFloor);
+                }
+            }
+            if (enemies.length > 0) {
+                isGhostBattle = true;
+            }
+        }
+    }
+
+    if (enemies.length === 0) {
+        enemies = await buildEnemyUnits(tierInfo);
+    }
+
     const units = buildInitialUnits(partyUnits, enemies, be);
     const payload = {
         battleId, partyBattle: true, partyLeaderId: party.leaderId,
         partyMembers: partyUnits, enemies, units, tierInfo,
+        isGhostBattle,
+        ghostParticipants,
     };
 
     recipients.forEach(id => { io.to(id).emit('party_encounter_start', { payload }); });
@@ -9085,7 +9402,9 @@ async function startPartyEncounterBattle(leaderSocket, party, tierInfo) {
         battleId, partyId, recipients, partyUnits, tierInfo,
         enemies, unitState: units, kills: [], commands: {}, skillUses: {}, round: 1,
         timeoutId: null, finalizing: false,
-        currentFloor: Math.max(1, Number(tierInfo?.level) || 1),
+        currentFloor,
+        isGhostBattle,
+        ghostParticipants,
     };
     startBattleAnimationPhase(session);
     partyBattleSessions.set(battleId, session);
@@ -10886,6 +11205,14 @@ async function endPartyBattleSession(battleId, win, fled = false) {
     clearTimeout(session.timeoutId);
     session.finalizing = true;
 
+    // 亡靈系統: 釋放所有參戰亡靈 (不管結果如何, 都先從 inBattle 移除)
+    if (Array.isArray(session.ghostParticipants)) {
+        const floor = session.currentFloor || 0;
+        for (const ghostId of session.ghostParticipants) {
+            removeGhostFromBattle(ghostId, floor);
+        }
+    }
+
     let settlements = [];
     let petLadderResult = null;
     if (session.isPetLadder) {
@@ -10918,6 +11245,53 @@ async function endPartyBattleSession(battleId, win, fled = false) {
         }
     }
 
+    // 亡靈系統: 玩家在 map004 戰敗 → 進入亡靈狀態 (7天)
+    if (!session.isPvp && !session.isPetLadder && win === false && !fled && !session.isGhostBattle) {
+        const defeatedFloor = Math.max(1, Number(session.currentFloor) || 1);
+        for (const socketId of session.recipients) {
+            const sock = io.sockets.sockets.get(socketId);
+            if (!sock?.data) continue;
+            const charId = sock.data.char_id;
+            if (!charId) continue;
+            const charName = sock.data.name || sock.data.char_name;
+            try {
+                const wasGhost = await isPlayerGhost(charId);
+                if (wasGhost) {
+                    // 攻守都死: 亡靈先解除, 玩家後變亡靈
+                    await clearPlayerGhost(charId);
+                    removeGhostFromQueue(charId, Number(sock.data.ghost_floor) || defeatedFloor);
+                    sock.data.is_ghost = 0;
+                    sock.data.ghost_floor = 0;
+                    sock.data.ghost_expire_at = null;
+                    sock.emit('ghost_status_changed', {
+                        is_ghost: 0,
+                        ghost_floor: 0,
+                        ghost_expire_at: null,
+                    });
+                }
+                await setPlayerGhost(charId, defeatedFloor);
+                addGhostToQueue(charId, defeatedFloor);
+                if (sock.data) {
+                    sock.data.is_ghost = 1;
+                    sock.data.ghost_floor = defeatedFloor;
+                    sock.data.currentMapId = 'map003';
+                    sock.data.ghost_expire_at = new Date(Date.now() + GHOST_DURATION_MS).toISOString();
+                    delete sock.data.map004Level;
+                }
+                sock.emit('ghost_status_changed', {
+                    is_ghost: 1,
+                    ghost_floor: defeatedFloor,
+                    ghost_expire_at: sock.data.ghost_expire_at,
+                    teleportTo: 'map003',
+                    remainingDays: GHOST_DURATION_DAYS,
+                });
+                console.log(`[ghost] ${charName} 戰敗於第 ${defeatedFloor} 層, 進入亡靈狀態 (7日)`);
+            } catch (e) {
+                console.error('[ghost] handle defeat error:', e.message);
+            }
+        }
+    }
+
     session.recipients.forEach(id => {
         let personalWin = fled ? false : win;
         if (session.isPvp) {
@@ -10942,6 +11316,32 @@ async function endPartyBattleSession(battleId, win, fled = false) {
             },
         });
     });
+
+    // 亡靈系統: 玩家打贏亡靈 (ghost battle) → 該亡靈解除狀態
+    if (session.isGhostBattle && win === true) {
+        const defeatedGhosts = session.ghostParticipants || [];
+        for (const ghostCharId of defeatedGhosts) {
+            try {
+                const floor = await getGhostFloor(ghostCharId);
+                await clearPlayerGhost(ghostCharId);
+                removeGhostFromQueue(ghostCharId, floor);
+                for (const [, sock] of io.sockets.sockets) {
+                    if (sock.data?.char_id === ghostCharId) {
+                        sock.data.is_ghost = 0;
+                        sock.data.ghost_floor = 0;
+                        sock.data.ghost_expire_at = null;
+                        sock.emit('ghost_status_changed', {
+                            is_ghost: 0,
+                            ghost_floor: 0,
+                            ghost_expire_at: null,
+                        });
+                    }
+                }
+            } catch (e) {
+                console.error('[ghost] clear defeated ghost error:', e.message);
+            }
+        }
+    }
 
     if (session.isPvp) clearPvpFlags(session);
     partyBattleSessions.delete(battleId);
@@ -11626,6 +12026,29 @@ io.on('connection', socket => {
     io.sockets.sockets.forEach(s => { if (s.id !== clientId && s.data) allPlayersState[s.id] = s.data; });
     socket.emit('welcome', { clientId: clientId, allPlayers: allPlayersState, clientBuild: CLIENT_BUILD });
 
+    // 亡靈系統: 新連線若是亡靈, 從 queued 移到 online
+    socket.on('register_ghost', async (data) => {
+        try {
+            const charId = data?.char_id;
+            if (!charId) return;
+            const floor = await getGhostFloor(charId);
+            if (floor > 0) {
+                onGhostPlayerReconnect(charId, floor);
+                if (socket.data) {
+                    socket.data.is_ghost = 1;
+                    socket.data.ghost_floor = floor;
+                }
+                socket.emit('ghost_status_changed', {
+                    is_ghost: 1,
+                    ghost_floor: floor,
+                    ghost_expire_at: null,
+                });
+            }
+        } catch (e) {
+            console.error('[ghost] register_ghost error:', e.message);
+        }
+    });
+
     registerTradeHandlers(socket);
 
     socket.on('player_state', async (data) => {
@@ -11666,11 +12089,33 @@ io.on('connection', socket => {
                 socket.data.map004Level = Number(socket.data.map004Level ?? 1);
             }
 
+            // 亡靈系統: map003→map004 傳送時, 若玩家是亡靈, 強制傳送到死亡層數
             if (prevMapId !== socket.data.currentMapId) {
                 delete socket.data.trailHistory;
                 if (socket.data.currentMapId === 'map004' && prevMapId === 'map003') {
                     socket.data.lastMoveDx = 1;
                     socket.data.lastMoveDy = 0;
+                    const charIdForGhost = socket.data.char_id;
+                    if (charIdForGhost) {
+                        const isGhost = await isPlayerGhost(charIdForGhost);
+                        if (isGhost) {
+                            const ghostFloor = await getGhostFloor(charIdForGhost);
+                            if (ghostFloor > 0 && Number(socket.data.map004Level) !== ghostFloor) {
+                                socket.data.map004Level = ghostFloor;
+                                socket.data.ghost_floor = ghostFloor;
+                                socket.data.is_ghost = 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 亡靈系統: 亡靈不能跨層移動 (只能在死亡層數)
+            if (socket.data.currentMapId === 'map004' && socket.data.is_ghost) {
+                const allowed = Number(socket.data.ghost_floor) || 0;
+                const cur = Number(socket.data.map004Level) || 0;
+                if (allowed > 0 && cur !== allowed) {
+                    socket.data.map004Level = allowed;
                 }
             }
 
@@ -11698,6 +12143,14 @@ io.on('connection', socket => {
             delete socket.data.map004Level;
         } else {
             socket.data.map004Level = Number(socket.data.map004Level ?? 1);
+        }
+        // 亡靈系統: 亡靈跨層時強制留在死亡層
+        if (socket.data.currentMapId === 'map004' && socket.data.is_ghost) {
+            const allowed = Number(socket.data.ghost_floor) || 0;
+            const cur = Number(socket.data.map004Level) || 0;
+            if (allowed > 0 && cur !== allowed) {
+                socket.data.map004Level = allowed;
+            }
         }
         syncSocketBattlingFlag(socket);
         maybeNotifyPartyMapSync(socket, prevMapId, prevMap004Level);
@@ -11854,6 +12307,13 @@ io.on('connection', socket => {
         const party = parties.get(partyId);
         if (!party || party.leaderId !== socket.id) return socket.emit('party_error', { message: '只有隊長能發起遭遇' });
         if (!data || !data.tierInfo) return socket.emit('party_error', { message: '遭遇資料不完整' });
+        // 亡靈系統: 亡靈不能主動發起遇敵
+        try {
+            const charIdEnc = socket.data?.char_id;
+            if (charIdEnc && await isPlayerGhost(charIdEnc)) {
+                return socket.emit('party_error', { message: '亡靈狀態中無法遇敵' });
+            }
+        } catch (_) {}
         try {
             await startPartyEncounterBattle(socket, party, data.tierInfo);
         } catch (err) {
@@ -11874,6 +12334,13 @@ io.on('connection', socket => {
         if (partyId && partyActiveBattles.has(partyId)) {
             return socket.emit('party_error', { message: '已有進行中的戰鬥' });
         }
+        // 亡靈系統: 亡靈不能使用黑暗儀式
+        try {
+            const charIdDark = socket.data?.char_id;
+            if (charIdDark && await isPlayerGhost(charIdDark)) {
+                return socket.emit('party_error', { message: '亡靈狀態中無法使用黑暗儀式' });
+            }
+        } catch (_) {}
         if (!data || !data.tierInfo) return socket.emit('party_error', { message: '遭遇資料不完整' });
 
         const tierInfo = data.tierInfo;
@@ -12098,7 +12565,23 @@ io.on('connection', socket => {
         }
     });
 
-    socket.on('disconnect', () => {
+    socket.on('disconnect', async () => {
+        // 亡靈系統: 玩家下線若是亡靈, 移到 queued (AI托管)
+        try {
+            const charId = socket.data?.char_id;
+            if (charId) {
+                const floor = await getGhostFloor(charId);
+                if (floor > 0) {
+                    onGhostPlayerDisconnect(charId, floor);
+                    if (socket.data) {
+                        socket.data.is_ghost = 1;
+                        socket.data.ghost_floor = floor;
+                    }
+                }
+            }
+        } catch (e) {
+            console.error('[ghost] disconnect handler error:', e.message);
+        }
         endPvpBattleOnDisconnect(clientId).catch(err => console.error('[endPvpBattleOnDisconnect]', err));
         cancelTradeBySocket(clientId, '對方已離線，交易取消');
         removePlayerFromParty(clientId);
@@ -12111,6 +12594,11 @@ async function startServer() {
     await initializeDatabase();
     await loadBattleEngine();
     await initBeKingHelpers();
+    await loadGhostsFromDb();
+    // 亡靈系統: 每 60 秒檢查一次到期
+    setInterval(() => {
+        checkExpiredGhosts().catch(err => console.error('[ghost] checkExpiredGhosts', err));
+    }, 60 * 1000);
     server.listen(PORT, () => { console.log(`✅ HTTPS & Socket.io Server running on https://localhost:${PORT}`); });
 }
 startServer();
