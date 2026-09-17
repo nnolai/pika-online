@@ -155,7 +155,8 @@ function computeAccessorySellPrice(itemId, level) {
     const meta = getTypeMetaById(itemId);
     if (!meta) return 0;
     const q = getQualityIndexById(itemId);
-    return Math.floor(sellPriceBaseForLevel(meta.key, level) * (QUALITY_SELL_MULT[q] || 1));
+    // 同步：售價全部 / 2，四捨五入 (Math.round)
+    return Math.round(sellPriceBaseForLevel(meta.key, level) * (QUALITY_SELL_MULT[q] || 1) / 2);
 }
 
 function accessoryDisplayName(itemId, level) {
@@ -323,11 +324,12 @@ function buildAccessoryItemDefs() {
 /** Drop rates for MonsterDB: qualityRate / 6 per type */
 function buildNormalAccessoryDrops() {
     // 原設計 ÷2，並加入少量史詩：普通5% / 優秀2% / 精良0.5% / 史詩0.25%
+    // 同步：小怪掉落飾物機率 / 3
     const rates = [
-        { q: 0, rate: 0.05 / 6 },
-        { q: 1, rate: 0.02 / 6 },
-        { q: 2, rate: 0.005 / 6 },
-        { q: 3, rate: 0.0025 / 6 },
+        { q: 0, rate: 0.05 / 6 / 3 },
+        { q: 1, rate: 0.02 / 6 / 3 },
+        { q: 2, rate: 0.005 / 6 / 3 },
+        { q: 3, rate: 0.0025 / 6 / 3 },
     ];
     const out = [];
     for (const type of ACC_TYPES) {

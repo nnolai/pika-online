@@ -2388,8 +2388,9 @@ export class GameController {
         this.units.forEach(u => { u.isDefending = false; u.isFleeing = false; });
         tickCounterStanceRound(this.units);
         tickDodgeStanceRound(this.units);
-        if (isNewTurn) this.applyAccessoryHpRegenForTurn();
-        
+        // 飾物每回合+血：交俾裝備者真正「行動」嗰陣喺 timeline 內 trigger
+        // (見 startExecutionPhase 入面 playAccessoryHpRegenOnAction)
+
         this.nextUnitDecision();
     }
 
@@ -2420,6 +2421,65 @@ export class GameController {
                 }
             } catch (_) { /* ignore VFX errors */ }
         }
+    }
+
+    /**
+     * 飾物「每回合 +HP」：到裝備者行動時，先播 ml_recover 補血特效 + magic_heal 音效，
+     * 再實際回血。會 await 特效完先繼續之後嘅攻擊／技能動作。
+     * @returns {Promise<number>} 實際補血量（0 = 冇需要補）
+     */
+    async playAccessoryHpRegenOnAction(attacker) {
+        if (!attacker || !attacker.isHero || !attacker.alive) return 0;
+        const amount = Math.floor(Number(attacker.hpRegen) || 0);
+        if (amount <= 0) return 0;
+        const maxHp = Number(attacker.maxHp) || 0;
+        const before = Number(attacker.curHp ?? attacker.hp) || 0;
+        if (before <= 0 || before >= maxHp) return 0;
+        const after = Math.min(maxHp, before + amount);
+        const healed = after - before;
+        if (healed <= 0) return 0;
+
+        // 1) 播恢復魔法特效 + 音效（落裝備者身上）
+        try {
+            if (this.renderer?.playSkillEffect) {
+                const pos3D = attacker.pos3D
+                    || (this.getUnitHome3D ? this.getUnitHome3D(attacker) : null)
+                    || (this.renderer.getSlot3D ? this.renderer.getSlot3D(attacker.slotNumber) : null);
+                if (pos3D) {
+                    const fxOpts = {
+                        level: 1,
+                        fxScale: this.renderer.getBattleFxScale?.() ?? 0.56,
+                        fireAndForget: true,
+                        gatherOnly: true,
+                        resolveTarget: () => pos3D,
+                        resolveCaster: () => pos3D,
+                    };
+                    await this.renderer.playSkillEffect('ml_recover', pos3D, pos3D, fxOpts);
+                }
+            }
+            playBattleSfx('magic_heal');
+        } catch (_) { /* ignore VFX errors */ }
+
+        // 2) 套用實際回血
+        attacker.curHp = after;
+        if (attacker.hp != null) attacker.hp = after;
+
+        // 3) 顯示 +X HP 浮動文字
+        try {
+            if (this.fxManager?.damageTexts && typeof this.fxManager._createDamageText === 'function') {
+                const x = attacker.screenX ?? attacker.x ?? 400;
+                const y = (attacker.screenY ?? attacker.y ?? 300) - 40;
+                const txt = this.fxManager._createDamageText(x, y, `+${healed}`);
+                if (txt) {
+                    txt.color = '#33cc66';
+                    this.fxManager.damageTexts.push(txt);
+                }
+            } else if (this.renderer?.showFloatingText) {
+                this.renderer.showFloatingText(attacker, `+${healed}`, '#33cc66');
+            }
+        } catch (_) { /* ignore VFX errors */ }
+
+        return healed;
     }
 
     beginNewDecisionRound() {
@@ -4675,6 +4735,10 @@ export class GameController {
             const cmd = action;
             const attacker = this.findUnit(cmd.attackerId);
             if (!attacker || !attacker.alive) continue;
+            // 飾物「每回合 +HP」：裝備者行動時先播 ml_recover + 回血，再做之後嘅攻擊／技能
+            try {
+                await this.playAccessoryHpRegenOnAction(attacker);
+            } catch (_) { /* heal failure should not block the action */ }
             try {
                 if (cmd.type === 'attack') {
                     let target = this.retargetOffensiveIfDead(attacker, this.findUnit(cmd.targetId));
