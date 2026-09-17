@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "generatedAt": "2026-09-09T17:14:55.554Z",
+  "endpoints": {
+    "skillMeta": "/api/shared/skill_meta.json",
+    "monsterDb": "/api/shared/monster_db.json",
+    "petScaling": "/api/shared/pet_scaling.json",
+    "refinement": "/api/shared/refinement.json"
+  }
+}

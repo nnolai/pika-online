@@ -1,0 +1,105 @@
+{
+  "basePct": 10,
+  "pctPerLevel": 5,
+  "skills": {
+    "life_hit_refinement": {
+      "skillKey": "life_hit_refinement",
+      "skillKind": "hit_refinement",
+      "subCategory": "refinement",
+      "maxLevel": 10,
+      "baseMp": 0,
+      "basePct": 10,
+      "pctPerLevel": 5,
+      "bpStat": "",
+      "bpPerLevel": 0
+    },
+    "life_evade_refinement": {
+      "skillKey": "life_evade_refinement",
+      "skillKind": "evade_refinement",
+      "subCategory": "refinement",
+      "maxLevel": 10,
+      "baseMp": 0,
+      "basePct": 10,
+      "pctPerLevel": 5,
+      "bpStat": "",
+      "bpPerLevel": 0
+    },
+    "life_crit_refinement": {
+      "skillKey": "life_crit_refinement",
+      "skillKind": "crit_refinement",
+      "subCategory": "refinement",
+      "maxLevel": 10,
+      "baseMp": 0,
+      "basePct": 10,
+      "pctPerLevel": 5,
+      "bpStat": "",
+      "bpPerLevel": 0
+    },
+    "life_ctr_refinement": {
+      "skillKey": "life_ctr_refinement",
+      "skillKind": "ctr_refinement",
+      "subCategory": "refinement",
+      "maxLevel": 10,
+      "baseMp": 0,
+      "basePct": 10,
+      "pctPerLevel": 5,
+      "bpStat": "",
+      "bpPerLevel": 0
+    },
+    "life_vit_refinement": {
+      "skillKey": "life_vit_refinement",
+      "skillKind": "bp_refinement",
+      "subCategory": "refinement",
+      "maxLevel": 10,
+      "baseMp": 0,
+      "basePct": 0,
+      "pctPerLevel": 0,
+      "bpStat": "vit",
+      "bpPerLevel": 5
+    },
+    "life_str_refinement": {
+      "skillKey": "life_str_refinement",
+      "skillKind": "bp_refinement",
+      "subCategory": "refinement",
+      "maxLevel": 10,
+      "baseMp": 0,
+      "basePct": 0,
+      "pctPerLevel": 0,
+      "bpStat": "str",
+      "bpPerLevel": 5
+    },
+    "life_tgh_refinement": {
+      "skillKey": "life_tgh_refinement",
+      "skillKind": "bp_refinement",
+      "subCategory": "refinement",
+      "maxLevel": 10,
+      "baseMp": 0,
+      "basePct": 0,
+      "pctPerLevel": 0,
+      "bpStat": "tgh",
+      "bpPerLevel": 5
+    },
+    "life_agi_refinement": {
+      "skillKey": "life_agi_refinement",
+      "skillKind": "bp_refinement",
+      "subCategory": "refinement",
+      "maxLevel": 10,
+      "baseMp": 0,
+      "basePct": 0,
+      "pctPerLevel": 0,
+      "bpStat": "agi",
+      "bpPerLevel": 5
+    },
+    "life_mag_refinement": {
+      "skillKey": "life_mag_refinement",
+      "skillKind": "bp_refinement",
+      "subCategory": "refinement",
+      "maxLevel": 10,
+      "baseMp": 0,
+      "basePct": 0,
+      "pctPerLevel": 0,
+      "bpStat": "mag",
+      "bpPerLevel": 5
+    }
+  }
+}

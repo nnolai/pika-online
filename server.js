@@ -2,7 +2,7 @@
 // v45.5: 🔒【終極防禦】實裝 SSL 憑證，對接 MariaDB，全功能安全防炸最高相容版！
 
 /** 每次 deploy 改呢行；玩家端會自動比對並重新載入 */
-const CLIENT_BUILD = 'ver_3_9_2026_1';
+const CLIENT_BUILD = 'ver_10_9_2026_2';
 
 const express = require('express');
 const https = require('https'); 
@@ -16,6 +16,7 @@ const mysql = require('mysql2');
  
 
 const { pathToFileURL } = require('url');
+const sharedExport = require('./shared_export.js');
 const {
     matchesPetCommandPatch,
     petCommandPatchFromLabel,
@@ -2783,6 +2784,35 @@ async function ensureSkillSchema() {
     } catch (err) {
         if (err.code !== 'ER_DUP_FIELDNAME') throw err;
     }
+    // 亡靈系統: 添加亡靈欄位
+    try {
+        await dbPromise.query(
+            'ALTER TABLE users ADD COLUMN is_ghost tinyint(1) NOT NULL DEFAULT 0'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
+    try {
+        await dbPromise.query(
+            'ALTER TABLE users ADD COLUMN ghost_floor int NOT NULL DEFAULT 0'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
+    try {
+        await dbPromise.query(
+            'ALTER TABLE users ADD COLUMN ghost_expire_at datetime DEFAULT NULL'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
+    try {
+        await dbPromise.query(
+            'ALTER TABLE users ADD COLUMN ghost_ai_enabled tinyint(1) NOT NULL DEFAULT 0'
+        );
+    } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+    }
     try {
         await dbPromise.query(
             'ALTER TABLE Player_Pets ADD COLUMN rebirth_bp int NOT NULL DEFAULT 0'
@@ -3094,6 +3124,36 @@ app.use((req, res, next) => {
 });
 
 app.use(express.static(staticRoot));
+
+// --- 🌍 Shared metadata endpoint (供 Godot client 攞 balance / formula metadata) ---
+const sharedExportDir = sharedExport.OUT_DIR;
+function sendSharedFile(res, fileName) {
+    const fp = path.join(sharedExportDir, fileName);
+    if (!fs.existsSync(fp)) {
+        return res.status(404).json({ error: 'shared file not found', file: fileName });
+    }
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.type('application/json');
+    res.send(fs.readFileSync(fp, 'utf8'));
+}
+
+app.get('/api/shared/manifest.json', (req, res) => sendSharedFile(res, 'manifest.json'));
+app.get('/api/shared/skill_meta.json', (req, res) => sendSharedFile(res, 'skill_meta.json'));
+app.get('/api/shared/monster_db.json', (req, res) => sendSharedFile(res, 'monster_db.json'));
+app.get('/api/shared/pet_scaling.json', (req, res) => sendSharedFile(res, 'pet_scaling.json'));
+app.get('/api/shared/refinement.json', (req, res) => sendSharedFile(res, 'refinement.json'));
+
+// admin: regenerate shared exports（手動 trigger;亦可加 webhook tie 去 balance 改動）
+app.post('/api/shared/regenerate', async (req, res) => {
+    try {
+        const r = await sharedExport.exportAll();
+        res.json({ ok: true, counts: r.counts });
+    } catch (err) {
+        console.error('[shared_export] regenerate failed', err);
+        res.status(500).json({ ok: false, error: String(err) });
+    }
+});
 
 // --- 🚀 API Endpoints ---
 app.post('/chat/voice', express.raw({
@@ -7667,13 +7727,13 @@ app.get('/get-pets/:charId', async (req, res) => {
         );
         const fullPetData = await Promise.all(playerPets.map(async (pet) => {
             let commands = [];
-            
-            try { 
+
+            try {
                 if (!pet.ai_commands || pet.ai_commands === '[]' || pet.ai_commands === '') {
                     commands = generateAndShuffleAICommands();
                     await dbRun('UPDATE Player_Pets SET ai_commands = ? WHERE pet_id = ?', [JSON.stringify(commands), pet.pet_id]);
-                } else { 
-                    commands = typeof pet.ai_commands === 'string' ? JSON.parse(pet.ai_commands) : pet.ai_commands; 
+                } else {
+                    commands = typeof pet.ai_commands === 'string' ? JSON.parse(pet.ai_commands) : pet.ai_commands;
                 }
             } catch(e) { commands = generateAndShuffleAICommands(); }
 
@@ -7683,6 +7743,25 @@ app.get('/get-pets/:charId', async (req, res) => {
             let parsedBp = {};
             try { if (pet.bp) parsedBp = typeof pet.bp === 'string' ? JSON.parse(pet.bp) : pet.bp; } catch(e) {}
 
+            // 注入最大 HP / MP（DB 沒這欄位），對齊 pika hospital.js 計算；
+            // 沒有這欄位的話，Godot 會把 max_hp 當成 hp（永遠滿血），導致醫院永遠按不到。
+            let maxHp = null;
+            let maxMp = null;
+            try {
+                const be = await loadBattleEngine();
+                const stats = calcPetMaxStats(pet, be);
+                if (stats) {
+                    maxHp = Number(stats.maxHp) || null;
+                    maxMp = Number(stats.maxMp) || null;
+                }
+            } catch (e) {
+                console.warn('[get-pets] calcPetMaxStats failed for pet', pet.pet_id, e.message);
+            }
+            // 完整 debug：印出實際塞進去嘅 hp/maxHp 同 monster_id/level，方便排查
+            console.log('[get-pets]', pet.pet_id, pet.pet_name, 'lv=', pet.level,
+                'monster=', pet.monster_id, 'hp=', pet.hp, 'mp=', pet.mp,
+                'computedMaxHp=', maxHp, 'computedMaxMp=', maxMp);
+
             return {
                 ...pet,
                 scale: normalizePetScale(pet.scale, 1),
@@ -7691,6 +7770,11 @@ app.get('/get-pets/:charId', async (req, res) => {
                 ai_commands: commands,
                 attributes: monsterBase?.attributes || null,
                 race: monsterBase?.race || null,
+                // 提供 maxHp/maxMp 兩種 snake/camel 命名，順便補上 max_hp/max_mp 給 Godot client
+                maxHp: maxHp,
+                maxMp: maxMp,
+                max_hp: maxHp,
+                max_mp: maxMp,
             };
         }));
         res.json({ success: true, pets: fullPetData });

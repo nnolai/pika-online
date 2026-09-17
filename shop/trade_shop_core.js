@@ -63,15 +63,18 @@ const GOLD_BADGE = { x: 218, y: 8, w: 94, h: 28, r: 6 };
 const MAIN_PANEL = { x: 12, y: 8, w: 296, h: 142, r: 8 };
 const MAIN_ROW_H = 24;
 const MAIN_OPTS_START = 38;
-const BUY_PANEL = { x: 12, y: 8, w: 296, h: 280, r: 8 };
+// 內容面板放在 tab bar 下方（MAIN_OPTS_START + 6行×24 + 緩衝）
+const CONTENT_PANEL_Y = 50;
+const CONTENT_PANEL_H = 250;  // 畫布 H=320，扣掉 CONTENT_PANEL_Y 和底部預留
+const BUY_PANEL = { x: 12, y: CONTENT_PANEL_Y, w: 296, h: CONTENT_PANEL_H, r: 8 };
 const BUY_LIST_TOP = 34;
 const BUY_LIST_PAD = 8;
 const BUY_LIST_BOTTOM_PAD = 10;
-const BACK_BTN = { x: 16, y: 274, w: 88, h: 28 };
+const BACK_BTN = { x: 16, y: 306, w: 88, h: 28 };  // CONTENT_PANEL_Y + CONTENT_PANEL_H - 預留
 const BUY_DIALOG = { x: 36, y: 64, w: 248, h: 168, r: 10 };
 
 const SELL_COUNTER_X = 16;
-const SELL_COUNTER_Y = 36;
+const SELL_COUNTER_Y = 78;  // CONTENT_PANEL_Y + 28（給標題留空間）
 const SELL_COUNTER_W = 288;
 
 const INV_COLS = 5;
@@ -193,7 +196,7 @@ let marketBuyBusy = false;
 
 const MARKET_CONFIRM = { x: 36, y: 64, w: 248, h: 152, r: 10 };
 const CONSIGN_DIALOG = { x: 28, y: 42, w: 264, h: 204, r: 10 };
-const CONSIGN_BOARD = { x: 12, y: 8, w: 296, h: 118, r: 8 };
+const CONSIGN_BOARD = { x: 12, y: CONTENT_PANEL_Y, w: 296, h: 100, r: 8 };
 const CONSIGN_SLOT_COLS = 5;
 
 // 賣物背包格 — 由 SELL_BAG 動態計算
@@ -596,7 +599,7 @@ function drawMainView() {
 }
 
 const SKILL_ROW_H = 36;
-const SKILL_PANEL = { x: 12, y: 8, w: 296, h: 280, r: 8 };
+const SKILL_PANEL = { x: 12, y: CONTENT_PANEL_Y, w: 296, h: CONTENT_PANEL_H, r: 8 };
 const SKILL_LIST_TOP = 34;
 const SKILL_LIST_PAD = 8;
 const LEARN_DIALOG = { x: 36, y: 58, w: 248, h: 152, r: 10 };
