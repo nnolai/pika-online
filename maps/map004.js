@@ -16,6 +16,8 @@ import {
     getTrailSlot,
     getChainSlot,
     resolveWalkableChainSlot,
+    resolveWalkableFollowSlot,
+    getFollowStepCandidates,
     seedMemberTrailHistory,
     seedTrailHistory,
     sanitizeTrailHistory,
@@ -63,6 +65,46 @@ const MAP004_UNLOAD_RADIUS = 3;
 const MAP004_CHUNKS_PER_FRAME = 2;
 const MAP004_FLOOR_MAT_POOL_SIZE = 16;
 const MAP004_PORTAL_SPRITE_SCALE = 6.4;
+
+// ============================================================================
+// map004 樓層 / boss 通道 單一真相來源
+// 新增 boss 樓層只需要改呢幾個 constant，唔好再喺 generateLayer /
+// assignNextLevelPortal / checkPortalTrigger 各自手寫一份樓層清單。
+// ============================================================================
+const MAP004_MAX_FLOOR = 56;
+
+/** 有樓層守衛（boss）、冇下一層傳送點嘅樓層 */
+const MAP004_BOSS_FLOORS = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+
+/** 樓層 → 守衛設定 property 名 */
+const MAP004_GUARD_KEY_BY_FLOOR = {
+    5: 'floor5Guard',
+    10: 'floor10Guard',
+    15: 'floor15Guard',
+    20: 'floor20Guard',
+    25: 'floor25Guard',
+    30: 'floor30Guard',
+    35: 'floor35Guard',
+    40: 'floor40Guard',
+    45: 'floor45Guard',
+    50: 'floor50Guard',
+    55: 'floor55Guard',
+};
+
+/** 闊度 = CORRIDOR_HALF_WIDTH * 2 + 1，確保玩家唔使貼住牆行 */
+const MAP004_CORRIDOR_HALF_WIDTH = 1;
+/** boss 場地半徑：守衛周圍 fully 挖空，等玩家可以繞住 boss 郁 */
+const MAP004_BOSS_ROOM_RADIUS = 4;
+/** pickFloorNpcFromPointer() 只接受曼哈頓距離 <= 2 嘅點擊 */
+const MAP004_NPC_PICK_MAX_DIST = 2;
+
+function isMap004BossFloor(level) {
+    return MAP004_BOSS_FLOORS.includes(Number(level));
+}
+
+function getMap004GuardKeyForFloor(level) {
+    return MAP004_GUARD_KEY_BY_FLOOR[Number(level)] || null;
+}
 
 function getMap004StepDuration(fromX, fromY, toX, toY) {
     const dx = Math.abs(toX - fromX);
@@ -370,18 +412,23 @@ function isOrthogonallyReachable(grid, width, height, startX, startY, targetX, t
     return reachable.some(([x, y]) => x === targetX && y === targetY);
 }
 
-function carveManhattanCorridor(grid, x0, y0, x1, y1) {
+/** 挖闊 corridorHalfWidth*2+1 嘅 L 型通道（保底用） */
+function carveWideManhattanCorridor(grid, width, height, x0, y0, x1, y1, corridorHalfWidth = 1) {
     let x = x0;
     let y = y0;
-    while (x !== x1) {
-        if (grid[y]) grid[y][x] = 0;
-        x += x1 > x ? 1 : -1;
+    for (;;) {
+        for (let dy = -corridorHalfWidth; dy <= corridorHalfWidth; dy++) {
+            for (let dx = -corridorHalfWidth; dx <= corridorHalfWidth; dx++) {
+                const nx = x + dx;
+                const ny = y + dy;
+                if (nx < 1 || ny < 1 || nx >= width - 1 || ny >= height - 1) continue;
+                if (grid[ny]) grid[ny][nx] = 0;
+            }
+        }
+        if (x === x1 && y === y1) break;
+        if (x !== x1) x += x1 > x ? 1 : -1;
+        else y += y1 > y ? 1 : -1;
     }
-    while (y !== y1) {
-        if (grid[y]) grid[y][x] = 0;
-        y += y1 > y ? 1 : -1;
-    }
-    if (grid[y]) grid[y][x] = 0;
 }
 
 function carveWalkableRoom(grid, width, height, centerX, centerY, roomRadius = 2) {
@@ -393,18 +440,96 @@ function carveWalkableRoom(grid, width, height, centerX, centerY, roomRadius = 2
     }
 }
 
-function ensureOrthogonalReachability(grid, width, height, startX, startY, targetX, targetY, roomRadius = 2) {
-    if (isOrthogonallyReachable(grid, width, height, startX, startY, targetX, targetY)) {
-        return;
+/**
+ * 0-1 BFS：行經空格 cost 0、打穿牆 cost 1。
+ * 永遠搵到一條路徑（worst case 全部打穿），但會盡量行現有空地，
+ * 令開出嚟嘅通道自然啲，唔係硬直一條貼住牆嘅 L。
+ */
+function carvePreferredOpenPath(grid, width, height, startX, startY, targetX, targetY, corridorHalfWidth = 1) {
+    const k = (x, y) => `${x},${y}`;
+    const dist = new Map();
+    const prev = new Map();
+    const maxNodes = width * height;
+    dist.set(k(startX, startY), 0);
+    const deque = [[startX, startY]];
+    const dirs = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+    let processed = 0;
+
+    while (deque.length && processed < maxNodes) {
+        processed++;
+        const [x, y] = deque.shift();
+        const curDist = dist.get(k(x, y));
+        if (x === targetX && y === targetY) break;
+        for (const [dx, dy] of dirs) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 1 || ny < 1 || nx >= width - 1 || ny >= height - 1) continue;
+            const nKey = k(nx, ny);
+            const w = grid[ny][nx] === 0 ? 0 : 1;
+            const nd = curDist + w;
+            const known = dist.get(nKey);
+            if (known !== undefined && known <= nd) continue;
+            dist.set(nKey, nd);
+            prev.set(nKey, k(x, y));
+            if (w === 0) deque.unshift([nx, ny]);
+            else deque.push([nx, ny]);
+        }
     }
-    carveManhattanCorridor(grid, startX, startY, targetX, targetY);
-    carveWalkableRoom(grid, width, height, targetX, targetY, roomRadius);
+
+    if (!dist.has(k(targetX, targetY))) return null;
+
+    const path = [];
+    let cursor = k(targetX, targetY);
+    while (cursor && path.length <= maxNodes) {
+        const [x, y] = cursor.split(',').map(Number);
+        path.push([x, y]);
+        cursor = prev.get(cursor);
+    }
+    path.reverse();
+
+    for (const [cx, cy] of path) {
+        for (let dy = -corridorHalfWidth; dy <= corridorHalfWidth; dy++) {
+            for (let dx = -corridorHalfWidth; dx <= corridorHalfWidth; dx++) {
+                const nx = cx + dx;
+                const ny = cy + dy;
+                if (nx < 1 || ny < 1 || nx >= width - 1 || ny >= height - 1) continue;
+                if (grid[ny]) grid[ny][nx] = 0;
+            }
+        }
+    }
+    return path;
+}
+
+/**
+ * 保證 start → target 真係行得到，並且預留闊通道 + 目標場地。
+ * 唔再係「行得到就唔理」，而係每次都開通道，之後再驗證一次。
+ * 回傳 true = 已保證暢通。
+ */
+function ensureOrthogonalReachability(grid, width, height, startX, startY, targetX, targetY, roomRadius = null) {
+    const halfWidth = MAP004_CORRIDOR_HALF_WIDTH;
+    const room = roomRadius == null ? MAP004_BOSS_ROOM_RADIUS : roomRadius;
+
+    // 1) 目標場地先挖空（守衛周圍 + 玩家需要企嘅周邊格）
+    carveWalkableRoom(grid, width, height, targetX, targetY, room);
+    // 2) 挖闊通道，優先行現有空地
+    carvePreferredOpenPath(grid, width, height, startX, startY, targetX, targetY, halfWidth);
+
+    // 3) 仍然唔通就硬挖 L 通道（保底，理論上唔會行到呢度）
+    if (!isOrthogonallyReachable(grid, width, height, startX, startY, targetX, targetY)) {
+        carveWideManhattanCorridor(grid, width, height, startX, startY, targetX, targetY, halfWidth);
+        carveWalkableRoom(grid, width, height, targetX, targetY, room);
+    }
+    return isOrthogonallyReachable(grid, width, height, startX, startY, targetX, targetY);
+}
+
+/** 玩家企唔企得到守衛嘅可點擊範圍內（<= MAP004_NPC_PICK_MAX_DIST） */
+function hasReachableCellNear(grid, width, height, startX, startY, targetX, targetY, maxDist = MAP004_NPC_PICK_MAX_DIST) {
+    const reachable = floodReachableCells(grid, width, height, startX, startY);
+    return reachable.some(([x, y]) => Math.abs(x - targetX) + Math.abs(y - targetY) <= maxDist);
 }
 
 function assignNextLevelPortal(grid, level, width, height, originX = 3, originY = 3) {
-    if (level === 5 || level === 10 || level === 15 || level === 20
-        || level === 25 || level === 30 || level === 35 || level === 40
-        || level === 45 || level === 50 || level === 55 || level === 56) {
+    if (isMap004BossFloor(level) || Number(level) === MAP004_MAX_FLOOR) {
         return { gridX: -1, gridY: -1, active: false };
     }
     const reachable = floodReachableCells(grid, width, height, originX, originY);
@@ -1565,17 +1690,20 @@ export const map004Config = {
         const layerGen = resolveLayerGenerator(level);
         this.collisionMapData = layerGen();
 
-        if (level === 5) this.floor5BossCleared = false;
-        if (level === 10) this.floor10BossCleared = false;
-        if (level === 15) this.floor15BossCleared = false;
-        if (level === 20) this.floor20BossCleared = false;
-        if (level === 25) this.floor25BossCleared = false;
-        if (level === 30) this.floor30BossCleared = false;
-        if (level === 35) this.floor35BossCleared = false;
-        if (level === 40) this.floor40BossCleared = false;
-        if (level === 45) this.floor45BossCleared = false;
-        if (level === 50) this.floor50BossCleared = false;
-        if (level === 55) this.floor55BossCleared = false;
+        for (const lv of MAP004_BOSS_FLOORS) {
+            this[`floor${lv}BossCleared`] = false;
+        }
+
+        // 起點安全區要先開，之後先計下一層傳送點，
+        // 否則 flood 會當 (3,3) 本身係牆，揀出實際行唔到嘅傳送點。
+        this.ensureNodeSafety(this.origin_point.gridX, this.origin_point.gridY);
+        this.ensurePartySpawnCorridor(
+            this.origin_point.gridX,
+            this.origin_point.gridY,
+            PARTY_SPAWN_MAX_SLOTS,
+            PARTY_ENTRY_DX,
+            PARTY_ENTRY_DY
+        );
 
         this.nextLevelPortal = assignNextLevelPortal(
             this.collisionMapData,
@@ -1586,127 +1714,41 @@ export const map004Config = {
             this.origin_point.gridY
         );
 
-        this.ensureNodeSafety(this.origin_point.gridX, this.origin_point.gridY);
-        this.ensurePartySpawnCorridor(
-            this.origin_point.gridX,
-            this.origin_point.gridY,
-            PARTY_SPAWN_MAX_SLOTS,
-            PARTY_ENTRY_DX,
-            PARTY_ENTRY_DY
-        );
         this.ensureNodeSafety(this.treasureChest.gridX, this.treasureChest.gridY);
-        if (level === 5) {
-            this.ensureNodeSafety(this.floor5Guard.gridX, this.floor5Guard.gridY);
-            ensureOrthogonalReachability(
+
+        // Boss 樓層：無條件開闊通道 + 守衛場地，並驗證玩家真係企得到守衛面前。
+        // 舊版只喺「行唔到」嗰陣先挖，而且只挖 1 格闊嘅 L 通道，
+        // 造成啲樓層睇落 boss 被牆包住、通道又窄到行得過但好難行。
+        const guardKey = getMap004GuardKeyForFloor(level);
+        if (guardKey) {
+            const guard = this[guardKey];
+            this.ensureNodeSafety(guard.gridX, guard.gridY);
+            const reachable = ensureOrthogonalReachability(
                 this.collisionMapData,
                 this.width,
                 this.height,
                 this.origin_point.gridX,
                 this.origin_point.gridY,
-                this.floor5Guard.gridX,
-                this.floor5Guard.gridY
+                guard.gridX,
+                guard.gridY
             );
-        }
-        if (level === 10) {
-            this.ensureNodeSafety(this.floor10Guard.gridX, this.floor10Guard.gridY);
-            ensureOrthogonalReachability(
+            const clickable = hasReachableCellNear(
                 this.collisionMapData,
                 this.width,
                 this.height,
                 this.origin_point.gridX,
                 this.origin_point.gridY,
-                this.floor10Guard.gridX,
-                this.floor10Guard.gridY
+                guard.gridX,
+                guard.gridY
             );
+            if (!reachable || !clickable) {
+                console.warn(
+                    `[map004] ${level}F 守衛 (${guard.gridX},${guard.gridY}) 通道異常`
+                    + `reachable=${reachable} clickable=${clickable}`
+                );
+            }
         }
-        if (level === 15) {
-            this.ensureNodeSafety(this.floor15Guard.gridX, this.floor15Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData,
-                this.width,
-                this.height,
-                this.origin_point.gridX,
-                this.origin_point.gridY,
-                this.floor15Guard.gridX,
-                this.floor15Guard.gridY
-            );
-        }
-        if (level === 20) {
-            this.ensureNodeSafety(this.floor20Guard.gridX, this.floor20Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData,
-                this.width,
-                this.height,
-                this.origin_point.gridX,
-                this.origin_point.gridY,
-                this.floor20Guard.gridX,
-                this.floor20Guard.gridY
-            );
-        }
-        if (level === 25) {
-            this.ensureNodeSafety(this.floor25Guard.gridX, this.floor25Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData,
-                this.width,
-                this.height,
-                this.origin_point.gridX,
-                this.origin_point.gridY,
-                this.floor25Guard.gridX,
-                this.floor25Guard.gridY
-            );
-        }
-        if (level === 30) {
-            this.ensureNodeSafety(this.floor30Guard.gridX, this.floor30Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData,
-                this.width,
-                this.height,
-                this.origin_point.gridX,
-                this.origin_point.gridY,
-                this.floor30Guard.gridX,
-                this.floor30Guard.gridY
-            );
-        }
-        if (level === 35) {
-            this.ensureNodeSafety(this.floor35Guard.gridX, this.floor35Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData, this.width, this.height,
-                this.origin_point.gridX, this.origin_point.gridY,
-                this.floor35Guard.gridX, this.floor35Guard.gridY
-            );
-        }
-        if (level === 40) {
-            this.ensureNodeSafety(this.floor40Guard.gridX, this.floor40Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData, this.width, this.height,
-                this.origin_point.gridX, this.origin_point.gridY,
-                this.floor40Guard.gridX, this.floor40Guard.gridY
-            );
-        }
-        if (level === 45) {
-            this.ensureNodeSafety(this.floor45Guard.gridX, this.floor45Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData, this.width, this.height,
-                this.origin_point.gridX, this.origin_point.gridY,
-                this.floor45Guard.gridX, this.floor45Guard.gridY
-            );
-        }
-        if (level === 50) {
-            this.ensureNodeSafety(this.floor50Guard.gridX, this.floor50Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData, this.width, this.height,
-                this.origin_point.gridX, this.origin_point.gridY,
-                this.floor50Guard.gridX, this.floor50Guard.gridY
-            );
-        }
-        if (level === 55) {
-            this.ensureNodeSafety(this.floor55Guard.gridX, this.floor55Guard.gridY);
-            ensureOrthogonalReachability(
-                this.collisionMapData, this.width, this.height,
-                this.origin_point.gridX, this.origin_point.gridY,
-                this.floor55Guard.gridX, this.floor55Guard.gridY
-            );
-        }
+
         const ox = this.origin_point.gridX;
         const oy = this.origin_point.gridY;
         if (level === 1) {
@@ -2829,7 +2871,7 @@ export const map004Config = {
         const px = this.three.px ?? window.player?.gridX ?? 0;
         const py = this.three.py ?? window.player?.gridY ?? 0;
         const dist = Math.abs(px - npcEntry.cfg.gridX) + Math.abs(py - npcEntry.cfg.gridY);
-        if (dist > 2) return null;
+        if (dist > MAP004_NPC_PICK_MAX_DIST) return null;
         return npcEntry.cfg;
     },
 
@@ -3789,7 +3831,16 @@ export const map004Config = {
     },
 
     computePartyFollowTarget: function(front) {
-        return getTrailSlot(front, 1);
+        // 隊長身後嘅格可能係牆（隊長貼牆企／trail 退化成單格時按方向推算），
+        // 目標係牆就等於隊員 forever 撞同一格，所以先 resolve 去最近可走格。
+        return resolveWalkableFollowSlot(
+            { collisionMapData: this.collisionMapData, width: this.width, height: this.height },
+            getTrailSlot(front, 1),
+            front.gridX,
+            front.gridY,
+            this.three.px,
+            this.three.py
+        );
     },
 
     snapThreeToGrid: function(gx, gy, notify = true) {
@@ -3950,54 +4001,55 @@ export const map004Config = {
 
         const dx = target.x - this.three.px;
         const dy = target.y - this.three.py;
-        let stepX = 0;
-        let stepY = 0;
-        if (Math.abs(dx) + Math.abs(dy) === 1) {
-            stepX = dx;
-            stepY = dy;
-        } else {
-            stepX = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
-            stepY = stepX === 0 ? Math.sign(dy) : 0;
-        }
-        if (stepX === 0 && stepY === 0) return;
 
         const travel = getWorldTravelVector(front);
-        if (isBackwardWorldStep(stepX, stepY, travel)) return;
+        const frontSync = front.isMoving ? this.getMap004FrontMoveSync(front, now) : null;
 
-        const nGX = this.three.px + stepX;
-        const nGY = this.three.py + stepY;
-        let duration = computeMap004CatchUpDuration(this.three.px, this.three.py, nGX, nGY, lagSteps, null);
-        let viewOpts = worldGridDeltaToScreenView(stepX, stepY, this.three.cameraAngleX || 0, front.face || 1);
+        // 目標喺斜角：主軸撞牆／被判 backward 就退返試另一軸，
+        // 否則一面牆可以令隊員永久企喺原地唔跟隊長（對齊 Godot party_follow.gd）。
+        for (const [stepX, stepY] of getFollowStepCandidates(dx, dy)) {
+            if (isBackwardWorldStep(stepX, stepY, travel)) continue;
 
-        if (front.isMoving) {
-            const frontFromX = front.gridX;
-            const frontFromY = front.gridY;
-            const frontToX = front.targetGridX ?? front.gridX;
-            const frontToY = front.targetGridY ?? front.gridY;
-            const frontDur = (front === window.player || front.id === myId)
-                ? (this.three.moveDurationMs || getMap004StepDuration(frontFromX, frontFromY, frontToX, frontToY))
-                : (front._moveDuration3D || getMap004StepDuration(frontFromX, frontFromY, frontToX, frontToY));
-            const frontStart = (front === window.player || front.id === myId)
-                ? (this.three.moveStartTime || now)
-                : (front.localMoveStartTime || now);
-            const frontRemaining = frontDur * (1 - Math.min((now - frontStart) / frontDur, 1));
-            duration = computeMap004CatchUpDuration(
-                this.three.px, this.three.py, nGX, nGY, lagSteps, frontRemaining
-            );
-            const fdx = frontToX - frontFromX;
-            const fdy = frontToY - frontFromY;
-            if (fdx !== 0 || fdy !== 0) {
-                viewOpts = worldGridDeltaToScreenView(fdx, fdy, this.three.cameraAngleX || 0, front.face || 1);
-            } else if (front.currentView || front.view) {
-                viewOpts = { currentView: front.currentView || front.view, face: front.face || 1 };
-            }
+            const nGX = this.three.px + stepX;
+            const nGY = this.three.py + stepY;
+            let duration = frontSync
+                ? computeMap004CatchUpDuration(this.three.px, this.three.py, nGX, nGY, lagSteps, frontSync.frontRemaining)
+                : computeMap004CatchUpDuration(this.three.px, this.three.py, nGX, nGY, lagSteps, null);
+            let viewOpts = frontSync?.moveDir
+                ? worldGridDeltaToScreenView(frontSync.moveDir.dx, frontSync.moveDir.dy, this.three.cameraAngleX || 0, front.face || 1)
+                : worldGridDeltaToScreenView(stepX, stepY, this.three.cameraAngleX || 0, front.face || 1);
+            if (frontSync?.view) viewOpts = frontSync.view;
+
+            if (this.begin3DMoveTo(nGX, nGY, duration, {
+                fromParty: true,
+                currentView: viewOpts.currentView,
+                face: viewOpts.face
+            })) return;
         }
+    },
 
-        this.begin3DMoveTo(nGX, nGY, duration, {
-            fromParty: true,
-            currentView: viewOpts.currentView,
-            face: viewOpts.face
-        });
+    /** 隊長呢一步嘅 duration 餘量／方向，令隊員 animation 對齊隊長 */
+    getMap004FrontMoveSync: function(front, now) {
+        const frontFromX = front.gridX;
+        const frontFromY = front.gridY;
+        const frontToX = front.targetGridX ?? front.gridX;
+        const frontToY = front.targetGridY ?? front.gridY;
+        const isLocalFront = front === window.player || front.id === myId;
+        const frontDur = isLocalFront
+            ? (this.three.moveDurationMs || getMap004StepDuration(frontFromX, frontFromY, frontToX, frontToY))
+            : (front._moveDuration3D || getMap004StepDuration(frontFromX, frontFromY, frontToX, frontToY));
+        const frontStart = isLocalFront
+            ? (this.three.moveStartTime || now)
+            : (front.localMoveStartTime || now);
+        const fdx = frontToX - frontFromX;
+        const fdy = frontToY - frontFromY;
+        return {
+            frontRemaining: frontDur * (1 - Math.min((now - frontStart) / frontDur, 1)),
+            moveDir: (fdx !== 0 || fdy !== 0) ? { dx: fdx, dy: fdy } : null,
+            view: (fdx === 0 && fdy === 0 && (front.currentView || front.view))
+                ? { currentView: front.currentView || front.view, face: front.face || 1 }
+                : null,
+        };
     },
 
     resolveEncounterTier: function() {
@@ -4371,13 +4423,11 @@ export const map004Config = {
     },
 
     checkPortalTrigger: function(x, y) {
-        if (this.currentLevel === 5 || this.currentLevel === 10 || this.currentLevel === 15
-            || this.currentLevel === 20 || this.currentLevel === 25 || this.currentLevel === 30
-            || this.currentLevel === 35 || this.currentLevel === 40 || this.currentLevel === 45
-            || this.currentLevel === 50 || this.currentLevel === 55 || this.currentLevel === 56
+        if (isMap004BossFloor(this.currentLevel)
+            || this.currentLevel === MAP004_MAX_FLOOR
             || !this.nextLevelPortal.active) return;
         if (x !== this.nextLevelPortal.gridX || y !== this.nextLevelPortal.gridY) return;
-        if (this.currentLevel < 56) {
+        if (this.currentLevel < MAP004_MAX_FLOOR) {
             this.ascendToFloor(this.currentLevel + 1);
         }
     },

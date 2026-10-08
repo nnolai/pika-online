@@ -19,3 +19,6 @@ Thumbs.db
 # 聊天語音錄音檔（只保留 folder 結構）
 uploads/voice/*
 !uploads/voice/.gitkeep
+
+# map004 驗證工具由 maps/map004.js 即場抽取出嚟嘅臨時模組
+test/_map004_*.mjs

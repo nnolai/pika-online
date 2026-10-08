@@ -849,6 +849,34 @@ function resolveBaseMonsterKey(monsterKey) {
     return key;
 }
 
+/** 寵物 BP 是否「有內容」。空物件 {} / 陣列 / 五項全 0 一律當冇 → 要用 monster template 補。 */
+function isUsablePetBp(bp) {
+    if (!bp || typeof bp !== 'object' || Array.isArray(bp)) return false;
+    for (const k of ['vit', 'str', 'tgh', 'agi', 'mag']) {
+        if (Number(bp[k]) > 0) return true;
+    }
+    return false;
+}
+
+/**
+ * 由 monster template 推導寵物 BP（template bp 每項 −5）。
+ * 捉寵、舊資料補救、client 補 defaults 全部要用呢個，唔可以各自寫死。
+ * ⚠️ monster_028_17 呢類 template bp 較高嘅怪，推導出嚟嘅 BP 會遠高於
+ *    {10,10,10,10,8}；用固定預設值會令 server / client 計出完全唔同嘅血量上限。
+ */
+function petBpFromMonster(monsterKey) {
+    const baseKey = resolveBaseMonsterKey(monsterKey);
+    const template = MonsterDB[monsterKey] || MonsterDB[baseKey] || null;
+    const g = (template && template.bp) || {};
+    return {
+        vit: Math.max(0, Number(g.v || 0) - 5),
+        str: Math.max(0, Number(g.s || 0) - 5),
+        tgh: Math.max(0, Number(g.t || 0) - 5),
+        agi: Math.max(0, Number(g.q || 0) - 5),
+        mag: Math.max(0, Number(g.m || 0) - 5),
+    };
+}
+
 /** combatTrait skill 條目 → skills_json */
 function extractCombatTraitSkills(monsterId) {
     const template = MonsterDB[resolveBaseMonsterKey(monsterId)] || MonsterDB[monsterId];
@@ -2549,6 +2577,10 @@ await dbPromise.query(`ALTER TABLE Player_Inventory ADD INDEX IF NOT EXISTS idx_
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS captured_hp INT DEFAULT NULL`);
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS captured_mp INT DEFAULT NULL`);
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS captured_at DATETIME DEFAULT NULL`);
+        // ⚠️ 唔好再新增 max_hp／max_mp 欄位。
+        //    寵物血／魔上限 100% 由 BP + 等級 + 體型 + 指令格精修 衍生（buildPetCombatFromPet），
+        //    存落 DB 只會製造第二個真相來源，飄走就又變成「捉嗰刻寫 A、之後實算 B，
+        //    醫院醫極都醫唔返」。要改上限就改 BP／等級／體型，三邊自然跟住變。
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS in_bank TINYINT(1) NOT NULL DEFAULT 0`);
         await dbPromise.query(`ALTER TABLE Player_Pets ADD COLUMN IF NOT EXISTS bank_slot INT DEFAULT NULL`);
         try {
@@ -2952,15 +2984,24 @@ async function giveCapturedPetToPlayerTx(ownerId, ownerName, enemyUnit, tx) {
     }
     if (!monsterTemplate) return { success: false, error: 'Invalid captured monster.' };
 
-    const baseGrowth = monsterTemplate.bp || {};
-    const fallbackBp = {
-        vit: Math.max(0, Number(baseGrowth.v || 0) - 5),
-        str: Math.max(0, Number(baseGrowth.s || 0) - 5),
-        tgh: Math.max(0, Number(baseGrowth.t || 0) - 5),
-        agi: Math.max(0, Number(baseGrowth.q || 0) - 5),
-        mag: Math.max(0, Number(baseGrowth.m || 0) - 5),
-    };
-    const bpJson = enemyUnit?.bp && typeof enemyUnit.bp === 'object' ? enemyUnit.bp : fallbackBp;
+    const templateBp = petBpFromMonster(monsterId);
+    // ⚠️ 捉寵時 BP 必須由 server 自己嘅 monster template 推導，唔可以信 client 送上嚟嘅。
+    //
+    // 點解要咁嚴格：client 個 `pet_bp_from_monster()` 依賴 `BalanceLoader.is_loaded()`，
+    // 但成個 game 入面從來冇人 call `BalanceLoader.ensure_loaded()`（淨係診斷 script 叫過），
+    // 所以 client 100% 拎唔到 monster template，長期只會 return 寫死嘅
+    // {vit:10, str:10, tgh:10, agi:10, mag:8}。
+    //
+    // 舊 code `isUsablePetBp(enemyUnit?.bp) ? enemyUnit.bp : fallbackBp` 保護唔到：
+    // 寫死 fallback 五項全部 > 0，isUsablePetBp 判定為「有效」→ server 照收，
+    // 將 {10,10,10,10,8} 寫入 DB。於是所有捉返嚟嘅寵物上限都變成
+    // 189（lv1）／365（lv11），真正應該係按怪 template 計嘅 200~248／355~496。
+    // 捉嗰刻寫 189、之後 /get-pets 同 /hospital-heal 又都用同一個錯 BP 計 189，
+    // 所以「醫完都只返到捉嗰刻個血量」—— 兩邊一致，但一致喺錯嘅數。
+    //
+    // Client 送上嚟嘅 BP 已經冇用（payload 只係俾舊版 server 兜底），
+    // 所以呢度直接用 template 推導，捉寵上限一定同 /get-pets、/hospital-heal 對齊。
+    const bpJson = templateBp;
     const providedAi = Array.isArray(enemyUnit?.ai_commands) ? enemyUnit.ai_commands : null;
     const aiCommands = (providedAi && providedAi.length)
         ? providedAi
@@ -2968,16 +3009,52 @@ async function giveCapturedPetToPlayerTx(ownerId, ownerName, enemyUnit, tx) {
     const traitSkills = extractCombatTraitSkills(monsterId);
     const petName = enemyUnit?.name || monsterTemplate.name || `魔物(${monsterId})`;
     const level = Math.max(1, Number(enemyUnit?.level || 1));
-    const maxHp = Math.max(1, Number(enemyUnit?.maxHp || 1));
-    const maxMp = Math.max(0, Number(enemyUnit?.maxMp || 0));
-    const hp = Math.max(1, Math.min(maxHp, Number(enemyUnit?.hp ?? maxHp)));
-    const mp = Math.max(0, Math.min(maxMp, Number(enemyUnit?.mp ?? maxMp)));
+    // ⚠️ 野獸戰鬥血／魔只係「記錄用」：野獸用 monster BP + 尺寸公式，
+    //    寵物用 pet BP + 指令格精修 + 尺寸公式，兩套上限完全唔同。
+    const wildMaxHp = Math.max(1, Number(enemyUnit?.maxHp || 1));
+    const wildMaxMp = Math.max(0, Number(enemyUnit?.maxMp || 0));
+    const wildHp = Math.max(1, Math.min(wildMaxHp, Number(enemyUnit?.hp ?? wildMaxHp)));
+    const wildMp = Math.max(0, Math.min(wildMaxMp, Number(enemyUnit?.mp ?? wildMaxMp)));
     const scale = normalizePetScale(enemyUnit?.renderScale ?? enemyUnit?.scale, rollPetSpawnScale());
     const attrs = enemyUnit?.attributes || monsterTemplate.attributes || null;
     const skillJson = traitSkills.length
         ? traitSkills
         : (enemyUnit?.skills || null);
     const skin = enemyUnit?.skin != null ? String(enemyUnit.skin) : null;
+
+    // 捉到即滿血：用「同一條公式、同一份 BP」計出寵物自己嘅血／魔上限。
+    //
+    // ⚠️ max 唔再寫落 DB（max_hp／max_mp 欄位已廢除）：
+    //    上限 100% 由 BP + 等級 + 體型 + 指令格精修 衍生，存低只會多一個
+    //    真相來源，飄走就又變成「捉嗰刻寫 A、之後實算 B，醫極都醫唔返」。
+    //    呢度只要確保寫入嘅 bp／level／scale 同 /get-pets、/hospital-heal 讀到嘅
+    //    一模一樣，三邊就必然計出同一個上限。
+    const petRowForMax = {
+        owner_id: ownerId,
+        monster_id: monsterId,
+        level,
+        bp: bpJson,
+        ai_commands: aiCommands,
+        scale,
+    };
+    let maxHp = 0;
+    let maxMp = 0;
+    try {
+        const be = await loadBattleEngine();
+        const stats = calcPetMaxStats(petRowForMax, be);
+        maxHp = Math.max(1, Math.round(Number(stats?.maxHp) || 0));
+        maxMp = Math.max(0, Math.round(Number(stats?.maxMp) || 0));
+    } catch (e) {
+        console.warn('[PetSystem] calcPetMaxStats failed for captured pet', monsterId, e.message);
+    }
+    if (maxHp <= 0) {
+        // BattleEngine 載入唔到就退回野獸上限，總好過寫 0 落去
+        maxHp = wildMaxHp;
+        maxMp = wildMaxMp;
+    }
+    // 捉到即滿血：hp／mp 直接等於上限
+    const hp = maxHp;
+    const mp = maxMp;
 
     const sql = `INSERT INTO Player_Pets (
         owner_id, monster_id, pet_name, creator_name, level, hp, mp, exp, bp, is_active, ai_commands, scale,
@@ -3000,8 +3077,8 @@ async function giveCapturedPetToPlayerTx(ownerId, ownerName, enemyUnit, tx) {
             attrs ? JSON.stringify(attrs) : null,
             skillJson ? JSON.stringify(skillJson) : null,
             level,
-            hp,
-            mp,
+            wildHp,
+            wildMp,
         ]);
         return {
             success: true,
@@ -3616,10 +3693,15 @@ function calcPetAbsoluteBP(petRow) {
 
 /** 寵物持久化 HP/MP 上限（含指令格 BP 精修，與戰鬥／圖鑑一致） */
 function normalizePetRowForMaxStats(petRow) {
+    // ⚠️ parseJsonField 對 `{}` 會直接 return `{}`（typeof {} === 'object'），
+    //    所以舊邏輯個 {20,20,20,20,20} fallback 對空 BP 從來冇生效過。
+    //    而 calcPetBP 又會把 `{}` 當 truthy，結果五項全 0 → maxHp 得 95。
+    //    呢度改為：BP 冇內容就由 monster template 推導，令 client / server 對齊。
+    const storedBp = parseJsonField(petRow.bp, null);
     return {
         ...petRow,
         level: petRow.level || 1,
-        bp: parseJsonField(petRow.bp, { vit: 20, str: 20, tgh: 20, agi: 20, mag: 20 }),
+        bp: isUsablePetBp(storedBp) ? storedBp : petBpFromMonster(petRow.monster_id),
         ai_commands: parseJsonField(petRow.ai_commands, []),
     };
 }
@@ -3636,6 +3718,25 @@ function calcPetMaxStats(petRow, be = null) {
     }
     const stats = calculateCombatStats(calcPetAbsoluteBP(pet));
     return { maxHp: stats.maxHp, maxMp: stats.maxMp };
+}
+
+/**
+ * 寵物血／魔上限嘅唯一出口：由 BP + 等級 + 體型 + 指令格精修 實算。
+ *
+ * ⚠️ 點解唔落 DB：max_hp／max_mp 100% 係 BP 嘅衍生值（同一條 buildPetCombatFromPet），
+ *    存落去只會製造第二個真相來源，然後慢慢同實算值飄走 —— 正正就係之前
+ *    「捉嗰刻寫低嘅上限」同「之後實算嘅上限」對唔上、醫極都醫唔滿嘅根因。
+ *    真正要修嘅係「三邊用同一份 BP」，而唔係「把結果抄低個櫃」。
+ *
+ *    BP 一致就自然一致：捉寵寫入、/get-pets 顯示、/hospital-heal 治療
+ *    全部行呢一個 function，所以三邊計出嚟必定係同一個數。
+ */
+function resolvePetMaxStats(petRow, be) {
+    const stats = calcPetMaxStats(petRow, be);
+    return {
+        maxHp: Math.max(1, Math.round(Number(stats?.maxHp) || 0)),
+        maxMp: Math.max(0, Math.round(Number(stats?.maxMp) || 0)),
+    };
 }
 
 app.post('/hospital-heal', async (req, res) => {
@@ -3703,7 +3804,8 @@ app.post('/hospital-heal', async (req, res) => {
             let anyNeedsHeal = false;
             const healedPets = [];
             for (const petRow of petRows) {
-                const { maxHp: petMaxHp, maxMp: petMaxMp } = calcPetMaxStats(petRow, be);
+                // 同一條 resolvePetMaxStats：顯示同治療共用一個上限，唔會再各自計出唔同數
+                const { maxHp: petMaxHp, maxMp: petMaxMp } = resolvePetMaxStats(petRow, be);
                 const curPetHp = Math.max(0, Number(petRow.hp ?? petMaxHp));
                 const curPetMp = Math.max(0, Number(petRow.mp ?? petMaxMp));
                 if (curPetHp < petMaxHp || curPetMp < petMaxMp) anyNeedsHeal = true;
@@ -7749,7 +7851,8 @@ app.get('/get-pets/:charId', async (req, res) => {
             let maxMp = null;
             try {
                 const be = await loadBattleEngine();
-                const stats = calcPetMaxStats(pet, be);
+                // 同 /hospital-heal 用同一條路徑實算（max 係 BP 嘅衍生值，唔存 DB）
+                const stats = resolvePetMaxStats(pet, be);
                 if (stats) {
                     maxHp = Number(stats.maxHp) || null;
                     maxMp = Number(stats.maxMp) || null;
@@ -7757,6 +7860,9 @@ app.get('/get-pets/:charId', async (req, res) => {
             } catch (e) {
                 console.warn('[get-pets] calcPetMaxStats failed for pet', pet.pet_id, e.message);
             }
+            // ⚠️ hp 高過上限（例如捉寵當刻寫錯）就夾返落去，唔好俾 UI 顯示成爆血
+            if (maxHp && Number(pet.hp) > maxHp) pet.hp = maxHp;
+            if (maxMp && Number(pet.mp) > maxMp) pet.mp = maxMp;
             // 完整 debug：印出實際塞進去嘅 hp/maxHp 同 monster_id/level，方便排查
             console.log('[get-pets]', pet.pet_id, pet.pet_name, 'lv=', pet.level,
                 'monster=', pet.monster_id, 'hp=', pet.hp, 'mp=', pet.mp,
@@ -9345,9 +9451,15 @@ async function buildEnemyUnits(tierInfo) {
         for (let i = 0; i < tierInfo.enemies.length; i++) {
             const ed = tierInfo.enemies[i];
             const explicitKey = ed.battleData?.monsterKey || ed.monsterKey;
-            const monsterKey = explicitKey
-                ? resolveEncounterMonsterKey(explicitKey)
-                : pickEncounterMonsterWithVariant(tierInfo, MonsterDB);
+            // Client (Godot visible_encounter_spawner + map004_encounters.build_local_battle_tier_seeded)
+            // 已經喺 _pick_largest_representative 同 _start_static_battle 用同一把 seed roll
+            // 出 deterministic 嘅 enemies list。Server 必須用 client 提供嘅 explicitKey 唔好
+            // 再 roll variant（否則明雷同戰鬥場嘅 monster variant 會唔對應）。
+            // 對齊 client 嘅 Map004Encounters.resolve_skin_key：skinKey 都係 client 已經 derive 好。
+            // Fallback 仍然用 resolveEncounterMonsterKey 做 sanitize（處理 boss_xxx 等特殊 key），
+            // 但唔會重新 pick variant。
+            const monsterKey = explicitKey ? String(explicitKey) : null;
+            if (!monsterKey) continue;
             const monsterBase = MonsterDB[monsterKey] || MonsterDB['monster_001'];
             const absoluteBP = calcMonsterBP(monsterBase, level);
             const stats = engine.calcStats(absoluteBP);

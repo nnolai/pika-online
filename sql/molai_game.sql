@@ -88,6 +88,8 @@ CREATE TABLE `Player_Pets` (
   `level` int(11) NOT NULL DEFAULT 1,
   `hp` int(11) DEFAULT NULL,
   `mp` int(11) DEFAULT NULL,
+  `max_hp` int(11) DEFAULT NULL,
+  `max_mp` int(11) DEFAULT NULL,
   `exp` int(11) DEFAULT 0,
   `bp` text DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 0,

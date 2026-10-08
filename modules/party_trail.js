@@ -75,10 +75,21 @@ function getTravelVector(p) {
         if (dx !== 0 || dy !== 0) return { dx, dy };
     }
 
-    const face = p?.face || 1;
-    const view = p?.currentView || p?.view || 'front';
-    if (view === 'back' || view === 'DOWN') return { dx: 0, dy: 1 };
-    if (view === 'front' || view === 'UP') return { dx: 0, dy: -1 };
+    return facingVector(p?.currentView || p?.view || 'front', p?.face || 1);
+}
+
+/**
+ * currentView → 面向方向（同一套 8 方向字串，見 player.js::tryStepMove）：
+ * 'front' = 面向下(+y)、'up' = 面向上(-y)、'right' = +x、'left' = -x。
+ * 之前 'front' 派 (0,-1)、'back' 派 (0,+1)，同 getChainSlot／getPartySlotGrid
+ * 嘅「隊長身後 = front 時 y-1」相反：閒置隊長（trail 得 1 格）嘅跟隨目標
+ * 會落喺隊長前面，隊員就撞住隊長／其前面嘅牆企低唔郁。
+ */
+function facingVector(view, face) {
+    if (view === 'front' || view === 'down-right' || view === 'down-left') return { dx: 0, dy: 1 };
+    if (view === 'up' || view === 'up-right' || view === 'up-left') return { dx: 0, dy: -1 };
+    if (view === 'right') return { dx: 1, dy: 0 };
+    if (view === 'left') return { dx: -1, dy: 0 };
     return { dx: -face, dy: 0 };
 }
 
@@ -107,23 +118,12 @@ export function getTrailSlot(p, slotsBack = 1) {
         return { x: hx, y: hy };
     }
 
+    // travel 為 null 只會喺 trail 退化到單格而且冇 facing 資料時出現；
+    // walkBackFrom 收到 (0,0) 會當成「向上」行，跟之前預設一樣。
     const travel = getTravelVector(p);
-    if (!travel) {
-        const face = p.face || 1;
-        const view = p.currentView || p.view || 'front';
-        let x = gx;
-        let y = gy;
-        for (let s = 0; s < slotsBack; s++) {
-            if (view === 'back' || view === 'DOWN') y += 1;
-            else if (view === 'front' || view === 'UP') y -= 1;
-            else x -= face;
-        }
-        return { x, y };
-    }
-
     const need = slotsBack - (hist.length - 1);
     const start = hist.length > 0 ? hist[hist.length - 1] : [gx, gy];
-    return walkBackFrom(start[0], start[1], travel.dx, travel.dy, Math.max(need, slotsBack));
+    return walkBackFrom(start[0], start[1], travel?.dx ?? 0, travel?.dy ?? 0, Math.max(need, slotsBack));
 }
 
 /** 隊伍第 chainIndex 人（0=隊長）應站邊格 */
@@ -168,11 +168,71 @@ export function getChainSlot(leader, chainIndex, payload = null) {
     return walkBackFrom(gx, gy, Number(backDx) || 0, Number(backDy) || 0, chainIndex);
 }
 
-function isWalkableCell(mapConfig, gx, gy) {
+const ORTHO_STEPS = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+
+export function isWalkableCell(mapConfig, gx, gy) {
     if (!mapConfig?.collisionMapData) return true;
     const row = mapConfig.collisionMapData[gy];
     if (!row) return false;
     return row[gx] === 0;
+}
+
+/** 跟隨目標係牀時，最多離開牆格幾多格去搵可走位 */
+const FOLLOW_SLOT_SEARCH_RADIUS = 2;
+
+/**
+ * 跟隨落點：目標格係牆就喺隊長附近搵可走格。
+ * getTrailSlot 只按方向推算，隊長身後撞牆時目標本身就係牆，
+ * 隊員會 forever 撞同一格 → 企喺牆邊唔跟隊長。
+ * 揀格排序：先近隊長（火車貼實）→ 再近隊員（唔使隊員滿地跑）。
+ * 隊長自己格留做最後手段：寧願暫時同隊長重疊，都好過隊員永久卡喺牆邊。
+ */
+export function resolveWalkableFollowSlot(mapConfig, slot, leaderGx = null, leaderGy = null, fromGx = null, fromGy = null) {
+    if (!slot) return null;
+    if (!mapConfig?.collisionMapData?.length) return slot;
+    if (isWalkableCell(mapConfig, slot.x, slot.y)) return slot;
+
+    const hasLeader = Number.isFinite(leaderGx) && Number.isFinite(leaderGy);
+    const hasFrom = Number.isFinite(fromGx) && Number.isFinite(fromGy);
+    let leaderFallback = null;
+
+    for (let radius = 1; radius <= FOLLOW_SLOT_SEARCH_RADIUS; radius++) {
+        let best = null;
+        for (let dy = -radius; dy <= radius; dy++) {
+            for (let dx = -radius; dx <= radius; dx++) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue; // 只掃 ring
+                const x = slot.x + dx;
+                const y = slot.y + dy;
+                if (!isWalkableCell(mapConfig, x, y)) continue;
+                if (hasLeader && x === leaderGx && y === leaderGy) {
+                    leaderFallback = { x, y };
+                    continue;
+                }
+                const toLeader = hasLeader ? Math.abs(x - leaderGx) + Math.abs(y - leaderGy) : 0;
+                const toMember = hasFrom ? Math.abs(x - fromGx) + Math.abs(y - fromGy) : 0;
+                const rank = toLeader * 1000 + toMember;
+                if (!best || rank < best.rank) best = { x, y, rank };
+            }
+        }
+        if (best) return { x: best.x, y: best.y };
+    }
+    return leaderFallback || slot;
+}
+
+/**
+ * 走向目標嘅候選單步：主軸優先，斜角目標加埋另一軸。
+ * 主軸撞牆／被判 backward 就可以退返試第二個，
+ * 否則一面牆可以令隊員永久企喺原地唔跟隊長。
+ */
+export function getFollowStepCandidates(dx, dy) {
+    if (dx === 0 || dy === 0) {
+        if (dx === 0 && dy === 0) return [];
+        return dx !== 0 ? [[Math.sign(dx), 0]] : [[0, Math.sign(dy)]];
+    }
+    const steps = Math.abs(dx) >= Math.abs(dy)
+        ? [[Math.sign(dx), 0], [0, Math.sign(dy)]]
+        : [[0, Math.sign(dy)], [Math.sign(dx), 0]];
+    return steps;
 }
 
 /** 隊伍傳送落點：先 getChainSlot，牆格則沿 trail 或 BFS 找最近可走格 */
@@ -201,7 +261,7 @@ export function resolveWalkableChainSlot(mapConfig, leader, chainIndex, payload 
     while (queue.length > 0) {
         const [x, y] = queue.shift();
         if (isWalkableCell(mapConfig, x, y)) return { x, y };
-        for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        for (const [dx, dy] of ORTHO_STEPS) {
             const nx = x + dx;
             const ny = y + dy;
             if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;

@@ -16,6 +16,8 @@ import {
     getTrailSlot,
     getChainSlot,
     resolveWalkableChainSlot,
+    resolveWalkableFollowSlot,
+    getFollowStepCandidates,
     seedMemberTrailHistory,
     isBackwardWorldStep,
     getWorldTravelVector,
@@ -185,28 +187,23 @@ function moveTowardTarget(target, timestamp, front) {
 
     const dx = target.x - player.gridX;
     const dy = target.y - player.gridY;
-    let stepX = 0;
-    let stepY = 0;
-    if (Math.abs(dx) + Math.abs(dy) === 1) {
-        stepX = dx;
-        stepY = dy;
-    } else {
-        stepX = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
-        stepY = stepX === 0 ? Math.sign(dy) : 0;
-    }
-    if (stepX === 0 && stepY === 0) return false;
 
     const travel = getFrontTravelVector(front);
-    if (isBackwardStep(stepX, stepY, travel)) return false;
-
     const sync = getFrontMoveSync(front, timestamp);
     const dist = Math.abs(dx) + Math.abs(dy);
     const catchUpDuration = computeCatchUpDuration(dist, sync);
-    return tryStepMove(stepX, stepY, timestamp, {
-        fromParty: true,
-        syncStartTime: sync ? sync.startTime : undefined,
-        syncDuration: sync ? catchUpDuration : catchUpDuration,
-    });
+
+    // 目標喺斜角：主軸撞牆／被判 backward 就退返試另一軸。
+    // tryStepMove 撞牆時喺任何 side effect 之前就 return false，所以試多過一步係安全嘅。
+    for (const [stepX, stepY] of getFollowStepCandidates(dx, dy)) {
+        if (isBackwardStep(stepX, stepY, travel)) continue;
+        if (tryStepMove(stepX, stepY, timestamp, {
+            fromParty: true,
+            syncStartTime: sync ? sync.startTime : undefined,
+            syncDuration: catchUpDuration,
+        })) return true;
+    }
+    return false;
 }
 
 export function isPartyMember() {
@@ -479,24 +476,30 @@ export function leaveParty(opts = {}) {
 }
 
 function computeFollowTarget(front) {
-    return getTrailSlot(front, 1);
+    // 隊長身後嘅格可能係牆（隊長貼牆企／trail 退化成單格時按方向推算）。
+    // 目標係牆就等於隊員 forever 撞同一格，所以先 resolve 去隊長附近嘅可走格。
+    return resolveWalkableFollowSlot(
+        window.currentMapConfig,
+        getTrailSlot(front, 1),
+        front.gridX,
+        front.gridY,
+        player.gridX,
+        player.gridY
+    );
 }
 
 function runPartyFollowSteps(timestamp, front) {
-    let attempts = 0;
-    const lagSteps = Math.abs(player.gridX - front.gridX) + Math.abs(player.gridY - front.gridY);
+    // 一幀入面 player.gridX／front 位置都唔會變，所以目標可以喺 loop 外面計一次。
+    const target = computeFollowTarget(front);
+    if (!target) return;
+    if (player.gridX === target.x && player.gridY === target.y) return;
+
+    // lag 要對住跟隨目標計，唔係隊長本身（隊員正常企喺隊長後一格）。
+    const lagSteps = Math.abs(player.gridX - target.x) + Math.abs(player.gridY - target.y);
     const maxAttempts = front.isMoving ? 1 : Math.min(8, Math.max(1, lagSteps));
 
+    let attempts = 0;
     while (!player.isMoving && attempts < maxAttempts) {
-        const target = computeFollowTarget(front);
-        if (!target) break;
-
-        const atTarget = player.gridX === target.x && player.gridY === target.y;
-        if (atTarget) {
-            if (front.isMoving) break;
-            break;
-        }
-
         if (!moveTowardTarget(target, timestamp, front)) break;
         attempts++;
         if (front.isMoving) break;

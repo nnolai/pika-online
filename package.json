@@ -1,8 +1,13 @@
 {
+  "name": "pika-online",
   "dependencies": {
     "express": "^5.2.1",
     "type": "module",
     "mysql2": "^3.22.5",
     "socket.io": "^4.8.3"
+  },
+  "scripts": {
+    "test:map004": "node test/map004-reachability.mjs",
+    "map004:ascii": "node test/map004-ascii.mjs"
   }
 }
