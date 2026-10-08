@@ -1797,7 +1797,13 @@ export class GameController {
                     monsterKey: ud.monsterKey,
                     attributes: ud.attributes,
                     weaponClass: ud.weaponClass || null,
-                    renderScale: clampPetScale(ud.renderScale, 1),
+                    // 對齊 godot scripts/battle.gd:1186-1194：party boss 冇 renderScale 時預設 1.5x，普通野獸維持 1.0x
+                    renderScale: clampPetScale(
+                        ud.renderScale != null
+                            ? ud.renderScale
+                            : (typeof ud.monsterKey === 'string' && ud.monsterKey.startsWith('boss_') ? 1.5 : 1),
+                        1
+                    ),
                     socketId: ud.ownerSocketId
                         || (String(ud.unitId || '').startsWith('player-') ? ud.unitId.slice(7) : null)
                         || (ud.unitId === 'player-main' ? this.partyLeaderId || window.myId : null),

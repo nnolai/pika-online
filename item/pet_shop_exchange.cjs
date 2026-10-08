@@ -29,6 +29,10 @@ const IMPRINT_TO_LV9 = [
     // 46-55F: 048, 034, 047, 040, 012, 039, 008, 052
     248, 234, 247, 240, 212, 239, 208, 252
 ];
+const IMPRINT_TO_LV10 = [
+    // 50+F 頂層怪物：041-045, 049-050, 054-056
+    241, 242, 243, 244, 245, 249, 250, 254, 255, 256
+];
 
 const PET_SHOP_EXCHANGE_RECIPES = [];
 
@@ -122,7 +126,17 @@ IMPRINT_TO_LV9.forEach((itemId) => {
     });
 });
 
-for (let tier = 1; tier <= 9; tier++) {
+IMPRINT_TO_LV10.forEach((itemId) => {
+    PET_SHOP_EXCHANGE_RECIPES.push({
+        id: `imprint_${itemId}_stone_lv10`,
+        shopType: 'pet',
+        section: 'imprint',
+        costs: [{ itemId, qty: 1 }],
+        reward: { itemId: 190, qty: 1 },
+    });
+});
+
+for (let tier = 1; tier <= 10; tier++) {
     PET_SHOP_EXCHANGE_RECIPES.push({
         id: `stone_lv${tier}_scroll`,
         shopType: 'pet',

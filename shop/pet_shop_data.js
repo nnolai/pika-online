@@ -91,6 +91,56 @@ export const PET_SHOP_EXCHANGE_IMPRINT = [
     { id: 'imprint_230_stone_lv3', section: 'imprint', costs: [{ itemId: 230, qty: 1 }], reward: { itemId: 183, qty: 1 } },
     { id: 'imprint_235_stone_lv3', section: 'imprint', costs: [{ itemId: 235, qty: 1 }], reward: { itemId: 183, qty: 1 } },
     { id: 'imprint_237_stone_lv3', section: 'imprint', costs: [{ itemId: 237, qty: 1 }], reward: { itemId: 183, qty: 1 } },
+    // Lv4 精鍊石 (item 184) — 16-20F + 21-25F 重疊
+    { id: 'imprint_227_stone_lv4', section: 'imprint', costs: [{ itemId: 227, qty: 1 }], reward: { itemId: 184, qty: 1 } },
+    { id: 'imprint_228_stone_lv4', section: 'imprint', costs: [{ itemId: 228, qty: 1 }], reward: { itemId: 184, qty: 1 } },
+    { id: 'imprint_221_stone_lv4', section: 'imprint', costs: [{ itemId: 221, qty: 1 }], reward: { itemId: 184, qty: 1 } },
+    { id: 'imprint_219_stone_lv4', section: 'imprint', costs: [{ itemId: 219, qty: 1 }], reward: { itemId: 184, qty: 1 } },
+    { id: 'imprint_216_stone_lv4', section: 'imprint', costs: [{ itemId: 216, qty: 1 }], reward: { itemId: 184, qty: 1 } },
+    { id: 'imprint_229_stone_lv4', section: 'imprint', costs: [{ itemId: 229, qty: 1 }], reward: { itemId: 184, qty: 1 } },
+    { id: 'imprint_223_stone_lv4', section: 'imprint', costs: [{ itemId: 223, qty: 1 }], reward: { itemId: 184, qty: 1 } },
+    { id: 'imprint_224_stone_lv4', section: 'imprint', costs: [{ itemId: 224, qty: 1 }], reward: { itemId: 184, qty: 1 } },
+    { id: 'imprint_235_stone_lv4', section: 'imprint', costs: [{ itemId: 235, qty: 1 }], reward: { itemId: 184, qty: 1 } },
+    // Lv5 精鍊石 (item 185) — 26-30F
+    { id: 'imprint_218_stone_lv5', section: 'imprint', costs: [{ itemId: 218, qty: 1 }], reward: { itemId: 185, qty: 1 } },
+    { id: 'imprint_214_stone_lv5', section: 'imprint', costs: [{ itemId: 214, qty: 1 }], reward: { itemId: 185, qty: 1 } },
+    { id: 'imprint_230_stone_lv5', section: 'imprint', costs: [{ itemId: 230, qty: 1 }], reward: { itemId: 185, qty: 1 } },
+    { id: 'imprint_237_stone_lv5', section: 'imprint', costs: [{ itemId: 237, qty: 1 }], reward: { itemId: 185, qty: 1 } },
+    // Lv6 精鍊石 (item 186) — 31-35F
+    { id: 'imprint_215_stone_lv6', section: 'imprint', costs: [{ itemId: 215, qty: 1 }], reward: { itemId: 186, qty: 1 } },
+    { id: 'imprint_231_stone_lv6', section: 'imprint', costs: [{ itemId: 231, qty: 1 }], reward: { itemId: 186, qty: 1 } },
+    { id: 'imprint_238_stone_lv6', section: 'imprint', costs: [{ itemId: 238, qty: 1 }], reward: { itemId: 186, qty: 1 } },
+    { id: 'imprint_222_stone_lv6', section: 'imprint', costs: [{ itemId: 222, qty: 1 }], reward: { itemId: 186, qty: 1 } },
+    // Lv7 精鍊石 (item 187) — 36-40F
+    { id: 'imprint_232_stone_lv7', section: 'imprint', costs: [{ itemId: 232, qty: 1 }], reward: { itemId: 187, qty: 1 } },
+    { id: 'imprint_225_stone_lv7', section: 'imprint', costs: [{ itemId: 225, qty: 1 }], reward: { itemId: 187, qty: 1 } },
+    { id: 'imprint_233_stone_lv7', section: 'imprint', costs: [{ itemId: 233, qty: 1 }], reward: { itemId: 187, qty: 1 } },
+    { id: 'imprint_253_stone_lv7', section: 'imprint', costs: [{ itemId: 253, qty: 1 }], reward: { itemId: 187, qty: 1 } },
+    // Lv8 精鍊石 (item 188) — 41-45F
+    { id: 'imprint_226_stone_lv8', section: 'imprint', costs: [{ itemId: 226, qty: 1 }], reward: { itemId: 188, qty: 1 } },
+    { id: 'imprint_213_stone_lv8', section: 'imprint', costs: [{ itemId: 213, qty: 1 }], reward: { itemId: 188, qty: 1 } },
+    { id: 'imprint_236_stone_lv8', section: 'imprint', costs: [{ itemId: 236, qty: 1 }], reward: { itemId: 188, qty: 1 } },
+    { id: 'imprint_246_stone_lv8', section: 'imprint', costs: [{ itemId: 246, qty: 1 }], reward: { itemId: 188, qty: 1 } },
+    // Lv9 精鍊石 (item 189) — 46-55F
+    { id: 'imprint_248_stone_lv9', section: 'imprint', costs: [{ itemId: 248, qty: 1 }], reward: { itemId: 189, qty: 1 } },
+    { id: 'imprint_234_stone_lv9', section: 'imprint', costs: [{ itemId: 234, qty: 1 }], reward: { itemId: 189, qty: 1 } },
+    { id: 'imprint_247_stone_lv9', section: 'imprint', costs: [{ itemId: 247, qty: 1 }], reward: { itemId: 189, qty: 1 } },
+    { id: 'imprint_240_stone_lv9', section: 'imprint', costs: [{ itemId: 240, qty: 1 }], reward: { itemId: 189, qty: 1 } },
+    { id: 'imprint_212_stone_lv9', section: 'imprint', costs: [{ itemId: 212, qty: 1 }], reward: { itemId: 189, qty: 1 } },
+    { id: 'imprint_239_stone_lv9', section: 'imprint', costs: [{ itemId: 239, qty: 1 }], reward: { itemId: 189, qty: 1 } },
+    { id: 'imprint_208_stone_lv9', section: 'imprint', costs: [{ itemId: 208, qty: 1 }], reward: { itemId: 189, qty: 1 } },
+    { id: 'imprint_252_stone_lv9', section: 'imprint', costs: [{ itemId: 252, qty: 1 }], reward: { itemId: 189, qty: 1 } },
+    // Lv10 精鍊石 (item 190) — 50+F 頂層
+    { id: 'imprint_241_stone_lv10', section: 'imprint', costs: [{ itemId: 241, qty: 1 }], reward: { itemId: 190, qty: 1 } },
+    { id: 'imprint_242_stone_lv10', section: 'imprint', costs: [{ itemId: 242, qty: 1 }], reward: { itemId: 190, qty: 1 } },
+    { id: 'imprint_243_stone_lv10', section: 'imprint', costs: [{ itemId: 243, qty: 1 }], reward: { itemId: 190, qty: 1 } },
+    { id: 'imprint_244_stone_lv10', section: 'imprint', costs: [{ itemId: 244, qty: 1 }], reward: { itemId: 190, qty: 1 } },
+    { id: 'imprint_245_stone_lv10', section: 'imprint', costs: [{ itemId: 245, qty: 1 }], reward: { itemId: 190, qty: 1 } },
+    { id: 'imprint_249_stone_lv10', section: 'imprint', costs: [{ itemId: 249, qty: 1 }], reward: { itemId: 190, qty: 1 } },
+    { id: 'imprint_250_stone_lv10', section: 'imprint', costs: [{ itemId: 250, qty: 1 }], reward: { itemId: 190, qty: 1 } },
+    { id: 'imprint_254_stone_lv10', section: 'imprint', costs: [{ itemId: 254, qty: 1 }], reward: { itemId: 190, qty: 1 } },
+    { id: 'imprint_255_stone_lv10', section: 'imprint', costs: [{ itemId: 255, qty: 1 }], reward: { itemId: 190, qty: 1 } },
+    { id: 'imprint_256_stone_lv10', section: 'imprint', costs: [{ itemId: 256, qty: 1 }], reward: { itemId: 190, qty: 1 } },
 ];
 
 // 精鍊石兌換升級卷配方
